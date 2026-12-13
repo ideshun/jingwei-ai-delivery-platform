@@ -115,6 +115,52 @@ docker compose up -d --build
 - **过程留痕**：runner 回传的 claude 事件（思考/工具/结果）全量落库 `dev_task_event`，任务详情页可回放。
 - **测试执行隔离**：每次执行在产物卷里生成独立 run 目录，不复制依赖；用例按快照执行，改用例不影响在跑批次。
 
+## System Overview
+
+经纬是一套「人员 → 研发组 → 项目 → 需求 → 方案 → AI 开发任务 → MR → CI → 合入 → 功能测试 → 通知」的服务化交付系统。运行时由四个可独立部署的单元组成：`vega-api`（FastAPI 状态机与调度）、`vega-runner`（长轮询领任务、驱动 `claude -p`）、`vega-web`（React 工作台）、`qa-api` + `qa-worker`（独立测试服务）。所有 LLM 流量统一经 agent-memory proxy 出口，GitLab 与 octo 是外部事实源与通知通道。各单元的契约见下方子目录链接；整体架构图与组件技术栈见上文「架构」。
+
+## Local Interface & Invariants
+
+仓库根目录只有编排与文档，没有应用源码；直接生效的文件是 Compose 编排、CI 与配置模板。
+
+- `docker-compose.yml` 定义 `db`（`bundled-db` profile，25 行）、`api`（43 行）、`web`（70 行）、`qa-api`（86 行）、`qa-worker`（130 行）、`runner`（runner profile，168 行）。
+- `api` 与 `web` 是默认常驻服务；`qa-api`/`qa-worker` 随测试模块常驻；`runner` 与内置 `db` 按 profile 启用。
+- 复用外部 PostgreSQL 时不得启动内置 `db`：端口 5432 会与宿主机实例冲突，更新服务用 `docker compose up -d --no-deps <service>`。
+- `.env` 是唯一运行时配置来源，且不入库；`.env.example` 是模板，新增必填项必须同步两边。
+- CI 只有两个门：`api` 作业跑 `pytest -q` [`.github/workflows/ci.yml:9-24`]，`web` 作业跑 `pnpm build` [`.github/workflows/ci.yml:26-43`]；`qa` 目前不在 CI 内。
+
+## Subdirectories & System Boundaries
+
+- [api/README.md](api/README.md) — FastAPI 服务与 runner 两个入口、镜像构建、依赖与不变量；包内契约见 [api/vega/README.md](api/vega/README.md)，路由层见 [api/vega/routers/README.md](api/vega/routers/README.md)。
+- [qa/README.md](qa/README.md) — 独立测试服务：队列、worker、模型门禁、与 Vega 共库的边界。
+- [web/README.md](web/README.md) — Vite/React SPA、同源代理约定与构建门；源码契约见 [web/src/README.md](web/src/README.md)。
+- [deploy/README.md](deploy/README.md) — 部署手册、nginx 反代与数据库/卷约定；迁移脚本契约见 [deploy/migrations/README.md](deploy/migrations/README.md)。
+- `docs/` — 对外介绍页与汇报材料，无代码契约；`data/` — 本地 SQLite/备份等运行时数据，不入契约。
+
+## Global Invariants
+
+- `VEGA_SECRET_KEY` 同时用于登录 token 签名与 GitLab/octo/LLM 密钥的 Fernet 加密，上线后不可更换；QA 服务必须使用同一把 key。
+- LLM 解析链固定为「人员 → 研发组 → AM 兜底」；命中人员/组时以 `p-url` + `p-api-key` 头透传给 agent-memory proxy，未命中才走 proxy 默认上游。思考强度留空表示不下发 `--effort`，由模型自身默认决定。
+- 上下文窗口按模型真实值声明（qwen4 / qwen3.8 为 256K，deepseek-v4.1-flash 为 1M），自动压缩交给 CLI 的 `auto`，不得再用单一全局常量。
+- 任务与需求都有显式状态机，终态只由后端推进；runner 回传事件全量落库，前端只读投影。
+- GitLab 13.12 的 webhook 是全局单址，按 `X-Gitlab-Token` 与组 secret 识别研发组；merge 事件不可信，由 `merge_poll` 轮询兜底。
+- 自动合入 fail-closed：项目未配置放行前缀时绝不自动合入，冲突必须通知人处理。
+- QA 与 Vega 共库但只写 `qa_*` 表与 `notify_log`，其余业务表只读；schema 只由 Alembic 迁移推进。
+
+## Global Side Effects
+
+- 共享 PostgreSQL：Vega 业务表、QA 的 `qa_*` 表与 `notify_log` 同库；迁移会改动共享实例。
+- 外部系统：GitLab（分支、MR、CI）、octo 群（通知与 @ 人）、agent-memory proxy（LLM 与会话记忆）、CRG 嵌入服务（代码图谱向量）。
+- Runner 节点：在宿主机/worktree 写代码、推分支、创建 MR；容器卷保存 claude 配置、工作区与产物。
+- 通知失败只落 `notify_log.ok=false`，不回滚业务状态。
+
+## System Verification
+
+- Run: `cd api && pytest -q`
+- Run: `cd web && pnpm install && pnpm build`
+- Run: `cd qa && uv run pytest -q`
+- Compose sanity: `docker compose config`（只校验编排，不启动服务）
+
 ## 状态
 
 内部生产使用中，随用随改。设计细节与演进记录见 [DESIGN.md](DESIGN.md)。

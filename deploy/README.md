@@ -116,3 +116,56 @@ env -u http_proxy -u https_proxy -u HTTP_PROXY -u HTTPS_PROXY docker compose bui
 
 - CORS 目前是 `*` + credentials，内网期可用；对外提供服务前必须收紧到实际域名（`api/vega/main.py`）。
 - api/web/runner 日志走 json-file，单文件 20MB × 5。
+
+## Interface
+
+部署编排由仓库根 `docker-compose.yml` 定义；本目录提供 nginx 站点配置与手工 SQL 迁移。
+
+| 路径 | 作用 |
+|---|---|
+| `nginx.conf` | web 容器的站点配置：托管前端静态文件并反代 API |
+| `./migrations/README.md` | 数据库手工迁移脚本契约（按日期顺序执行） |
+
+`nginx.conf` 路由 [nginx.conf:location]：
+
+| Location | 行为 |
+|---|---|
+| `= /am` | 302 → `/am/` |
+| `/am/` | 反代 `http://api:8000`，仅设 Host |
+| `/api/v1/` | 反代 api；`client_max_body_size 32m`、`proxy_read_timeout 600s` |
+| `/assets/` | `try_files $uri @am`：本地静态优先，未命中回源 api |
+| `@am` | 反代 `http://api:8000` |
+| `= /logo.png` | 反代 api |
+| `/api/` | 反代 api，SSE 关闭缓冲/缓存，读写超时 3600s |
+| `/webhooks/` | 反代 api，透传客户端 IP |
+| `/` | `try_files $uri $uri/ /index.html`（history 路由） |
+
+## Invariants
+
+- 全局 `client_max_body_size 20m`；`/api/v1/` 单独提到 32m，与 hub 的 `MEMORY_MAX_BODY_BYTES` 对齐 [nginx.conf:client_max_body_size]。
+- `/api/` 必须保持 `proxy_http_version 1.1`、`Connection ""`、`proxy_buffering off`、`proxy_cache off`，SSE 才能逐条下发；读写超时 3600s 防止长连接被默认 60s 掐断 [nginx.conf:proxy_buffering]。
+- `/api/v1/` 是比 `/api/` 更长的前缀，**不继承**后者的 SSE 设置（它只设 Host，走默认缓冲与 600s 读超时）。需要流式的接口不要挂在 `/api/v1/` 下。
+- `/assets/` 本地文件优先，只有本地不存在才经 `@am` 回源，避免面板静态资源与 VEGA 的 `/assets` 冲突 [nginx.conf:try_files $uri @am]。
+- 精确匹配 `= /am`、`= /logo.png` 优先于前缀匹配；`/` 最后兜底为 `index.html` [nginx.conf:location = /logo.png]。
+- 只有 `/api/` 与 `/webhooks/` 设置 `X-Real-IP` / `X-Forwarded-For`；其余反代位置只有 Host。
+- 迁移脚本不随 api 启动执行，必须按 `./migrations/README.md` 的日期顺序手工执行；这是 `create_all` 不加列的补偿机制（见「升级」）。
+
+## Side Effects
+
+- 对 `api:8000` 建立上游连接：`/am/`、`/api/v1/`、`@am`、`/logo.png`、`/api/`、`/webhooks/` [nginx.conf:proxy_pass http://api:8000]。
+- 从容器内 `/usr/share/nginx/html` 读取并返回静态文件 [nginx.conf:root]。
+- `/am` 返回 302；`/webhooks/` 把 GitLab webhook 暴露到宿主 8180。
+- 请求体转发上限：默认 20m，`/api/v1/` 32m。
+- 迁移脚本会执行 DDL 与数据回填、向 psql 输出报告；执行前必须备份（细节见子契约）。
+
+## Verification
+
+配置语法（web 容器内，需先启动）：
+
+```bash
+docker compose exec web nginx -t
+curl -sI http://127.0.0.1:8180/am | head -1        # 期望 302
+curl -s  http://127.0.0.1:8180/ | head -1          # 期望 index.html
+```
+
+迁移与备份命令见 `./migrations/README.md`。
