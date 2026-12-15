@@ -143,8 +143,9 @@ const fmtQaTime = (iso: string | null) =>
       })
     : "";
 /** 空对话时的起手示例（按当前讨论模式给，比一个光标干等着好）。 */
-/** claude 的权限模式，逐轮下发；default 不传 flag（对话态） */
-const PERM_MODES = ["default", "acceptEdits", "bypassPermissions"] as const;
+/** claude 的权限模式，逐轮下发；default 不传 flag（对话态）。
+ *  plan 由服务端用追加系统提示实现（只读调研后出方案），不透传 CLI 的 plan flag。 */
+const PERM_MODES = ["default", "plan", "acceptEdits", "bypassPermissions"] as const;
 
 /** 思考级别：follow = 跟随人员/研发组配置（不覆盖本轮） */
 const EFFORTS = ["follow", "low", "medium", "high", "xhigh", "max"] as const;

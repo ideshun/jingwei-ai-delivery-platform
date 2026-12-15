@@ -11,6 +11,7 @@ from __future__ import annotations
 import hashlib
 import logging
 import re
+from datetime import timezone
 from urllib.parse import quote
 
 from fastapi import APIRouter, Depends, Header, HTTPException, Request, Response
@@ -108,9 +109,20 @@ async def next_task(
     if not claimed:
         return {"task": None}
     task_id = claimed["id"]
+    queue_wait: float | None = None
     # plan_turn 粘性：认领即固化 runner，后续轮次只会派到本节点
     if claimed["type"] == "plan_turn":
         t = await db.get(RunnerTask, task_id)
+        if t and t.enqueued_at and t.claimed_at:
+            # 排队时长在这里算：两端时钟未必一致（runner 可能在另一台机器上），
+            # 只有 API 侧同时看得到 enqueued_at 和 claimed_at。
+            # SQLite 读回 naive、PG 读回 aware，补齐 UTC 再相减
+            enq, clm = t.enqueued_at, t.claimed_at
+            if enq.tzinfo is None:
+                enq = enq.replace(tzinfo=timezone.utc)
+            if clm.tzinfo is None:
+                clm = clm.replace(tzinfo=timezone.utc)
+            queue_wait = max(0.0, round((clm - enq).total_seconds(), 3))
         if t and t.requirement_id:
             req = await db.get(Requirement, t.requirement_id)
             if req and not req.plan_runner_id:
@@ -124,7 +136,10 @@ async def next_task(
         if dev and dev.status == "queued":
             dev.status = "running"
             await db.commit()
-    return {"task": {"id": task_id, "type": claimed["type"], "payload": claimed["payload"]}}
+    task = {"id": task_id, "type": claimed["type"], "payload": claimed["payload"]}
+    if queue_wait is not None:
+        task["queue_wait"] = queue_wait
+    return {"task": task}
 
 
 def _pub(req_id: int, event: dict) -> None:

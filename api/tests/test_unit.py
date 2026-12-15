@@ -454,7 +454,8 @@ async def test_run_claude_nonzero_exit_after_success_result(tmp_path, monkeypatc
     stub.chmod(0o755)
     monkeypatch.setattr(get_settings(), "claude_bin", str(stub))
     evts = [e async for e in run_claude([], {}, prompt="hi")]
-    assert evts[-1]["kind"] == "result" and evts[-1]["text"] == "答"
+    # 末尾还会跟一条 timing 拆解，成功判定只看 result
+    assert any(e["kind"] == "result" and e["text"] == "答" for e in evts)
 
     fail = tmp_path / "claude-rc1"
     fail.write_text(
@@ -511,6 +512,7 @@ async def test_run_claude_partial_deltas(tmp_path, monkeypatch):
         "thinking",
         "text",
         "result",
+        "timing",
     ]
     assert evts[0]["text"] == "想" and evts[1]["text"] == "一下"
     assert evts[2]["text"] == "答"
@@ -542,7 +544,7 @@ async def test_run_claude_emits_usage_before_result(tmp_path, monkeypatch):
     from vega.claude import run_claude
 
     evts = [e async for e in run_claude([], {}, prompt="hi", partial=True)]
-    assert [e["kind"] for e in evts] == ["usage", "result"]
+    assert [e["kind"] for e in evts] == ["usage", "result", "timing"]
     assert evts[0]["usage"] == {"input": 100, "cache_read": 2000, "cache_create": 30, "output": 456}
     assert evts[0]["window"] == get_settings().claude_max_context_tokens
     assert evts[0]["parent"] == ""
@@ -610,3 +612,33 @@ async def test_run_claude_omits_effort_when_unset(monkeypatch):
     [e async for e in claude_mod.run_claude([], {"VEGA_CLAUDE_EFFORT": ""}, prompt="p")]
 
     assert "--effort" not in seen["argv"]
+
+
+async def test_run_claude_reports_timing(tmp_path, monkeypatch):
+    """每轮收尾给一条 timing（冷启动/首字/生成分段），调优对比与线上排障都靠它。"""
+    import sys
+
+    stub = tmp_path / "claude-timing"
+    stub.write_text(
+        f"#!{sys.executable}\n"
+        "import json\n"
+        "def out(x): print(json.dumps(x), flush=True)\n"
+        "out({'type': 'system', 'subtype': 'init', 'model': 'm1', "
+        "'mcp_servers': [{'name': 'code-review-graph'}], 'tools': ['Read', 'Grep']})\n"
+        "out({'type': 'assistant', 'message': {'content': ["
+        "{'type': 'tool_use', 'name': 'Read', 'input': {}, 'id': 't1'}]}})\n"
+        "out({'type': 'result', 'subtype': 'success', 'result': '答', 'is_error': False})\n",
+        encoding="utf-8",
+    )
+    stub.chmod(0o755)
+    monkeypatch.setattr(get_settings(), "claude_bin", str(stub))
+
+    from vega.claude import run_claude
+
+    evts = [e async for e in run_claude([], {}, prompt="hi")]
+    timing = next(e["timing"] for e in evts if e["kind"] == "timing")
+    assert timing["model"] == "m1" and timing["mcp"] == 1 and timing["tools"] == 2
+    assert timing["tool_calls"] == 1
+    for k in ("exec", "boot", "ttft", "run", "total"):
+        assert timing[k] >= 0
+    assert timing["total"] >= timing["boot"]

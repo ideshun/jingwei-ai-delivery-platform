@@ -18,7 +18,9 @@ import asyncio
 import json
 import logging
 import os
+import time
 from collections.abc import AsyncIterator
+from pathlib import Path
 
 from .config import context_window_for, get_settings
 
@@ -65,6 +67,20 @@ _CRG_READ_TOOLS = ",".join(
         "get_impact_radius_tool",
         "list_graph_stats_tool",
     )
+)
+
+
+# 「计划」模式的平台侧实现。CLI 自带的 plan 模式在无头会话里改用 auto 审批检查，
+# 自定义模型名认不出（unrecognized_model）会让整轮工具被拦，见 plan_args 末尾；
+# 这里用追加系统提示表达「先调研再出方案」，只读仍由 --allowedTools 白名单兜底。
+# 明确区分寒暄与真问题：CLI plan 的提示词会把一句「你好」当成调研任务跑满几十分钟。
+_PLAN_MODE_PROMPT = (
+    "本轮是计划模式：先只读调研，再给出可执行方案，全程不修改任何文件。\n"
+    "- 寒暄、致谢、简单事实问答：直接回答，不要检索仓库。\n"
+    "- 涉及本仓库代码/设计/缺陷：先用 LSP、code-review-graph（semantic_search_nodes → "
+    "query_graph → get_impact_radius）或 Grep 定位相关实现，先取最小上下文，不做无目的全仓扫描；"
+    "然后给出方案：改动点（文件:行）、实施步骤、风险与验证方式，最后用「## 计划」小节收尾。\n"
+    "- 你只有只读工具：读文件、检索、只读 git 子命令；需要写操作时把命令写进方案交给开发任务执行。"
 )
 
 
@@ -127,6 +143,9 @@ async def run_claude(
     env.update(env_extra)
     # 子 agent 的文本/思考也进流（默认只转发其工具事件），完整转录不必落节点盘
     env.setdefault("CLAUDE_CODE_FORWARD_SUBAGENT_TEXT", "1")
+    # 每轮都重开进程：这些时间点用来分清「CLI 冷启动」和「模型首字」各占多少，
+    # 调优前先量，别凭感觉改（timing 事件由调用方汇总成一行日志）
+    t0 = time.monotonic()
     proc = await asyncio.create_subprocess_exec(
         *argv,
         cwd=cwd,
@@ -141,6 +160,11 @@ async def run_claude(
         return (await proc.stderr.read()).decode(errors="replace") if proc.stderr else ""
 
     stderr_task = asyncio.create_task(drain_stderr())
+    t_spawn = time.monotonic()  # 进程 fork 出来；到 system/init 之间是 CLI 冷启动
+    t_init = 0.0  # system/init：设置、插件、MCP 都加载完了
+    t_first = 0.0  # 第一个正文/思考 token（模型首字）
+    first_at: dict = {}  # init 事件里的模型与工具规模，解释冷启动差异
+    tool_calls = 0
     terminal = ""  # 最后一次 result 事件的摘要：退出码非 0 时它是真正的死因（stderr 常只有无关告警）
     result_ok = False  # 收到 subtype=success 的 result 后，退出码非 0 只当收尾异常
     # 本消息已经逐帧下发的块类型：整块事件仍产出（落库回放要用），但标 streamed 让直播端去重
@@ -161,6 +185,17 @@ async def run_claude(
             kind = evt.get("type")
             # 子 agent（Task/Agent 工具）事件带 parent_tool_use_id 指回派生它的 tool_use
             parent = str(evt.get("parent_tool_use_id") or "")
+            now = time.monotonic()
+            if not t_init and kind == "system" and evt.get("subtype") == "init":
+                t_init = now
+                first_at = {
+                    "model": evt.get("model"),
+                    # init 里报的是启动时连了几个 MCP、可用工具数：冷启动差异先看这两项
+                    "mcp": len(evt.get("mcp_servers") or []),
+                    "tools": len(evt.get("tools") or []),
+                }
+            if not t_first and kind in ("text", "thinking", "text_delta", "thinking_delta"):
+                t_first = now
             if kind == "assistant":
                 for block in evt.get("message", {}).get("content", []):
                     t = block.get("type")
@@ -176,6 +211,7 @@ async def run_claude(
                         # 代理下一轮按"未识别"自行 bypass，语义等同于用户选了跳过。整条扔掉。
                         if block.get("name") == "AskUserQuestion":
                             continue
+                        tool_calls += 1
                         yield {
                             "kind": "tool_use",
                             "id": block.get("id", ""),
@@ -250,11 +286,45 @@ async def run_claude(
             proc.kill()
         stderr = await stderr_task
     rc = await proc.wait()
+    ended = time.monotonic()
+    # 一轮的耗时拆解：boot=CLI 冷启动（含插件/MCP），ttft=模型首字，run=工具来回+生成。
+    # 放在 rc 判断前：失败的轮次同样需要这份拆解来定位卡在哪一段。
+    yield {
+        "kind": "timing",
+        "timing": {
+            "exec": round(t_spawn - t0, 3),
+            "boot": round((t_init or ended) - t_spawn, 3),
+            "ttft": round((t_first or ended) - (t_init or t_spawn), 3),
+            "run": round(ended - (t_first or ended), 3),
+            "total": round(ended - t0, 3),
+            "tool_calls": tool_calls,
+            # init 里的 model / mcp（MCP server 数）/ tools（可用工具定义数）
+            **first_at,
+            "usage": usage,
+        },
+    }
     if rc != 0 and result_ok:
         # 结果已经成功产出，退出码非 0 只是收尾阶段崩溃（偶发），按成功回放
         log.warning("claude 已产出成功结果但退出码 %s，按成功处理：%s", rc, terminal)
     elif rc != 0:
         raise ClaudeError(f"claude -p 退出码 {rc}: {terminal or '(无 result 事件)'} | {stderr[-300:]}")
+
+
+def _crg_only_mcp_config() -> str | None:
+    """只带 code-review-graph 的 --mcp-config（配 --strict-mcp-config 用）。
+
+    server 定义从 CLAUDE_CONFIG_DIR/.claude.json 原样取（runner 启动时按 .env 合并好的），
+    不在代码里复制一份，免得两处配置漂移。取不到返回 None → 调用方退回全量 MCP。
+    """
+    cfg = Path(os.environ.get("CLAUDE_CONFIG_DIR") or "~/.claude").expanduser() / ".claude.json"
+    try:
+        data = json.loads(cfg.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return None
+    server = (data.get("mcpServers") or {}).get("code-review-graph")
+    if not server:
+        return None
+    return json.dumps({"mcpServers": {"code-review-graph": server}}, ensure_ascii=False)
 
 
 def plan_args(
@@ -270,8 +340,6 @@ def plan_args(
     # （技能检索，proxy 默认只注入只读工具）、知识服务 /v3/tools（Wiki/CodeGraph 只读）。
     # 后两个由 proxy 注入的 <skill_tools>/<knowledge_tools> 要求用 Bash curl，不放行
     # 模型会反复试探、每次都被审批拒掉，白耗轮次。
-    # 不用 --permission-mode plan：plan 模式的系统提示会要求「先调研仓库、产出计划」，
-    # 一句「你好」也会被当成任务（实测跑 30 分钟去读 pom.xml）。只读由白名单保证。
     # am_url 由 runner 从任务 payload 的 claude_env 推出来，跟集成中心配置保持一致。
     am = (am_url or get_settings().am_base_url).rstrip("/")
     kn = get_settings().am_knowledge_base_url.rstrip("/")
@@ -289,11 +357,22 @@ def plan_args(
         flag,
         session_id,
     ]
-    # 操作者可以在输入框下面选模式；缺省不传，保持对话态（plan 模式会把寒暄也当调研任务）。
-    # CLI 2.1.3xx 的 plan 模式在无头会话里改用 auto 审批检查，自定义模型名认不出
-    # （unrecognized_model），检查失败后工具全被拦（auto_mode_unchecked）整轮报错；
-    # 只读意图本来就由白名单保证，这里不再把 plan 透传给 CLI。
-    if permission_mode and permission_mode not in ("default", "plan"):
+    # 白名单里只有 code-review-graph 一个 MCP：其余 server（serena 等）每轮都要连一次，
+    # 连上也不可用。--strict-mcp-config 只保留它，配置取不到则退回全量。
+    # 必须写成 --mcp-config=<json> 单 token：该参数可变长，空格形式会把后面的位置参数
+    # （prompt）当成第二个配置值吃掉，CLI 报 "was read as a value of --mcp-config"。
+    if get_settings().plan_strict_mcp:
+        override = _crg_only_mcp_config()
+        if override:
+            argv += ["--strict-mcp-config", f"--mcp-config={override}"]
+    # 操作者可以在输入框下面选模式；缺省不传，保持对话态。
+    # 「计划」不透传 CLI 的 --permission-mode plan：2.1.3xx 的 plan 模式在无头会话里改用
+    # auto 审批检查，自定义模型名认不出（unrecognized_model），检查失败后工具全被拦
+    # （auto_mode_unchecked）整轮报错。改用追加系统提示表达只读调研意图（见 _PLAN_MODE_PROMPT），
+    # 只读边界仍由 --allowedTools 白名单保证。
+    if permission_mode == "plan":
+        argv += ["--append-system-prompt", _PLAN_MODE_PROMPT]
+    elif permission_mode and permission_mode != "default":
         argv += ["--permission-mode", permission_mode]
     return argv
 
