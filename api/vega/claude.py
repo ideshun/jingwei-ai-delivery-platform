@@ -172,6 +172,9 @@ async def run_claude(
     # 最后一次 API 调用的 input/usage：一轮里可能有多次（工具来回），最后一条才是
     # 当前上下文占用量；message_delta 补上最终的 output_tokens
     usage: dict[str, int] = {}
+    # 本轮实际打了哪几次上游（message id）：缓存命中的争论要靠它跟 proxy 侧 trace 对上号，
+    # 也能看出 result.usage 是不是把多次调用加在了一起
+    api_ids: list[str] = []
     assert proc.stdout
     try:
         async for line in proc.stdout:
@@ -197,6 +200,9 @@ async def run_claude(
             if not t_first and kind in ("text", "thinking", "text_delta", "thinking_delta"):
                 t_first = now
             if kind == "assistant":
+                mid = str((evt.get("message") or {}).get("id") or "")
+                if mid and mid not in api_ids:
+                    api_ids.append(mid)
                 for block in evt.get("message", {}).get("content", []):
                     t = block.get("type")
                     if t == "text" and block.get("text"):
@@ -243,7 +249,11 @@ async def run_claude(
                     streamed.discard((parent, "text"))
                     streamed.discard((parent, "thinking"))
                     if it == "message_start":
-                        usage = _usage((inner.get("message") or {}).get("usage"))
+                        msg = inner.get("message") or {}
+                        usage = _usage(msg.get("usage"))
+                        mid = str(msg.get("id") or "")
+                        if mid and mid not in api_ids:
+                            api_ids.append(mid)
                 elif it == "message_delta":
                     out = (inner.get("usage") or {}).get("output_tokens")
                     if out is not None and usage:
@@ -298,6 +308,9 @@ async def run_claude(
             "run": round(ended - (t_first or ended), 3),
             "total": round(ended - t0, 3),
             "tool_calls": tool_calls,
+            # 一轮里打了几次上游、分别是哪几条 message；排查缓存/计费时刻意留在 timing 里
+            "api_calls": len(api_ids),
+            "api_ids": api_ids[-3:],
             # init 里的 model / mcp（MCP server 数）/ tools（可用工具定义数）
             **first_at,
             "usage": usage,
