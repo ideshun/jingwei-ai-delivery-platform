@@ -143,6 +143,14 @@ def test_plan_args_strict_mcp_only_crg(tmp_path, monkeypatch):
     assert json.loads(cfg.split("=", 1)[1]) == {"mcpServers": {"code-review-graph": crg}}
     assert "--mcp-config" not in args
 
+    # 常驻 HTTP server 的 URL 优先于 .claude.json 里的 stdio 定义（同一份工具表）
+    url = "http://127.0.0.1:34567/mcp"
+    args = plan_args("sid", False, crg_url=url)
+    cfg = next(a for a in args if a.startswith("--mcp-config="))
+    assert json.loads(cfg.split("=", 1)[1]) == {
+        "mcpServers": {"code-review-graph": {"type": "http", "url": url}}
+    }
+
     # 关掉开关 / 读不到定义（自定义 CLAUDE_CONFIG_DIR 没这文件）时退回 CLI 默认加载
     monkeypatch.setattr(get_settings(), "plan_strict_mcp", False)
     assert "--strict-mcp-config" not in plan_args("sid", False)
@@ -183,8 +191,33 @@ async def test_plan_turn_logs_timing(tmp_path, monkeypatch, caplog):
     data = json.loads(line.split(" ", 1)[1])
     assert data["queue_wait"] == 0.25 and data["perm"] == "plan" and data["req"] == 9100
     assert data["boot"] == 1.5 and data["total"] == 4.0 and data["prep"] >= 0
+    assert data["mcp_transport"] == "stdio"  # 无仓库 → 没有常驻 server
     assert "timing" not in seen["kinds"]
     assert seen["result"][0] == "done"
+
+
+async def test_plan_crg_url_gates_on_repo_and_switch(tmp_path, monkeypatch):
+    """只有「有主仓 + 开关打开」才去要常驻 server；否则 None（走 stdio）。"""
+    runner = Runner(workdir=tmp_path / "home")
+    calls: list[str] = []
+
+    class FakePool:
+        def url_for(self, repo):
+            calls.append(repo)
+            return "http://127.0.0.1:34567/mcp"
+
+    runner._crg_http = FakePool()
+    monkeypatch.setattr(get_settings(), "plan_crg_http", True)
+
+    assert await runner._plan_crg_url("/w/repo", None) is None
+    assert await runner._plan_crg_url(None, {"repo": "/w/repo"}) is None
+    assert calls == []
+    assert await runner._plan_crg_url("/w/repo", {"repo": "/w/repo"}) == "http://127.0.0.1:34567/mcp"
+    assert calls == ["/w/repo"]
+
+    monkeypatch.setattr(get_settings(), "plan_crg_http", False)
+    assert await runner._plan_crg_url("/w/repo", {"repo": "/w/repo"}) is None
+    assert calls == ["/w/repo"]
 
 
 async def test_repo_fetch_ttl_skips_resync(tmp_path, monkeypatch):

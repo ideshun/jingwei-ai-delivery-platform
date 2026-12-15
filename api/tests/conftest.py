@@ -26,6 +26,8 @@ os.environ.update(
         # 自动评审/自动漂移默认关：既有用例只验证流程本身，别被自动投递的任务干扰
         "VEGA_EGM_AUTO_REVIEW": "0",
         "VEGA_EGM_AUTO_DRIFT": "0",
+        # 常驻 CRG HTTP server 不在单测里起进程：需要时用例内显式打开
+        "VEGA_PLAN_CRG_HTTP": "0",
     }
 )
 # 本机代理环境里的 NO_PROXY 含 [::1]，httpx 0.28 的 URLPattern 解析会抛 InvalidURL
