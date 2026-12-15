@@ -200,6 +200,20 @@ function planHeadings(content: string): { line: number; text: string }[] {
   });
 }
 
+/** 方案的二级标题（仓章节）：生成锚点 chips 用。 */
+/** 方案的仓覆盖情况：后端实际返回数组，旧形状是按 system_id 索引的对象，两种都兼容。 */
+type PlanCoverage = Array<{ system_id: number; covered: boolean }> | Record<number, boolean>;
+function coverageOf(pc: PlanCoverage | null | undefined, id: number): boolean | undefined {
+  if (!pc) return undefined;
+  if (Array.isArray(pc)) return pc.find((c) => c.system_id === id)?.covered;
+  return (pc as Record<number, boolean>)[id];
+}
+function planH2(content: string): string[] {
+  return content.split("\n").flatMap((l) => {
+    const m = l.match(/^##\s+(.+?)\s*$/);
+    return m ? [m[1]] : [];
+  });
+}
 /** finding.scope → 章节标题：先按行号落到所在章节，再按标题文本互相包含匹配。 */
 function resolveScope(content: string, scope?: string): string | null {
   const s = (scope || "").trim();
@@ -1545,6 +1559,8 @@ export default function RequirementChat() {
   const [dragging, setDragging] = useState(false);
   const shellRef = useRef<HTMLDivElement>(null);
   const dragRef = useRef<{ x: number; w: number; max: number } | null>(null);
+  // 方案正文滚动容器：仓锚点 chips 点了滚到对应二级标题
+  const planBodyRef = useRef<HTMLDivElement>(null);
   const busyRef = useRef(false);
 
   // 阶段由文档/方案是否定稿决定；提到 SSE effect 之前，effect 才能依赖它按模式重连
@@ -2192,6 +2208,8 @@ export default function RequirementChat() {
         : undefined,
     [planAnno, annoOpen],
   );
+  // 方案里的仓章节：每个二级标题一个锚点
+  const planAnchors = useMemo(() => planH2(previewPlan?.content || ""), [previewPlan?.content]);
 
   const doFinalizePlan = async (v: any) => {
     try {
@@ -2243,6 +2261,16 @@ export default function RequirementChat() {
   const chatable = req.status === "claimed";
   // 阶段：需求文档未定稿 → 需求讨论（AI 可改文档）；已定稿 → 方案讨论；方案定稿 → 开发阶段
   const planFinal = ["confirmed", "archived", "online"].includes(req.status);
+  // 多仓：后端未上线时退回主系统一条；plan_coverage 缺失就不提示未覆盖
+  const reqSystems: { id: number; name: string; role?: string }[] =
+    req.systems && req.systems.length
+      ? req.systems
+      : [{ id: req.system_id, name: req.system_name || `#${req.system_id}`, role: "main" }];
+  // 单仓存量需求不提示：老方案未必按仓写章节，会误报未覆盖
+  const uncovered =
+    reqSystems.length > 1
+      ? reqSystems.filter((s) => coverageOf(req.plan_coverage, s.id) === false)
+      : [];
   const examples = examplesFor(chatMode ?? "plan");
   // 池中却认领不了 = 角色不对：文档已定稿该开发上，没定稿该产品上
   const claimHint =
@@ -2436,7 +2464,22 @@ export default function RequirementChat() {
                 <dt>{t("reqChat.fType")}</dt>
                 <dd>{req.req_type === "bug" ? t("requirements.typeBug") : t("requirements.typeRequirement")}</dd>
               </div>
-              <div><dt>{t("reqChat.fProject")}</dt><dd>{req.system_name || `#${req.system_id}`}</dd></div>
+              <div>
+                <dt>{t("reqChat.fProject")}</dt>
+                <dd className="flex flex-wrap items-center gap-1">
+                  {reqSystems.map((s) => (
+                    <span
+                      key={s.id}
+                      className="inline-flex items-center gap-1 rounded-full border border-border bg-card px-2 py-0.5 text-[11.5px]"
+                    >
+                      {s.name}
+                      {s.id === req.system_id && (
+                        <span className="text-primary">{t("reqChat.repoMain")}</span>
+                      )}
+                    </span>
+                  ))}
+                </dd>
+              </div>
               <div><dt>{t("reqChat.fClaimant")}</dt><dd>{req.claimant_name || "—"}</dd></div>
               <div><dt>{t("reqChat.fProposer")}</dt><dd>{req.proposer_name || "—"}</dd></div>
               <div>
@@ -3092,6 +3135,36 @@ export default function RequirementChat() {
                       </Button>
                     )}
                   </div>
+                  {(planAnchors.length > 0 ||
+                    uncovered.length > 0 ||
+                    (chatMode === "plan" && !previewPlan.is_final)) && (
+                    // 仓锚点：方案二级标题即仓章节，点了滚到对应段落
+                    <div className="flex flex-wrap items-center gap-1.5 border-b border-border px-3 py-2">
+                      {planAnchors.map((h, i) => (
+                        <button
+                          key={`${i}-${h}`}
+                          type="button"
+                          onClick={() => {
+                            const heads = planBodyRef.current?.querySelectorAll("h2");
+                            heads?.[i]?.scrollIntoView({ behavior: "smooth", block: "start" });
+                          }}
+                          className="max-w-[180px] truncate rounded-full border border-border bg-card px-2.5 py-1 text-[11.5px] text-muted-foreground transition-colors hover:border-primary/40 hover:text-foreground"
+                        >
+                          {h}
+                        </button>
+                      ))}
+                      {uncovered.map((s) => (
+                        <Badge key={s.id} tone="warning">
+                          {s.name} · {t("reqChat.planNotCovered")}
+                        </Badge>
+                      ))}
+                      {chatMode === "plan" && !previewPlan.is_final && (
+                        <span className="ml-auto text-[11.5px] text-muted-foreground">
+                          {t("reqChat.tasksToCreate", { n: reqSystems.length })}
+                        </span>
+                      )}
+                    </div>
+                  )}
                     <button
                       type="button"
                       className="rc-preview-full"
@@ -3100,7 +3173,7 @@ export default function RequirementChat() {
                     >
                       {previewFull ? <Minimize2 size={15} /> : <Maximize2 size={15} />}
                     </button>
-                  <div className="rc-preview-body" onScroll={() => setAnnoOpen(null)}>
+                  <div className="rc-preview-body" ref={planBodyRef} onScroll={() => setAnnoOpen(null)}>
                     {planAnno && (
                       <div className="rc-anno-bar">
                         <span style={{ fontWeight: 600 }}>
