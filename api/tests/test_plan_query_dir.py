@@ -5,6 +5,7 @@ from __future__ import annotations
 
 import json
 import subprocess
+import time
 from pathlib import Path
 
 from sqlalchemy import select
@@ -204,7 +205,8 @@ async def test_repo_fetch_ttl_skips_resync(tmp_path, monkeypatch):
     assert syncs["n"] == 1
     assert await runner._ensure_project_repo(payload, max_age=60) == first
     assert syncs["n"] == 1  # TTL 内直接复用
-    runner._repo_synced[url] = 0.0  # 过期后重新同步
+    # 用「一小时前」而不是 0：monotonic 起点随机器，CI 容器里可能还没走到 max_age
+    runner._repo_synced[url] = time.monotonic() - 3600  # 过期后重新同步
     await runner._ensure_project_repo(payload, max_age=60)
     assert syncs["n"] == 2
 
