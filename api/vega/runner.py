@@ -222,6 +222,8 @@ class Runner:
         # 共享资源的互斥：同一仓库共用 clone/fetch/worktree，同一需求共用 claude session
         self._repo_locks: dict[str, asyncio.Lock] = {}
         self._req_locks: dict[int, asyncio.Lock] = {}
+        # 常驻仓最近一次 fetch 完成的时间（monotonic）：TTL 内重复提问跳过同步
+        self._repo_synced: dict[str, float] = {}
 
     def _repo_lock(self, url: str) -> asyncio.Lock:
         """同一仓库的 git 操作串行（不同仓库互不影响）。"""
@@ -332,11 +334,17 @@ class Runner:
 
     async def _run_task(self, task: dict) -> None:
         tid = task["id"]
+        t_task = time.monotonic()
         try:
             if task["type"] == "plan_turn":
                 # 同一需求的轮次串行：多轮 --resume 同一个 session，并发会互相踩会话文件
                 async with self._req_lock(task["payload"].get("requirement_id")):
-                    await self._exec_plan_turn(tid, task["payload"])
+                    await self._exec_plan_turn(
+                        tid,
+                        task["payload"],
+                        t_task=t_task,
+                        queue_wait=task.get("queue_wait"),
+                    )
             elif task["type"] == "dev_task":
                 await self._exec_dev_task(tid, task["payload"])
             elif task["type"] == "mr_review":
@@ -446,7 +454,9 @@ class Runner:
         for r in self._repos(payload):
             try:
                 async with self._repo_lock(r["git_http_url"]):
-                    repo = await self._ensure_project_repo({**payload, **r})
+                    repo = await self._ensure_project_repo(
+                        {**payload, **r}, max_age=get_settings().plan_repo_fetch_ttl
+                    )
                 prepared.append({**r, "repo": str(repo), "error": ""})
             except Exception as e:  # noqa: BLE001 单个仓不可达不该拖垮整轮问答
                 log.warning("仓库不可用：%s", r.get("path"), exc_info=True)
@@ -548,7 +558,15 @@ class Runner:
         base = (payload.get("claude_env") or {}).get("ANTHROPIC_BASE_URL", "")
         return base.split("/claude-code/")[0] or None
 
-    async def _exec_plan_turn(self, task_id: int, payload: dict) -> None:
+    async def _exec_plan_turn(
+        self,
+        task_id: int,
+        payload: dict,
+        *,
+        t_task: float | None = None,
+        queue_wait: float | None = None,
+    ) -> None:
+        t_task = t_task or time.monotonic()
         payload["prompt"] = self._with_attachments(payload["prompt"], await self._attachment_paths(payload))
         payload["prompt"] = self._with_docs(payload["prompt"], await self._docs_paths(payload))
         prepared = await self._prepare_repos(payload)
@@ -573,15 +591,36 @@ class Runner:
             return plan_args(payload["session_id"], replay, am_url, payload.get("permission_mode"))
 
         started = time.time()
+        prep = time.monotonic() - t_task
         try:
-            text = await self._run_plan_claude(task_id, args(resume), payload)
+            text, timing = await self._run_plan_claude(task_id, args(resume), payload)
         except ClaudeError as e:
             # 会话在 claude 侧丢失（换机器/清配置会让 --resume 永远失败，需求对话被卡死）：
             # 用同一 session id 重建会话重试。resume 轮的 prompt 不带历史上下文，重建后仅缺前文
             if not resume or "No conversation found" not in str(e):
                 raise
             await self._emit(task_id, {"kind": "text", "text": "（会话已失效，重建会话后重试）"})
-            text = await self._run_plan_claude(task_id, args(False), payload)
+            text, timing = await self._run_plan_claude(task_id, args(False), payload)
+
+        # 一轮的成本拆解：排队 / 准备（拉仓+建图等待）/ CLI 冷启动 / 首字 / 生成。
+        # 调优前后对比与线上排障都看这一行，别再加零散埋点。
+        log.info(
+            "plan_timing %s",
+            json.dumps(
+                {
+                    "task": task_id,
+                    "req": payload.get("requirement_id"),
+                    "mode": payload.get("mode"),
+                    "resume": resume,
+                    "perm": payload.get("permission_mode") or "default",
+                    "queue_wait": queue_wait,
+                    "prep": round(prep, 3),
+                    "prompt_chars": len(payload.get("prompt") or ""),
+                    **(timing or {}),
+                },
+                ensure_ascii=False,
+            ),
+        )
 
         data: dict = {"text": text}
         if "<!-- vega:plan:begin" not in text:
@@ -598,9 +637,12 @@ class Runner:
                 self._assert_baseline_clean(payload["cwd"])
         await self._result(task_id, "done", data=data)
 
-    async def _run_plan_claude(self, task_id: int, args: list[str], payload: dict) -> str:
+    async def _run_plan_claude(
+        self, task_id: int, args: list[str], payload: dict
+    ) -> tuple[str, dict | None]:
         chunks: list[str] = []
         final_text = ""
+        timing: dict | None = None
         async for evt in run_claude(
             args, payload["claude_env"], cwd=payload.get("cwd"), prompt=payload["prompt"], partial=True
         ):
@@ -609,8 +651,12 @@ class Runner:
                 chunks.append(evt["text"])
             elif evt["kind"] == "result":
                 final_text = evt["text"] or final_text
+            elif evt["kind"] == "timing":
+                # 只是本轮的耗时拆解，日志里落一行就够，不进直播/回放
+                timing = evt.get("timing")
+                continue
             await self._emit(task_id, evt)
-        return final_text or "".join(chunks)
+        return final_text or "".join(chunks), timing
 
     @staticmethod
     def _install_precommit_hooks(wt: Path) -> None:
@@ -788,15 +834,20 @@ class Runner:
         except OSError:
             log.warning("crg-daemon 注册 %s 失败", repo, exc_info=True)
 
-    async def _ensure_project_repo(self, payload: dict) -> Path:
+    async def _ensure_project_repo(self, payload: dict, max_age: float = 0) -> Path:
         """per-project 常驻仓库：首次 clone，之后显式 URL fetch（token 只进命令行不落盘）。
 
         HEAD 恒 --detach 在默认分支：这是多个任务共用的只读基线（只读问答直接在里面跑），
         任何想离开默认分支的任务一律用自己的 worktree。
         checkout 还有一个作用：daemon watcher 只认文件变化，光 fetch 不动文件不触发增量索引。
+        max_age>0 时，刚同步过的仓库直接复用（连续追问不必每轮都 fetch+checkout）。
         """
         url = payload["git_http_url"]
         repo = self._repo_dir(url)
+        if max_age and (repo / ".git").exists():
+            last = self._repo_synced.get(url, 0.0)
+            if time.monotonic() - last < max_age:
+                return repo
         authed = self._with_token(url, payload["git_token"])
         if (repo / ".git").exists():
             _git("fetch", "--prune", authed, "+refs/heads/*:refs/heads/*", cwd=repo)
@@ -825,6 +876,7 @@ class Runner:
         # 迁移到 vega-workspace 后的仓库不在 daemon 配置里，这里兜住（已挂则跳过）
         self._daemon_register(repo)
         self._crg_sync_bg(repo)
+        self._repo_synced[url] = time.monotonic()
         return repo
 
     async def _exec_dev_task(self, task_id: int, payload: dict) -> None:

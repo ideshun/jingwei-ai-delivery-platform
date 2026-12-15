@@ -112,6 +112,103 @@ def test_plan_args_permission_mode_opt_in():
     assert args[args.index("--permission-mode") + 1] == "acceptEdits"
 
 
+def test_plan_args_plan_mode_is_platform_prompt():
+    """plan 的语义由平台侧追加系统提示实现：先调研再出方案，白名单仍是只读。"""
+    from vega.claude import _PLAN_MODE_PROMPT
+
+    args = plan_args("sid", False, permission_mode="plan")
+    assert args[args.index("--append-system-prompt") + 1] == _PLAN_MODE_PROMPT
+    # 提示里明确寒暄直接答，避免「你好」也被当成仓库调研任务
+    assert "寒暄" in _PLAN_MODE_PROMPT and "## 计划" in _PLAN_MODE_PROMPT
+    tools = args[args.index("--allowedTools") + 1].split(",")
+    assert "Bash" not in tools and "Write" not in tools and "Edit" not in tools
+    # 其他模式不带这段提示
+    assert "--append-system-prompt" not in plan_args("sid", False)
+    assert "--append-system-prompt" not in plan_args("sid", False, permission_mode="acceptEdits")
+
+
+def test_plan_args_strict_mcp_only_crg(tmp_path, monkeypatch):
+    """每轮只加载 CRG 这一个 MCP（省 serena 冷启动），定义仍来自 runner 的 .claude.json。"""
+    crg = {"command": "code-review-graph", "args": ["mcp"], "env": {"CRG_OPENAI_MODEL": "m"}}
+    (tmp_path / ".claude.json").write_text(
+        json.dumps({"mcpServers": {"code-review-graph": crg, "serena": {"command": "serena"}}}),
+        encoding="utf-8",
+    )
+    monkeypatch.setenv("CLAUDE_CONFIG_DIR", str(tmp_path))
+    args = plan_args("sid", False)
+    assert "--strict-mcp-config" in args
+    # 单 token 形式：可变长的 --mcp-config 用空格形式会吃掉后面的 prompt
+    cfg = next(a for a in args if a.startswith("--mcp-config="))
+    assert json.loads(cfg.split("=", 1)[1]) == {"mcpServers": {"code-review-graph": crg}}
+    assert "--mcp-config" not in args
+
+    # 关掉开关 / 读不到定义（自定义 CLAUDE_CONFIG_DIR 没这文件）时退回 CLI 默认加载
+    monkeypatch.setattr(get_settings(), "plan_strict_mcp", False)
+    assert "--strict-mcp-config" not in plan_args("sid", False)
+    monkeypatch.setattr(get_settings(), "plan_strict_mcp", True)
+    monkeypatch.setenv("CLAUDE_CONFIG_DIR", str(tmp_path / "empty"))
+    assert "--strict-mcp-config" not in plan_args("sid", False)
+
+
+async def test_plan_turn_logs_timing(tmp_path, monkeypatch, caplog):
+    """一轮的耗时拆解落一行 plan_timing（排队/准备/冷启动/首字/生成），不进直播。"""
+    import logging
+
+    caplog.set_level(logging.INFO, logger="vega.runner")
+    runner = Runner(workdir=tmp_path / "home")
+    seen: dict = {"kinds": []}
+
+    async def fake_run_claude(args, env, *, cwd=None, prompt=None, partial=False):
+        yield {"kind": "timing", "timing": {"boot": 1.5, "ttft": 2.5, "total": 4.0}}
+        yield {"kind": "text", "text": "答"}
+        yield {"kind": "result", "text": "答"}
+
+    async def fake_emit(_task_id, evt):
+        seen["kinds"].append(evt["kind"])
+
+    async def fake_result(task_id, status, error=None, data=None):
+        seen["result"] = (status, error, data)
+
+    monkeypatch.setattr(runner_mod, "run_claude", fake_run_claude)
+    monkeypatch.setattr(runner, "_emit", fake_emit)
+    monkeypatch.setattr(runner, "_result", fake_result)
+
+    payload = _payload(9100)  # 无仓库：落在需求文档目录，不碰 git
+    payload["mode"] = "plan"
+    payload["permission_mode"] = "plan"
+    await runner._exec_plan_turn(1, payload, queue_wait=0.25)
+
+    line = next(r.getMessage() for r in caplog.records if r.getMessage().startswith("plan_timing"))
+    data = json.loads(line.split(" ", 1)[1])
+    assert data["queue_wait"] == 0.25 and data["perm"] == "plan" and data["req"] == 9100
+    assert data["boot"] == 1.5 and data["total"] == 4.0 and data["prep"] >= 0
+    assert "timing" not in seen["kinds"]
+    assert seen["result"][0] == "done"
+
+
+async def test_repo_fetch_ttl_skips_resync(tmp_path, monkeypatch):
+    """TTL 内复用常驻仓：连续追问不必每轮 fetch+checkout（默认 0 = 语义不变）。"""
+    bare, _master = _seed_bare(tmp_path)
+    url = f"file://{bare}"
+    syncs = {"n": 0}
+
+    def bump(_self, _repo):
+        syncs["n"] += 1
+
+    monkeypatch.setattr(Runner, "_crg_sync_bg", bump)
+    monkeypatch.setattr(Runner, "_daemon_register", lambda _self, _repo: None)
+    runner = Runner(workdir=tmp_path / "home")
+    payload = _payload(9200, url)
+
+    first = await runner._ensure_project_repo(payload)
+    assert syncs["n"] == 1
+    assert await runner._ensure_project_repo(payload, max_age=60) == first
+    assert syncs["n"] == 1  # TTL 内直接复用
+    runner._repo_synced[url] = 0.0  # 过期后重新同步
+    await runner._ensure_project_repo(payload, max_age=60)
+    assert syncs["n"] == 2
+
+
 async def test_plan_turn_runs_in_baseline(tmp_path, monkeypatch):
     bare, master = _seed_bare(tmp_path)
     url = f"file://{bare}"
