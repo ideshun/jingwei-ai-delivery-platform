@@ -48,6 +48,9 @@ class Settings(BaseSettings):
     # 对话轮只带白名单里真正用得上的 code-review-graph MCP（--strict-mcp-config），
     # 跳过 serena 等未授权 server 的启动开销；置 0 退回全量 MCP（回滚开关）
     plan_strict_mcp: bool = True
+    # 对话轮用 runner 常驻的 CRG HTTP server（省每轮 stdio 冷启动 ~5s）；
+    # 起不来时自动回退 stdio。置 0 完全走 stdio（回滚开关）
+    plan_crg_http: bool = True
     # 常驻基线仓库的 fetch 复用窗口（秒）：TTL 内重复提问跳过 fetch+checkout。
     # 只影响只读问答的基线，开发任务照旧每次同步；0 = 每轮都同步（回滚开关）。
     # 120s 的代价是基线最多滞后两分钟，换来连续追问每轮省一次 fetch

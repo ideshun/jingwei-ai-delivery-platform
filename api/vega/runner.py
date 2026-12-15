@@ -38,6 +38,7 @@ from .claude import (
     run_claude,
 )
 from .config import get_settings
+from .crg_http import CrgHttpPool
 from .numbering import gen_session_id
 
 log = logging.getLogger("vega.runner")
@@ -231,6 +232,8 @@ class Runner:
         self._req_locks: dict[int, asyncio.Lock] = {}
         # 常驻仓最近一次 fetch 完成的时间（monotonic）：TTL 内重复提问跳过同步
         self._repo_synced: dict[str, float] = {}
+        # 对话轮的常驻 CRG HTTP server（按仓复用，进程随 runner 退出清理）
+        self._crg_http = CrgHttpPool(env=_crg_env())
 
     def _repo_lock(self, url: str) -> asyncio.Lock:
         """同一仓库的 git 操作串行（不同仓库互不影响）。"""
@@ -590,12 +593,16 @@ class Runner:
         art = self._egm_dir(payload) if egm else None
         if art:
             payload["prompt"] = self._egm_prompt(payload, art)
+        # EGM 轮不走 --strict-mcp-config，crg_url 用不上
+        crg_url = None if art else await self._plan_crg_url(payload.get("cwd"), primary)
 
         def args(replay: bool) -> list[str]:
             am_url = self._am_base(payload)
             if art:
                 return egm_plan_args(payload["session_id"], replay, str(art), am_url)
-            return plan_args(payload["session_id"], replay, am_url, payload.get("permission_mode"))
+            return plan_args(
+                payload["session_id"], replay, am_url, payload.get("permission_mode"), crg_url
+            )
 
         started = time.time()
         prep = time.monotonic() - t_task
@@ -623,6 +630,8 @@ class Runner:
                     "queue_wait": queue_wait,
                     "prep": round(prep, 3),
                     "prompt_chars": len(payload.get("prompt") or ""),
+                    # CRG 走常驻 HTTP（命中）还是每轮 stdio（回退）；看命中率用
+                    "mcp_transport": "http" if crg_url else "stdio",
                     **(timing or {}),
                 },
                 ensure_ascii=False,
@@ -810,6 +819,16 @@ class Runner:
         t = asyncio.create_task(run())
         self._crg_graph_tasks[key] = t
         return t
+
+    async def _plan_crg_url(self, cwd: str | None, primary: dict | None) -> str | None:
+        """对话轮 CRG 的常驻 HTTP URL；关开关 / 无仓库 / 起不来都返回 None（回退 stdio）。
+
+        必须在 _crg_ready 之后调用：server 每次工具调用重新打开 graph.db，
+        但冷启那 4.5s 不值得叠加在还没追上 HEAD 的图上。
+        """
+        if not primary or not cwd or not get_settings().plan_crg_http:
+            return None
+        return await asyncio.to_thread(self._crg_http.url_for, cwd)
 
     async def _crg_ready(self, repo: Path, timeout: float = 120) -> None:
         """开跑前等图追上 HEAD。没有图时不阻塞：冷建可能几分钟，本轮先降级。

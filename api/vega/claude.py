@@ -347,12 +347,20 @@ async def run_claude(
         raise ClaudeError(f"claude -p 退出码 {rc}: {terminal or '(无 result 事件)'} | {stderr[-300:]}")
 
 
-def _crg_only_mcp_config() -> str | None:
+def _crg_only_mcp_config(url: str | None = None) -> str | None:
     """只带 code-review-graph 的 --mcp-config（配 --strict-mcp-config 用）。
 
-    server 定义从 CLAUDE_CONFIG_DIR/.claude.json 原样取（runner 启动时按 .env 合并好的），
-    不在代码里复制一份，免得两处配置漂移。取不到返回 None → 调用方退回全量 MCP。
+    url 是 runner 维护的常驻 HTTP server（见 crg_http.py）：stdio 每次都要重新导入
+    fastmcp（~4.4s），HTTP 复用已加载的进程，工具定义与 stdio 完全一致。
+    没有可用的 URL 时退回 CLAUDE_CONFIG_DIR/.claude.json 里的 stdio 定义（runner
+    启动时按 .env 合并好的，不在代码里复制一份，免得两处配置漂移）；取不到返回
+    None → 调用方退回全量 MCP。
     """
+    if url:
+        return json.dumps(
+            {"mcpServers": {"code-review-graph": {"type": "http", "url": url}}},
+            ensure_ascii=False,
+        )
     cfg = Path(os.environ.get("CLAUDE_CONFIG_DIR") or "~/.claude").expanduser() / ".claude.json"
     try:
         data = json.loads(cfg.read_text(encoding="utf-8"))
@@ -369,6 +377,7 @@ def plan_args(
     resume: bool,
     am_url: str | None = None,
     permission_mode: str | None = None,
+    crg_url: str | None = None,
 ) -> list[str]:
     flag = "--resume" if resume else "--session-id"
     # 问答跑在常驻仓基线目录（多个任务共用的检出），Bash 不能整体放行：
@@ -399,7 +408,7 @@ def plan_args(
     # 必须写成 --mcp-config=<json> 单 token：该参数可变长，空格形式会把后面的位置参数
     # （prompt）当成第二个配置值吃掉，CLI 报 "was read as a value of --mcp-config"。
     if get_settings().plan_strict_mcp:
-        override = _crg_only_mcp_config()
+        override = _crg_only_mcp_config(crg_url)
         if override:
             argv += ["--strict-mcp-config", f"--mcp-config={override}"]
     # 操作者可以在输入框下面选模式；缺省不传，保持对话态。
