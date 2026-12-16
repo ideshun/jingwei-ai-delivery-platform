@@ -1,10 +1,11 @@
 import uuid
+from decimal import Decimal
 
 from fastapi import APIRouter, HTTPException, Query, status
 from sqlalchemy import delete, func, select
 
 from ..deps import CurrentPerson, DbSession, require_system_access
-from ..environments import resolve_run_environments
+from ..environments import resolve_run_environments, snapshot_environment_code
 from ..models import (
     DevGroup,
     Feature,
@@ -284,6 +285,13 @@ async def _create_task(
         description=body.description,
         retry_count=body.retry_count,
         environment_name=(body.environment_name or "").strip() or None,
+        gate_enabled=body.gate_enabled,
+        gate_min_pass_rate=(
+            Decimal(str(body.gate_min_pass_rate))
+            if body.gate_min_pass_rate is not None
+            else None
+        ),
+        gate_fail_on_p0=body.gate_fail_on_p0,
         case_selection_mode="snapshot",
         status="draft",
     )
@@ -292,11 +300,12 @@ async def _create_task(
 
     if task.environment_name:
         try:
-            await resolve_run_environments(
+            envs = await resolve_run_environments(
                 db, task, system_ids, environment_name=task.environment_name
             )
         except ValueError as exc:
             raise HTTPException(status.HTTP_400_BAD_REQUEST, str(exc)) from exc
+        task.environment_code = snapshot_environment_code(envs)
 
     case_count = await attach_features(db, task, body.feature_ids)
 
@@ -384,9 +393,10 @@ async def update_task(
     data = body.model_dump(exclude_unset=True)
     if "environment_name" in data:
         data["environment_name"] = (data["environment_name"] or "").strip() or None
+        data["environment_code"] = None
         if data["environment_name"]:
             try:
-                await resolve_run_environments(
+                envs = await resolve_run_environments(
                     db,
                     task,
                     {task.system_id},
@@ -394,6 +404,7 @@ async def update_task(
                 )
             except ValueError as exc:
                 raise HTTPException(status.HTTP_400_BAD_REQUEST, str(exc)) from exc
+            data["environment_code"] = snapshot_environment_code(envs)
     for field, value in data.items():
         setattr(task, field, value)
     await db.commit()
@@ -569,11 +580,12 @@ async def set_task_features(
     if task.environment_name:
         # 换功能可能换掉系统，原环境名必须在每个新系统里都有定义，免得存完就跑不起来
         try:
-            await resolve_run_environments(
+            envs = await resolve_run_environments(
                 db, task, system_ids, environment_name=task.environment_name
             )
         except ValueError as exc:
             raise HTTPException(status.HTTP_400_BAD_REQUEST, str(exc)) from exc
+        task.environment_code = snapshot_environment_code(envs)
 
     await db.execute(delete(TaskFeature).where(TaskFeature.task_id == task_id))
     await db.execute(delete(TaskCase).where(TaskCase.task_id == task_id))

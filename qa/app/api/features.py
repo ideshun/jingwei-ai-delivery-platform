@@ -4,6 +4,7 @@ import uuid
 
 from fastapi import APIRouter, HTTPException, status
 from sqlalchemy import func, select
+from sqlalchemy.exc import IntegrityError
 
 from ..deps import (
     CurrentPerson,
@@ -12,10 +13,17 @@ from ..deps import (
     require_system_access,
     writable_system_ids,
 )
+from ..feature_tree import would_cycle
 from ..models import Feature, Requirement, System, TestCase
 from ..schemas import FeatureCreate, FeatureOut, FeatureUpdate
 
 router = APIRouter(tags=["features"])
+
+
+async def _check_parent(db, system_id: int, parent_id: uuid.UUID, user) -> None:
+    parent = await require_feature_access(db, parent_id, user, "member")
+    if parent.system_id != system_id:
+        raise HTTPException(status.HTTP_400_BAD_REQUEST, "父功能不属于当前系统")
 
 
 async def _check_requirement(db, system_id: int, requirement_id: int | None) -> None:
@@ -81,15 +89,23 @@ async def create_feature(
 ) -> Feature:
     await require_system_access(db, system_id, user, "member")
     await _check_requirement(db, system_id, body.requirement_id)
+    if body.parent_id is not None:
+        await _check_parent(db, system_id, body.parent_id, user)
+    # 重名只在同一层里算冲突：不同父节点下允许同名子功能
+    scope = (
+        Feature.parent_id.is_(None)
+        if body.parent_id is None
+        else Feature.parent_id == body.parent_id
+    )
     exists = (
         await db.execute(
             select(Feature.id).where(
-                Feature.system_id == system_id, Feature.name == body.name
+                Feature.system_id == system_id, Feature.name == body.name, scope
             )
         )
     ).first()
     if exists is not None:
-        raise HTTPException(status.HTTP_409_CONFLICT, "该系统下已有同名功能")
+        raise HTTPException(status.HTTP_409_CONFLICT, "同一层级下已有同名功能")
     feature = Feature(system_id=system_id, created_by=user.id, **body.model_dump())
     db.add(feature)
     await db.commit()
@@ -110,6 +126,21 @@ async def update_feature(
     data = body.model_dump(exclude_unset=True)
     if "requirement_id" in data:
         await _check_requirement(db, feature.system_id, data["requirement_id"])
+    if "parent_id" in data and data["parent_id"] is not None:
+        if data["parent_id"] == feature.id:
+            raise HTTPException(status.HTTP_400_BAD_REQUEST, "功能不能挂在自己下面")
+        await _check_parent(db, feature.system_id, data["parent_id"], user)
+        parent_of = dict(
+            (
+                await db.execute(
+                    select(Feature.id, Feature.parent_id).where(
+                        Feature.system_id == feature.system_id
+                    )
+                )
+            ).all()
+        )
+        if would_cycle(parent_of, feature.id, data["parent_id"]):
+            raise HTTPException(status.HTTP_400_BAD_REQUEST, "不能把功能挂到自己的子节点下")
     for field, value in data.items():
         setattr(feature, field, value)
     await db.commit()
@@ -120,8 +151,24 @@ async def update_feature(
 @router.delete("/api/features/{feature_id}", status_code=status.HTTP_204_NO_CONTENT)
 async def delete_feature(feature_id: uuid.UUID, user: CurrentPerson, db: DbSession) -> None:
     feature = await require_feature_access(db, feature_id, user, "admin")
+    child = (
+        await db.execute(
+            select(Feature.id).where(Feature.parent_id == feature_id).limit(1)
+        )
+    ).first()
+    if child is not None:
+        raise HTTPException(
+            status.HTTP_409_CONFLICT, "该功能下还有子功能，请先删除或移走子功能"
+        )
     await db.delete(feature)
-    await db.commit()
+    try:
+        await db.commit()
+    except IntegrityError as exc:
+        # 并发下刚挂上子功能：数据库 FK 兜底，仍然按业务错误返回
+        await db.rollback()
+        raise HTTPException(
+            status.HTTP_409_CONFLICT, "该功能下还有子功能，请先删除或移走子功能"
+        ) from exc
 
 
 @router.get("/api/systems/{system_id}/features/case-counts")
