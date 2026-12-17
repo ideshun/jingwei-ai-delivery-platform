@@ -412,7 +412,15 @@ class Runner:
         if not paths:
             return prompt
         listing = "\n".join(f"- {p}" for p in paths)
-        return f"{prompt}\n\n[需求文档已下载到本机（原始文件），请自行读取解析：]\n{listing}"
+        return (
+            f"{prompt}\n\n[需求文档已下载到本机（原始文件，未预解析）。请按 document skills 用只读命令解析：]"
+            "\n- docx：pandoc -t markdown <路径>\n"
+            "- xlsx：markitdown <路径>\n"
+            "- pptx：按 pptx 技能用 scripts/slide_text.py <路径>\n"
+            "- pdf：pdftotext -layout <路径> -\n"
+            "只输出到 stdout，不要写临时文件或改动文档。\n"
+            f"{listing}"
+        )
 
     async def _attachment_paths(self, payload: dict) -> list[str]:
         """下载本轮用户附件；文件名前缀附件 id，避免多轮同名截图相互覆盖。"""

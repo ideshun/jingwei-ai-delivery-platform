@@ -236,6 +236,7 @@ async def test_runner_docs_sync(tmp_path):
     assert saved.startswith(b"# doc")  # 原始字节原样落盘
     out = Runner._with_docs(payload["prompt"], paths)
     assert out.startswith("看文档\n") and "a.md" in out and "说明书.docx" in out
+    assert "document skills" in out and "未预解析" in out and ".docx.txt" not in out
     assert Runner._with_docs("p", []) == "p"
 
 

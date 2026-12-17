@@ -35,6 +35,23 @@ class ClaudeError(RuntimeError):
 # 只加载用户级设置，clone 来的仓库改不了 claude 的钩子
 _SETTING_SOURCES = ["--setting-sources", "user"]
 
+# 需求文档由 document-skills 只读解析（runner 启动时把技能同步到
+# CLAUDE_CONFIG_DIR/skills）。只放行读出到 stdout 的用法；pandoc 限制 -t 避免 -o 写文件，
+# pptx 只给 slide_text.py，pdf 输出必须是 -，不放行 soffice/python -c 等可能落盘的入口。
+_OFFICE_READ = ",".join(
+    [
+        "Bash(pandoc -t markdown *)",
+        "Bash(pandoc -t plain *)",
+        "Bash(pandoc --track-changes=accept -t markdown *)",
+        "Bash(markitdown *)",
+        "Bash(python *slide_text.py *)",
+        "Bash(python3 *slide_text.py *)",
+        "Bash(pdftotext -layout * -)",
+        "Bash(qpdf --show-npages *)",
+        "Bash(qpdf --decrypt * -)",
+    ]
+)
+
 # 方案讨论/方案评审用 CRG 查现有实现；图谱路径指向基线仓，按行审阅仍以工作区为准
 _CRG_PROMPT = (
     "符号级定位优先用 LSP（定义/引用/类型）；跨文件、多跳影响面与找入口再用 code-review-graph："
@@ -80,6 +97,8 @@ _PLAN_MODE_PROMPT = (
     "- 涉及本仓库代码/设计/缺陷：先用 LSP、code-review-graph（semantic_search_nodes → "
     "query_graph → get_impact_radius）或 Grep 定位相关实现，先取最小上下文，不做无目的全仓扫描；"
     "然后给出方案：改动点（文件:行）、实施步骤、风险与验证方式，最后用「## 计划」小节收尾。\n"
+    "- 遇到需求文档等 Office/PDF 原始文件，按 document skills（docx/xlsx/pptx/pdf）"
+    "用只读命令解析（pandoc/markitdown/slide_text.py/pdftotext），不要绕开技能自己猜格式。\n"
     "- 你只有只读工具：读文件、检索、只读 git 子命令；需要写操作时把命令写进方案交给开发任务执行。"
 )
 
@@ -392,7 +411,7 @@ def plan_args(
     argv = [
         "--allowedTools",
         (
-            f"Read,Grep,Glob,LS,LSP,{_CRG_READ_TOOLS},{_GIT_READ},"
+            f"Read,Grep,Glob,LS,LSP,Skill,{_CRG_READ_TOOLS},{_GIT_READ},{_OFFICE_READ},"
             f"Bash(curl *{am}/memory-bridge/*),"
             f"Bash(curl *{am}/skill-bridge/*),"
             f"Bash(curl *{kn}/v3/tools/*)"

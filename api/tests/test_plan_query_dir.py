@@ -83,11 +83,20 @@ def test_plan_args_have_no_bare_bash():
     args = plan_args("sid", False)
     tools = args[args.index("--allowedTools") + 1].split(",")
     assert "Bash" not in tools
-    assert {"Read", "Grep", "Glob", "LS"} <= set(tools)
+    assert {"Read", "Grep", "Glob", "LS", "Skill"} <= set(tools)
     # AM proxy 注入的 <knowledge_tools>/<skill_tools> 都要求用 Bash curl，不放行会每轮被审批拒
     assert any("memory-bridge" in t for t in tools)
     assert any("skill-bridge" in t for t in tools)
     assert f"Bash(curl *{get_settings().am_knowledge_base_url}/v3/tools/*)" in tools
+    # 需求文档走 document skills 只读解析；不放行写文件的入口
+    for t in (
+        "Bash(pandoc -t markdown *)",
+        "Bash(markitdown *)",
+        "Bash(python *slide_text.py *)",
+        "Bash(pdftotext -layout * -)",
+    ):
+        assert t in tools
+    assert not any("soffice" in t or "python -c" in t or "pandoc -o" in t for t in tools)
 
 
 def test_plan_args_allow_crg_read_tools_and_cap_turns():
