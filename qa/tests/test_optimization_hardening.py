@@ -589,3 +589,33 @@ def test_feature_case_counts_route_registered_before_system_id():
     assert paths.index("/api/systems/feature-case-counts") < paths.index(
         "/api/systems/{system_id}"
     )
+
+
+def test_all_feature_case_counts_groups_by_feature():
+    from app.api.features import all_feature_case_counts
+
+    fid1, fid2 = uuid.uuid4(), uuid.uuid4()
+
+    def handler(sql, stmt):
+        lowered = sql.lower()
+        assert "is_active" in lowered
+        assert "group by" in lowered
+        return FakeResult(rows=[(fid1, 3), (fid2, 5)])
+
+    db = FakeDb(handler)
+    result = asyncio.run(all_feature_case_counts(user=SimpleNamespace(), db=db))
+    assert result == {str(fid1): 3, str(fid2): 5}
+    assert len(db.statements) == 1
+
+
+def test_all_feature_case_counts_route_registered_before_feature_id():
+    from app.main import app
+
+    schema = app.openapi()["paths"]
+    assert "/api/features/case-counts" in schema
+    # 必须排在 /api/features/{feature_id} 之前，否则 case-counts 会被当成 UUID
+    paths = list(schema)
+    assert paths.index("/api/features/case-counts") < paths.index(
+        "/api/features/{feature_id}"
+    )
+    assert "get" in schema["/api/features/case-counts"]

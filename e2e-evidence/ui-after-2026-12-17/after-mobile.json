@@ -1,0 +1,732 @@
+[
+ {
+  "name": "workbench",
+  "route": "/workbench",
+  "wallMs": 2349,
+  "metrics": {
+   "route": "/workbench",
+   "ttfb": 6,
+   "dcl": 47,
+   "load": 47,
+   "lcp": 128,
+   "cls": 0.023,
+   "resCount": 36,
+   "transferKB": 860,
+   "byType": {
+    "script": 586,
+    "other": 174,
+    "link": 26,
+    "css": 52,
+    "fetch": 22,
+    "img": 1
+   },
+   "top": [
+    {
+     "u": "/assets/preset-cWkwoISa.js",
+     "kb": 405,
+     "ms": 39
+    },
+    {
+     "u": "/assets/index-BBiQ-Hf0.js",
+     "kb": 92,
+     "ms": 20
+    },
+    {
+     "u": "/assets/vendor-react-gA3OU_a1.js",
+     "kb": 77,
+     "ms": 23
+    },
+    {
+     "u": "/assets/vendor-motion-1t0yeNBY.js",
+     "kb": 56,
+     "ms": 22
+    },
+    {
+     "u": "/grok-ball.js",
+     "kb": 41,
+     "ms": 6
+    }
+   ],
+   "domNodes": 2173,
+   "textLen": 7776,
+   "hasError": false,
+   "scrollW": 390,
+   "innerW": 390,
+   "tbl": {
+    "tableW": 0,
+    "boxW": 0
+   },
+   "head": "经纬 JINGWEI 全部项目 中文 EN 工作台 需求 → 定稿 → 任务 → MR → CI → 合入 · 实时流程图，5 秒刷新 · 代码统计每日落库 系统 需求流程 需求流程 代码统计 代码统"
+  },
+  "consoleErrors": [],
+  "pageErrors": [],
+  "failed": [],
+  "apiCount": 12,
+  "apiKB": 152,
+  "apiUrls": [
+   "200 /api/am/status",
+   "200 /api/integrations/ai-ball",
+   "200 /api/status",
+   "200 /api/people",
+   "200 /api/projects",
+   "200 /api/systems",
+   "200 /api/people",
+   "200 /api/systems",
+   "200 /api/groups",
+   "200 /api/code-stats",
+   "200 /api/workbench",
+   "200 /api/am/agents"
+  ],
+  "slowestApis": [
+   "/api/people 41KB",
+   "/api/people 41KB",
+   "/api/systems 30KB"
+  ]
+ },
+ {
+  "name": "reqs",
+  "route": "/reqs",
+  "wallMs": 2296,
+  "metrics": {
+   "route": "/reqs",
+   "ttfb": 6,
+   "dcl": 44,
+   "load": 44,
+   "lcp": 120,
+   "cls": 0.009,
+   "resCount": 28,
+   "transferKB": 432,
+   "byType": {
+    "script": 164,
+    "other": 174,
+    "link": 26,
+    "fetch": 16,
+    "css": 52,
+    "img": 1
+   },
+   "top": [
+    {
+     "u": "/assets/index-BBiQ-Hf0.js",
+     "kb": 92,
+     "ms": 25
+    },
+    {
+     "u": "/assets/vendor-react-gA3OU_a1.js",
+     "kb": 77,
+     "ms": 25
+    },
+    {
+     "u": "/assets/vendor-motion-1t0yeNBY.js",
+     "kb": 56,
+     "ms": 24
+    },
+    {
+     "u": "/grok-ball.js",
+     "kb": 41,
+     "ms": 5
+    },
+    {
+     "u": "/assets/geist-latin-wght-normal-BgDaEnEv.woff2",
+     "kb": 29,
+     "ms": 19
+    }
+   ],
+   "domNodes": 1317,
+   "textLen": 6340,
+   "hasError": false,
+   "scrollW": 390,
+   "innerW": 390,
+   "tbl": {
+    "tableW": 1136,
+    "boxW": 356
+   },
+   "head": "经纬 JINGWEI 全部项目 中文 EN 需求池 上传需求 → 认领 → AI 对话定方案 → 建任务派发 新建需求 按系统筛选（系统下才有需求池） 按状态筛选 按迭代状态筛选 按迭代版本筛选 编号"
+  },
+  "consoleErrors": [],
+  "pageErrors": [],
+  "failed": [],
+  "apiCount": 10,
+  "apiKB": 88,
+  "apiUrls": [
+   "200 /api/am/status",
+   "200 /api/integrations/ai-ball",
+   "200 /api/people",
+   "200 /api/projects",
+   "200 /api/status",
+   "200 /api/systems",
+   "200 /api/groups",
+   "200 /api/requirements",
+   "200 /api/setup",
+   "200 http://localhost:8100/api/requirement-test-summaries"
+  ],
+  "slowestApis": [
+   "/api/people 41KB",
+   "/api/systems 30KB",
+   "/api/requirements? 14KB"
+  ]
+ },
+ {
+  "name": "req-detail",
+  "route": "/reqs/13",
+  "wallMs": 2326,
+  "metrics": {
+   "route": "/reqs/13",
+   "ttfb": 6,
+   "dcl": 42,
+   "load": 43,
+   "lcp": 208,
+   "cls": 0.106,
+   "resCount": 34,
+   "transferKB": 489,
+   "byType": {
+    "script": 219,
+    "other": 174,
+    "link": 26,
+    "fetch": 17,
+    "css": 52,
+    "img": 1
+   },
+   "top": [
+    {
+     "u": "/assets/index-BBiQ-Hf0.js",
+     "kb": 92,
+     "ms": 17
+    },
+    {
+     "u": "/assets/vendor-react-gA3OU_a1.js",
+     "kb": 77,
+     "ms": 24
+    },
+    {
+     "u": "/assets/vendor-motion-1t0yeNBY.js",
+     "kb": 56,
+     "ms": 21
+    },
+    {
+     "u": "/assets/vendor-markdown-Cz5OkOkk.js",
+     "kb": 49,
+     "ms": 12
+    },
+    {
+     "u": "/grok-ball.js",
+     "kb": 41,
+     "ms": 5
+    }
+   ],
+   "domNodes": 1124,
+   "textLen": 1411,
+   "hasError": false,
+   "scrollW": 390,
+   "innerW": 390,
+   "tbl": {
+    "tableW": 178,
+    "boxW": 292
+   },
+   "head": "经纬 JINGWEI 全部项目 中文 EN 需求对话 REQ-FE_GUIDE_WEB-2612-001 方案讨论中 返回需求池 对话提速验证-fe-guide-web 需求信息 AI 对话 需求讨论"
+  },
+  "consoleErrors": [],
+  "pageErrors": [],
+  "failed": [],
+  "apiCount": 13,
+  "apiKB": 113,
+  "apiUrls": [
+   "200 /api/status",
+   "200 /api/am/status",
+   "200 /api/people",
+   "200 /api/integrations/ai-ball",
+   "200 /api/groups",
+   "200 /api/systems",
+   "200 /api/projects",
+   "200 /api/requirements/13/docs",
+   "200 /api/people",
+   "200 /api/requirements/13",
+   "200 http://localhost:8100/api/requirements/13/tests",
+   "200 /api/requirements/13/plan/reviews",
+   "200 /api/requirements/13/plan-versions"
+  ],
+  "slowestApis": [
+   "/api/people 41KB",
+   "/api/people 41KB",
+   "/api/systems 30KB"
+  ]
+ },
+ {
+  "name": "qa-home",
+  "route": "/qa",
+  "wallMs": 2298,
+  "metrics": {
+   "route": "/qa",
+   "ttfb": 6,
+   "dcl": 44,
+   "load": 44,
+   "lcp": 132,
+   "cls": 0.225,
+   "resCount": 26,
+   "transferKB": 405,
+   "byType": {
+    "other": 174,
+    "script": 143,
+    "link": 26,
+    "fetch": 10,
+    "css": 52,
+    "img": 1
+   },
+   "top": [
+    {
+     "u": "/assets/index-BBiQ-Hf0.js",
+     "kb": 92,
+     "ms": 22
+    },
+    {
+     "u": "/assets/vendor-react-gA3OU_a1.js",
+     "kb": 77,
+     "ms": 21
+    },
+    {
+     "u": "/assets/vendor-motion-1t0yeNBY.js",
+     "kb": 56,
+     "ms": 19
+    },
+    {
+     "u": "/grok-ball.js",
+     "kb": 41,
+     "ms": 7
+    },
+    {
+     "u": "/assets/geist-latin-wght-normal-BgDaEnEv.woff2",
+     "kb": 29,
+     "ms": 24
+    }
+   ],
+   "domNodes": 659,
+   "textLen": 1034,
+   "hasError": false,
+   "scrollW": 390,
+   "innerW": 390,
+   "tbl": null,
+   "head": "经纬 JINGWEI 全部项目 中文 EN 测试总览 需求测试、执行记录与执行器状态一屏掌握 刷新 总览 功能 测试任务 执行记录 统计 流程编排 调试器 执行器 进行中执行 0 3 个排队 / 运行"
+  },
+  "consoleErrors": [],
+  "pageErrors": [],
+  "failed": [],
+  "apiCount": 10,
+  "apiKB": 83,
+  "apiUrls": [
+   "200 /api/am/status",
+   "200 /api/people",
+   "200 /api/integrations/ai-ball",
+   "200 /api/status",
+   "200 /api/groups",
+   "200 /api/projects",
+   "200 /api/systems",
+   "200 http://localhost:8100/api/workers/status",
+   "200 http://localhost:8100/api/batches",
+   "200 http://localhost:8100/api/tasks"
+  ],
+  "slowestApis": [
+   "/api/people 41KB",
+   "/api/systems 30KB",
+   "http://localhost:8100/api/batches?limit=50 9KB"
+  ]
+ },
+ {
+  "name": "qa-features",
+  "route": "/qa/features",
+  "wallMs": 2285,
+  "metrics": {
+   "route": "/qa/features",
+   "ttfb": 6,
+   "dcl": 40,
+   "load": 41,
+   "lcp": 108,
+   "cls": 0.015,
+   "resCount": 98,
+   "transferKB": 426,
+   "byType": {
+    "script": 164,
+    "other": 174,
+    "link": 26,
+    "css": 52,
+    "fetch": 10,
+    "img": 1
+   },
+   "top": [
+    {
+     "u": "/assets/index-BBiQ-Hf0.js",
+     "kb": 92,
+     "ms": 20
+    },
+    {
+     "u": "/assets/vendor-react-gA3OU_a1.js",
+     "kb": 77,
+     "ms": 21
+    },
+    {
+     "u": "/assets/vendor-motion-1t0yeNBY.js",
+     "kb": 56,
+     "ms": 21
+    },
+    {
+     "u": "/grok-ball.js",
+     "kb": 41,
+     "ms": 8
+    },
+    {
+     "u": "/assets/geist-latin-wght-normal-BgDaEnEv.woff2",
+     "kb": 29,
+     "ms": 12
+    }
+   ],
+   "domNodes": 967,
+   "textLen": 2392,
+   "hasError": false,
+   "scrollW": 390,
+   "innerW": 390,
+   "tbl": {
+    "tableW": 774,
+    "boxW": 356
+   },
+   "head": "经纬 JINGWEI 全部项目 中文 EN 功能 跨系统查看功能、用例数与需求关联 新建功能 刷新 总览 功能 测试任务 执行记录 统计 流程编排 调试器 执行器 系统 阶段 3 个系统 功能 系统 "
+  },
+  "consoleErrors": [],
+  "pageErrors": [],
+  "failed": [],
+  "apiCount": 80,
+  "apiKB": 85,
+  "apiUrls": [
+   "200 /api/integrations/ai-ball",
+   "200 /api/am/status",
+   "200 /api/people",
+   "200 /api/status",
+   "200 /api/groups",
+   "200 /api/systems",
+   "200 /api/projects",
+   "200 http://localhost:8100/api/features",
+   "200 http://localhost:8100/api/systems",
+   "200 http://localhost:8100/api/systems/19/features/case-counts",
+   "200 http://localhost:8100/api/systems/28/features/case-counts",
+   "200 http://localhost:8100/api/systems/51/features/case-counts",
+   "200 http://localhost:8100/api/systems/42/features/case-counts",
+   "200 http://localhost:8100/api/systems/48/features/case-counts",
+   "200 http://localhost:8100/api/systems/29/features/case-counts",
+   "200 http://localhost:8100/api/systems/15/features/case-counts",
+   "200 http://localhost:8100/api/systems/16/features/case-counts",
+   "200 http://localhost:8100/api/systems/36/features/case-counts",
+   "200 http://localhost:8100/api/systems/25/features/case-counts",
+   "200 http://localhost:8100/api/systems/64/features/case-counts",
+   "200 http://localhost:8100/api/systems/37/features/case-counts",
+   "200 http://localhost:8100/api/systems/38/features/case-counts",
+   "200 http://localhost:8100/api/systems/63/features/case-counts",
+   "200 http://localhost:8100/api/systems/68/features/case-counts",
+   "200 http://localhost:8100/api/systems/4/features/case-counts",
+   "200 http://localhost:8100/api/systems/46/features/case-counts",
+   "200 http://localhost:8100/api/systems/34/features/case-counts",
+   "200 http://localhost:8100/api/systems/67/features/case-counts",
+   "200 http://localhost:8100/api/systems/22/features/case-counts",
+   "200 http://localhost:8100/api/systems/30/features/case-counts",
+   "200 http://localhost:8100/api/systems/65/features/case-counts",
+   "200 http://localhost:8100/api/systems/23/features/case-counts",
+   "200 http://localhost:8100/api/systems/66/features/case-counts",
+   "200 http://localhost:8100/api/systems/62/features/case-counts",
+   "200 http://localhost:8100/api/systems/47/features/case-counts",
+   "200 http://localhost:8100/api/systems/69/features/case-counts",
+   "200 http://localhost:8100/api/systems/5/features/case-counts",
+   "200 http://localhost:8100/api/systems/39/features/case-counts",
+   "200 http://localhost:8100/api/systems/45/features/case-counts",
+   "200 http://localhost:8100/api/systems/43/features/case-counts",
+   "200 http://localhost:8100/api/systems/2/features/case-counts",
+   "200 http://localhost:8100/api/systems/72/features/case-counts",
+   "200 http://localhost:8100/api/systems/70/features/case-counts",
+   "200 http://localhost:8100/api/systems/7/features/case-counts",
+   "200 http://localhost:8100/api/systems/71/features/case-counts",
+   "200 http://localhost:8100/api/systems/3/features/case-counts",
+   "200 http://localhost:8100/api/systems/27/features/case-counts",
+   "200 http://localhost:8100/api/systems/13/features/case-counts",
+   "200 http://localhost:8100/api/systems/31/features/case-counts",
+   "200 http://localhost:8100/api/systems/32/features/case-counts",
+   "200 http://localhost:8100/api/systems/10/features/case-counts",
+   "200 http://localhost:8100/api/systems/20/features/case-counts",
+   "200 http://localhost:8100/api/systems/26/features/case-counts",
+   "200 http://localhost:8100/api/systems/35/features/case-counts",
+   "200 http://localhost:8100/api/systems/21/features/case-counts",
+   "200 http://localhost:8100/api/systems/17/features/case-counts",
+   "200 http://localhost:8100/api/systems/61/features/case-counts",
+   "200 http://localhost:8100/api/systems/49/features/case-counts",
+   "200 http://localhost:8100/api/systems/11/features/case-counts",
+   "200 http://localhost:8100/api/systems/24/features/case-counts",
+   "200 http://localhost:8100/api/systems/18/features/case-counts",
+   "200 http://localhost:8100/api/systems/60/features/case-counts",
+   "200 http://localhost:8100/api/systems/59/features/case-counts",
+   "200 http://localhost:8100/api/systems/57/features/case-counts",
+   "200 http://localhost:8100/api/systems/56/features/case-counts",
+   "200 http://localhost:8100/api/systems/58/features/case-counts",
+   "200 http://localhost:8100/api/systems/55/features/case-counts",
+   "200 http://localhost:8100/api/systems/54/features/case-counts",
+   "200 http://localhost:8100/api/systems/52/features/case-counts",
+   "200 http://localhost:8100/api/systems/53/features/case-counts",
+   "200 http://localhost:8100/api/systems/40/features/case-counts",
+   "200 http://localhost:8100/api/systems/9/features/case-counts",
+   "200 http://localhost:8100/api/systems/33/features/case-counts",
+   "200 http://localhost:8100/api/systems/44/features/case-counts",
+   "200 http://localhost:8100/api/systems/12/features/case-counts",
+   "200 http://localhost:8100/api/systems/50/features/case-counts",
+   "200 http://localhost:8100/api/systems/6/features/case-counts",
+   "200 http://localhost:8100/api/systems/8/features/case-counts",
+   "200 http://localhost:8100/api/systems/41/features/case-counts",
+   "200 http://localhost:8100/api/systems/14/features/case-counts"
+  ],
+  "slowestApis": [
+   "/api/people 41KB",
+   "/api/systems 30KB",
+   "http://localhost:8100/api/systems 12KB"
+  ]
+ },
+ {
+  "name": "systems",
+  "route": "/systems",
+  "wallMs": 2297,
+  "metrics": {
+   "route": "/systems",
+   "ttfb": 4,
+   "dcl": 38,
+   "load": 38,
+   "lcp": 108,
+   "cls": 0.006,
+   "resCount": 34,
+   "transferKB": 497,
+   "byType": {
+    "script": 226,
+    "other": 174,
+    "link": 26,
+    "css": 52,
+    "fetch": 19,
+    "img": 1
+   },
+   "top": [
+    {
+     "u": "/assets/index-BBiQ-Hf0.js",
+     "kb": 92,
+     "ms": 19
+    },
+    {
+     "u": "/assets/vendor-react-gA3OU_a1.js",
+     "kb": 77,
+     "ms": 21
+    },
+    {
+     "u": "/assets/vendor-motion-1t0yeNBY.js",
+     "kb": 56,
+     "ms": 21
+    },
+    {
+     "u": "/assets/vendor-markdown-Cz5OkOkk.js",
+     "kb": 49,
+     "ms": 7
+    },
+    {
+     "u": "/grok-ball.js",
+     "kb": 41,
+     "ms": 5
+    }
+   ],
+   "domNodes": 985,
+   "textLen": 2930,
+   "hasError": false,
+   "scrollW": 390,
+   "innerW": 390,
+   "tbl": {
+    "tableW": 1124,
+    "boxW": 356
+   },
+   "head": "经纬 JINGWEI 全部项目 中文 EN 系统 系统是研发组下的一个 GitLab 仓库 · 编号前缀 · 默认/MR 目标分支 · 技术负责人（日报接收 / 卡 MR 升级对象）/ 系统负责人 新"
+  },
+  "consoleErrors": [],
+  "pageErrors": [],
+  "failed": [],
+  "apiCount": 11,
+  "apiKB": 145,
+  "apiUrls": [
+   "200 /api/am/status",
+   "200 /api/integrations/ai-ball",
+   "200 /api/people",
+   "200 /api/projects",
+   "200 /api/status",
+   "200 /api/systems",
+   "200 /api/groups",
+   "200 /api/systems",
+   "200 /api/groups",
+   "200 /api/people",
+   "200 http://localhost:8100/api/systems/feature-case-counts"
+  ],
+  "slowestApis": [
+   "/api/people 41KB",
+   "/api/people 41KB",
+   "/api/systems 30KB"
+  ]
+ },
+ {
+  "name": "people",
+  "route": "/people",
+  "wallMs": 2296,
+  "metrics": {
+   "route": "/people",
+   "ttfb": 7,
+   "dcl": 46,
+   "load": 47,
+   "lcp": 132,
+   "cls": 0.018,
+   "resCount": 37,
+   "transferKB": 440,
+   "byType": {
+    "other": 174,
+    "script": 166,
+    "link": 26,
+    "css": 52,
+    "fetch": 16,
+    "img": 7
+   },
+   "top": [
+    {
+     "u": "/assets/index-BBiQ-Hf0.js",
+     "kb": 92,
+     "ms": 21
+    },
+    {
+     "u": "/assets/vendor-react-gA3OU_a1.js",
+     "kb": 77,
+     "ms": 22
+    },
+    {
+     "u": "/assets/vendor-motion-1t0yeNBY.js",
+     "kb": 56,
+     "ms": 23
+    },
+    {
+     "u": "/grok-ball.js",
+     "kb": 41,
+     "ms": 5
+    },
+    {
+     "u": "/assets/geist-latin-wght-normal-BgDaEnEv.woff2",
+     "kb": 29,
+     "ms": 15
+    }
+   ],
+   "domNodes": 1102,
+   "textLen": 1612,
+   "hasError": false,
+   "scrollW": 390,
+   "innerW": 390,
+   "tbl": {
+    "tableW": 1065,
+    "boxW": 356
+   },
+   "head": "经纬 JINGWEI 全部项目 中文 EN 人员 经纬登录名 · 个人 GitLab 账号（可多个，每组选一个）· 个人 LLM · agent-memory key 新建人员 姓名 登录名 GitL"
+  },
+  "consoleErrors": [],
+  "pageErrors": [],
+  "failed": [],
+  "apiCount": 8,
+  "apiKB": 112,
+  "apiUrls": [
+   "200 /api/am/status",
+   "200 /api/integrations/ai-ball",
+   "200 /api/status",
+   "200 /api/people",
+   "200 /api/projects",
+   "200 /api/systems",
+   "200 /api/people",
+   "200 /api/groups"
+  ],
+  "slowestApis": [
+   "/api/people 41KB",
+   "/api/people 41KB",
+   "/api/systems 30KB"
+  ]
+ },
+ {
+  "name": "integrations",
+  "route": "/integrations",
+  "wallMs": 2287,
+  "metrics": {
+   "route": "/integrations",
+   "ttfb": 7,
+   "dcl": 45,
+   "load": 45,
+   "lcp": 172,
+   "cls": 0.003,
+   "resCount": 31,
+   "transferKB": 438,
+   "byType": {
+    "script": 165,
+    "link": 26,
+    "other": 174,
+    "css": 52,
+    "fetch": 21,
+    "img": 1
+   },
+   "top": [
+    {
+     "u": "/assets/index-BBiQ-Hf0.js",
+     "kb": 92,
+     "ms": 17
+    },
+    {
+     "u": "/assets/vendor-react-gA3OU_a1.js",
+     "kb": 77,
+     "ms": 22
+    },
+    {
+     "u": "/assets/vendor-motion-1t0yeNBY.js",
+     "kb": 56,
+     "ms": 21
+    },
+    {
+     "u": "/grok-ball.js",
+     "kb": 41,
+     "ms": 5
+    },
+    {
+     "u": "/assets/geist-latin-wght-normal-BgDaEnEv.woff2",
+     "kb": 29,
+     "ms": 14
+    }
+   ],
+   "domNodes": 767,
+   "textLen": 539,
+   "hasError": false,
+   "scrollW": 390,
+   "innerW": 390,
+   "tbl": {
+    "tableW": 322,
+    "boxW": 322
+   },
+   "head": "经纬 JINGWEI 全部项目 中文 EN 集成中心 Webhook 凭证 · 事件与通知历史 · MR 评审记录 凭证 凭证 GitLab 事件 GitLab 事件 通知记录 通知记录 MR 评审 "
+  },
+  "consoleErrors": [],
+  "pageErrors": [],
+  "failed": [],
+  "apiCount": 13,
+  "apiKB": 137,
+  "apiUrls": [
+   "200 /api/people",
+   "200 /api/am/status",
+   "200 /api/integrations/ai-ball",
+   "200 /api/projects",
+   "200 /api/groups",
+   "200 /api/systems",
+   "200 /api/status",
+   "200 /api/integrations/octo",
+   "200 /api/integrations/summary",
+   "200 /api/integrations/notify-logs",
+   "200 /api/integrations/mr-reviews",
+   "200 /api/integrations/events",
+   "200 /api/integrations/am"
+  ],
+  "slowestApis": [
+   "/api/integrations/events?page=1&page_size=20 55KB",
+   "/api/people 41KB",
+   "/api/systems 30KB"
+  ]
+ }
+]

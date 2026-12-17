@@ -64,6 +64,20 @@ async def list_all_features(
     ]
 
 
+@router.get("/api/features/case-counts")
+async def all_feature_case_counts(user: CurrentPerson, db: DbSession) -> dict[str, int]:
+    """全部功能下的启用用例数，供功能列表页一次查完，替代逐系统请求。
+
+    必须注册在 /api/features/{feature_id} 之前，否则 case-counts 会被当成 UUID。
+    """
+    stmt = (
+        select(TestCase.feature_id, func.count(TestCase.id))
+        .where(TestCase.is_active.is_(True))
+        .group_by(TestCase.feature_id)
+    )
+    return {str(fid): count for fid, count in (await db.execute(stmt)).all()}
+
+
 @router.get("/api/systems/{system_id}/features", response_model=list[FeatureOut])
 async def list_features(
     system_id: int,

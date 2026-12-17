@@ -145,7 +145,14 @@ export function useQaData<T>(
 }
 
 /** 后台轮询：document.hidden 时跳过，上一次未完不重入，重新可见立即补跑。 */
-export function useHiddenPolling(fn: () => void | Promise<void>, ms: number, enabled: boolean) {
+export function useHiddenPolling(
+  fn: () => void | Promise<void>,
+  ms: number,
+  enabled: boolean,
+  /** hiddenPause=false：标签页隐藏时也照常发（如会话 keepalive 心跳），仍防重入 */
+  opts?: { hiddenPause?: boolean },
+) {
+  const hiddenPause = opts?.hiddenPause !== false;
   const fnRef = useRef(fn);
   fnRef.current = fn;
   const runningRef = useRef(false);
@@ -154,7 +161,7 @@ export function useHiddenPolling(fn: () => void | Promise<void>, ms: number, ena
     let cancelled = false;
     let timer: number | undefined;
     const tick = () => {
-      if (cancelled || document.hidden || runningRef.current) return;
+      if (cancelled || (hiddenPause && document.hidden) || runningRef.current) return;
       runningRef.current = true;
       Promise.resolve()
         .then(() => fnRef.current())
@@ -165,24 +172,24 @@ export function useHiddenPolling(fn: () => void | Promise<void>, ms: number, ena
     };
     const schedule = () => {
       timer = window.setTimeout(() => {
-        if (!document.hidden) tick();
+        if (!hiddenPause || !document.hidden) tick();
         schedule();
       }, ms);
     };
     const onVisibility = () => {
-      if (cancelled || document.hidden) return;
+      if (!hiddenPause || cancelled || document.hidden) return;
       tick();
       if (timer !== undefined) clearTimeout(timer);
       schedule();
     };
     schedule();
-    document.addEventListener("visibilitychange", onVisibility);
+    if (hiddenPause) document.addEventListener("visibilitychange", onVisibility);
     return () => {
       cancelled = true;
       if (timer !== undefined) clearTimeout(timer);
-      document.removeEventListener("visibilitychange", onVisibility);
+      if (hiddenPause) document.removeEventListener("visibilitychange", onVisibility);
     };
-  }, [enabled, ms]);
+  }, [enabled, ms, hiddenPause]);
 }
 
 /** 轮询开关：有进行中的执行时才开（页面不可见时暂停）。 */
@@ -473,13 +480,19 @@ export function fmtDur(ms?: number | null): string {
 
 /** 失败原因（非用例问题）的短标签：i18n key 映射，由 failureKindLabel 翻译 */
 export const FAILURE_KIND_KEYS: Record<string, MsgKey> = {
-  model_quota: "qa.failureKind.model_quota",
-  model_config: "qa.failureKind.model_config",
-  model_error: "qa.failureKind.model_error",
+  // 后端真实产出值：qa/app/runner/parsers.py（ai_quota / ai_config / ai_service / network）、qa/worker.py（worker_lost）
+  ai_quota: "qa.failureKind.ai_quota",
+  ai_config: "qa.failureKind.ai_config",
+  ai_service: "qa.failureKind.ai_service",
+  worker_lost: "qa.failureKind.worker_lost",
   network: "qa.failureKind.network",
-  infra: "qa.failureKind.infra",
   environment: "qa.failureKind.environment",
-  worker: "qa.failureKind.worker",
+  // 旧值别名（兼容历史数据）
+  model_quota: "qa.failureKind.ai_quota",
+  model_config: "qa.failureKind.ai_config",
+  model_error: "qa.failureKind.ai_service",
+  infra: "qa.failureKind.infra",
+  worker: "qa.failureKind.worker_lost",
 };
 
 export function failureKindLabel(t: (k: MsgKey) => string, kind: string): string {

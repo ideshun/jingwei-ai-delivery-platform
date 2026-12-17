@@ -1065,6 +1065,10 @@ export const en = {
       failedCount: "· {{n}} failed",
     },
     failureKind: {
+      ai_quota: "Model quota",
+      ai_config: "Model config",
+      ai_service: "Model service",
+      worker_lost: "Runner lost",
       model_quota: "Model quota",
       model_config: "Model config",
       model_error: "Model error",

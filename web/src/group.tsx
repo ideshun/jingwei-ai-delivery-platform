@@ -39,6 +39,8 @@ interface GroupCtx {
   setGroupId: (id: number | null) => void;
   systems: ScopeSystem[];
   refreshSystems: () => Promise<void>;
+  /** 页面自身刷新成功后清除右下角加载失败提示 */
+  clearLoadFailed: () => void;
 }
 
 const KEY_PROJECT = "vega_project";
@@ -58,6 +60,7 @@ const Ctx = createContext<GroupCtx>({
   setGroupId: () => {},
   systems: [],
   refreshSystems: async () => {},
+  clearLoadFailed: () => {},
 });
 
 export function GroupProvider({ children }: { children: ReactNode }) {
@@ -83,6 +86,8 @@ export function GroupProvider({ children }: { children: ReactNode }) {
       ),
     []
   );
+
+  const clearLoadFailed = useCallback(() => setLoadFailed(false), []);
 
   const loadAll = useCallback(async () => {
     setLoadFailed(false);
@@ -148,8 +153,9 @@ export function GroupProvider({ children }: { children: ReactNode }) {
       },
       systems,
       refreshSystems,
+      clearLoadFailed,
     }),
-    [projects, projectId, groups, groupId, systems, refreshSystems]
+    [projects, projectId, groups, groupId, systems, refreshSystems, clearLoadFailed]
   );
 
   return (

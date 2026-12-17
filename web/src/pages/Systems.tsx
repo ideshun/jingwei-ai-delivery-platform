@@ -101,7 +101,7 @@ export default function Systems() {
   const { t } = useTranslation();
   const nav = useNavigate();
   const amOn = useAmEnabled();
-  const { groupId, projectId, refreshSystems } = useGroup();
+  const { groupId, projectId, refreshSystems, clearLoadFailed } = useGroup();
   const [rows, setRows] = useState<System[]>([]);
   const [groups, setGroups] = useState<any[]>([]);
   const [people, setPeople] = useState<any[]>([]);
@@ -136,12 +136,13 @@ export default function Systems() {
       setGroups(groupList);
       setPeople(peopleList);
       setError(null);
+      clearLoadFailed();
     } catch (e: any) {
       setError(e?.message || t("common.loadFailed"));
     } finally {
       setLoading(false);
     }
-  }, [groupId, projectId, t]);
+  }, [groupId, projectId, t, clearLoadFailed]);
   useEffect(() => {
     load();
   }, [load]);
