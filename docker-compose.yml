@@ -43,7 +43,8 @@ x-qa-env: &qa-env
   PLAYGROUND_TOKEN: ${PLAYGROUND_TOKEN:-}
 
 # 调试台容器的公共配置（复用 worker 镜像，因为要跑 midscene + 登录用例）；
-# 每个池成员只改控制/UI 端口。用 host 网络，调试时才能访问宿主机的代理和被测内网地址。
+# 每个池成员只改控制/UI 端口。用 bridge 网络 + 端口发布（host 网络在 Docker Desktop 上
+# 宿主机和 qa-api 都连不到）。容器访问宿主机代理用 host.docker.internal；被测内网走 NAT。
 x-qa-playground: &qa-playground
   image: aster-qa-worker:vega
   build:
@@ -56,7 +57,8 @@ x-qa-playground: &qa-playground
       NPM_REGISTRY: ${NPM_REGISTRY:-}
   profiles: ["qa-playground"]
   restart: unless-stopped
-  network_mode: host
+  extra_hosts:
+    - "host.docker.internal:host-gateway"
   init: true
   # 与 qa-worker 共用 AI 缓存目录，调试重放能命中已执行的步骤
   volumes:
@@ -213,11 +215,13 @@ services:
 
   # Midscene Playground 调试容器池（可选：docker compose --profile qa-playground up -d）。
   # 每个容器单会话、按槽位分配；qa-api 通过 host.docker.internal 调控制端口。
-  # 用 host 网络才能访问宿主机代理与被测内网地址，所以端口直接占宿主机：
-  # 控制端口 5831/5841/5851，UI 端口 19030+/19040+/19050+（与 PLAYGROUND_POOL 对应）。
+  # 端口发布到宿主：控制端口 5831/5841/5851，UI 端口 19030+/19040+/19050+（与 PLAYGROUND_POOL 对应）。
   # 三个容器各 8G 内存 / 4 核上限，机器扛不住时用 PLAYGROUND_MEM_LIMIT / PLAYGROUND_CPUS 调。
   playground:
     <<: *qa-playground
+    ports:
+      - "5831:5831"
+      - "19030-19039:19030-19039"
     environment:
       HEADLESS: "true"
       CHROMIUM_NO_SANDBOX: "1"
@@ -232,6 +236,9 @@ services:
 
   playground-2:
     <<: *qa-playground
+    ports:
+      - "5841:5841"
+      - "19040-19049:19040-19049"
     environment:
       HEADLESS: "true"
       CHROMIUM_NO_SANDBOX: "1"
@@ -245,6 +252,9 @@ services:
 
   playground-3:
     <<: *qa-playground
+    ports:
+      - "5851:5851"
+      - "19050-19059:19050-19059"
     environment:
       HEADLESS: "true"
       CHROMIUM_NO_SANDBOX: "1"
