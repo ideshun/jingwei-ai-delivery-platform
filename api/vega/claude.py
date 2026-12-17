@@ -35,6 +35,17 @@ class ClaudeError(RuntimeError):
 # 只加载用户级设置，clone 来的仓库改不了 claude 的钩子
 _SETTING_SOURCES = ["--setting-sources", "user"]
 
+# 需求文档由 document-skills 只读解析（runner 启动时把技能同步到
+# CLAUDE_CONFIG_DIR/skills）。不直接放行 pandoc/markitdown：Bash 权限只支持前缀通配，
+# `pandoc -t markdown *` 仍能匹配后面追加 `-o 写文件` 的命令。统一走 vega.office_read
+# 固定子命令（类型 + 单路径，输出只到 stdout，拒绝额外参数和 -o）。
+_OFFICE_READ = ",".join(
+    [
+        "Bash(python -m vega.office_read *)",
+        "Bash(python3 -m vega.office_read *)",
+    ]
+)
+
 # 方案讨论/方案评审用 CRG 查现有实现；图谱路径指向基线仓，按行审阅仍以工作区为准
 _CRG_PROMPT = (
     "符号级定位优先用 LSP（定义/引用/类型）；跨文件、多跳影响面与找入口再用 code-review-graph："
@@ -54,6 +65,15 @@ _GIT_READ = ",".join(
         "Bash(git rev-parse *)",
         "Bash(git ls-files *)",
         "Bash(git ls-tree *)",
+        # 多仓时关联仓不在 cwd，git 只能带 -C 指定仓库路径
+        "Bash(git -C * status *)",
+        "Bash(git -C * log *)",
+        "Bash(git -C * show *)",
+        "Bash(git -C * diff *)",
+        "Bash(git -C * blame *)",
+        "Bash(git -C * rev-parse *)",
+        "Bash(git -C * ls-files *)",
+        "Bash(git -C * ls-tree *)",
     ]
 )
 
@@ -80,7 +100,25 @@ _PLAN_MODE_PROMPT = (
     "- 涉及本仓库代码/设计/缺陷：先用 LSP、code-review-graph（semantic_search_nodes → "
     "query_graph → get_impact_radius）或 Grep 定位相关实现，先取最小上下文，不做无目的全仓扫描；"
     "然后给出方案：改动点（文件:行）、实施步骤、风险与验证方式，最后用「## 计划」小节收尾。\n"
+    "- 遇到需求文档等 Office/PDF 原始文件，先按 document skills（docx/xlsx/pptx/pdf）"
+    "加载对应技能，再用只读入口 `python -m vega.office_read <docx|xlsx|pptx|pdf> <路径>` 解析"
+    "（内部走 pandoc/markitdown/slide_text.py/pdftotext，docx 会附带 Word 批注），不要绕开技能自己猜格式。\n"
     "- 你只有只读工具：读文件、检索、只读 git 子命令；需要写操作时把命令写进方案交给开发任务执行。"
+)
+
+# 无头会话里 Bash 只自动放行少量简单命令；循环/cd/拼接/非白名单 git 会被权限审批拦下，
+# 模型若习惯拿 Bash 探索仓库，会反复被拒并空耗轮次。把工具边界写进系统提示（默认模式也带），
+# 文件与仓库查看一律走 Read/Grep/Glob/LS/LSP/code-graph（支持绝对路径）。
+_DIALOG_TOOLS_PROMPT = (
+    "工具使用约定（必须遵守）：查看代码与仓库用 Read/Grep/Glob/LS/LSP/code-graph（都支持绝对路径）。"
+    "需求文档等 Office/PDF 原始文件先用 Skill 加载对应 document skill（docx/xlsx/pptx/pdf），"
+    "再用平台只读入口解析：python -m vega.office_read docx <路径>（xlsx/pptx/pdf 同理）；"
+    "它固定只输出到 stdout，不接受 -o、重定向、管道或临时文件，也不要直接调用 pandoc/markitdown。"
+    "不要用 Bash 做目录遍历、检索或读文件（ls/find/grep/cat/sed/wc/head/tail 等），"
+    "不要写 for/while 循环，不要 cd，也不要用 && 或 ; 把多条命令拼在一起——"
+    "无头会话里这些会被权限审批拒绝并白耗轮次。Bash 仅用于上面的文档解析命令、"
+    "调用 <knowledge_tools>/<skill_tools> 的 curl，或单条只读 git 命令"
+    "（git log/show/diff/status；跨仓用 git -C <仓路径> log ...）。"
 )
 
 
@@ -378,6 +416,7 @@ def plan_args(
     am_url: str | None = None,
     permission_mode: str | None = None,
     crg_url: str | None = None,
+    extra_dirs: list[str] | None = None,
 ) -> list[str]:
     flag = "--resume" if resume else "--session-id"
     # 问答跑在常驻仓基线目录（多个任务共用的检出），Bash 不能整体放行：
@@ -386,13 +425,15 @@ def plan_args(
     # （技能检索，proxy 默认只注入只读工具）、知识服务 /v3/tools（Wiki/CodeGraph 只读）。
     # 后两个由 proxy 注入的 <skill_tools>/<knowledge_tools> 要求用 Bash curl，不放行
     # 模型会反复试探、每次都被审批拒掉，白耗轮次。
+    # 需求文档/附件目录在 cwd（基线仓库）之外，必须 --add-dir 才能被 Read；
+    # 白名单里没有 Write/Edit/Bash 写命令，基线仓库依旧不可写。
     # am_url 由 runner 从任务 payload 的 claude_env 推出来，跟集成中心配置保持一致。
     am = (am_url or get_settings().am_base_url).rstrip("/")
     kn = get_settings().am_knowledge_base_url.rstrip("/")
     argv = [
         "--allowedTools",
         (
-            f"Read,Grep,Glob,LS,LSP,{_CRG_READ_TOOLS},{_GIT_READ},"
+            f"Read,Grep,Glob,LS,LSP,Skill,{_CRG_READ_TOOLS},{_GIT_READ},{_OFFICE_READ},"
             f"Bash(curl *{am}/memory-bridge/*),"
             f"Bash(curl *{am}/skill-bridge/*),"
             f"Bash(curl *{kn}/v3/tools/*)"
@@ -400,9 +441,10 @@ def plan_args(
         *_SETTING_SOURCES,
         "--max-turns",
         "80",
-        flag,
-        session_id,
     ]
+    for d in extra_dirs or []:
+        argv += ["--add-dir", d]
+    argv += [flag, session_id]
     # 白名单里只有 code-review-graph 一个 MCP：其余 server（serena 等）每轮都要连一次，
     # 连上也不可用。--strict-mcp-config 只保留它，配置取不到则退回全量。
     # 必须写成 --mcp-config=<json> 单 token：该参数可变长，空格形式会把后面的位置参数
@@ -416,9 +458,13 @@ def plan_args(
     # auto 审批检查，自定义模型名认不出（unrecognized_model），检查失败后工具全被拦
     # （auto_mode_unchecked）整轮报错。改用追加系统提示表达只读调研意图（见 _PLAN_MODE_PROMPT），
     # 只读边界仍由 --allowedTools 白名单保证。
-    if permission_mode == "plan":
-        argv += ["--append-system-prompt", _PLAN_MODE_PROMPT]
-    elif permission_mode and permission_mode != "default":
+    sys_prompt = (
+        f"{_PLAN_MODE_PROMPT}\n{_DIALOG_TOOLS_PROMPT}"
+        if permission_mode == "plan"
+        else _DIALOG_TOOLS_PROMPT
+    )
+    argv += ["--append-system-prompt", sys_prompt]
+    if permission_mode and permission_mode not in ("default", "plan"):
         argv += ["--permission-mode", permission_mode]
     return argv
 
@@ -446,7 +492,11 @@ def _rule_path(p: str) -> str:
 
 
 def egm_plan_args(
-    session_id: str, resume: bool, artifact_dir: str, am_url: str | None = None
+    session_id: str,
+    resume: bool,
+    artifact_dir: str,
+    am_url: str | None = None,
+    extra_dirs: list[str] | None = None,
 ) -> list[str]:
     """EGM 方案轮（brainstorm / draft / resolve）。
 
@@ -493,6 +543,8 @@ def egm_plan_args(
         # 插件目录也要显式加进工作区：EGM 的技能会 Read 自己的 docs/resources/agents
         "--add-dir",
         get_settings().egm_plugin_dir,
+        # 需求文档/附件目录同理，但只读（没有对应的 Write/Edit 规则）
+        *[x for d in (extra_dirs or []) for x in ("--add-dir", d)],
         "--plugin-dir",
         get_settings().egm_plugin_dir,
         flag,

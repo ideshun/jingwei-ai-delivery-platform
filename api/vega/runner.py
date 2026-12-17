@@ -412,7 +412,15 @@ class Runner:
         if not paths:
             return prompt
         listing = "\n".join(f"- {p}" for p in paths)
-        return f"{prompt}\n\n[需求文档已下载到本机（原始文件），请自行读取解析：]\n{listing}"
+        return (
+            f"{prompt}\n\n[需求文档已下载到本机（原始文件，未预解析）。先用 Skill 加载 document skills，"
+            "再用只读入口解析（固定输出到 stdout，不要写临时文件或改动文档）：]"
+            "\n- python -m vega.office_read docx <路径>（含 Word 批注）\n"
+            "- python -m vega.office_read xlsx <路径>\n"
+            "- python -m vega.office_read pptx <路径>\n"
+            "- python -m vega.office_read pdf <路径>\n"
+            f"{listing}"
+        )
 
     async def _attachment_paths(self, payload: dict) -> list[str]:
         """下载本轮用户附件；文件名前缀附件 id，避免多轮同名截图相互覆盖。"""
@@ -581,8 +589,10 @@ class Runner:
         lock_wait: float | None = None,
     ) -> None:
         t_task = t_task or time.monotonic()
-        payload["prompt"] = self._with_attachments(payload["prompt"], await self._attachment_paths(payload))
-        payload["prompt"] = self._with_docs(payload["prompt"], await self._docs_paths(payload))
+        att_paths = await self._attachment_paths(payload)
+        doc_paths = await self._docs_paths(payload)
+        payload["prompt"] = self._with_attachments(payload["prompt"], att_paths)
+        payload["prompt"] = self._with_docs(payload["prompt"], doc_paths)
         prepared = await self._prepare_repos(payload)
         # 全局提示词让方案讨论先用 CRG 查现有实现：图没追上 HEAD 的话工具会报 not_ready
         # 多仓时 cwd 钉主仓基线，其余仓的基线路径由提示词给出（CRG 的 repo_root 传各自的）
@@ -590,6 +600,14 @@ class Runner:
             if p["repo"]:
                 await self._crg_ready(Path(p["repo"]))
         primary = next((p for p in prepared if p["repo"]), None)
+        # 文档/附件与各仓基线都落在会话 cwd 之外：不加 --add-dir，Bash/Read 会被目录边界拦下来，
+        # 模型反复换命令重试白耗轮次甚至撞 max-turns；白名单没有 Write/Edit，基线仍然只读。
+        repo_dirs = {p["repo"] for p in prepared if p["repo"]}
+        read_dirs = sorted(
+            {str(Path(p).parent) for p in (*att_paths, *doc_paths)}
+            | repo_dirs
+            | ({str(self.workspace or _workspace())} if repo_dirs else set())
+        )
         payload["cwd"] = primary["repo"] if primary else self._docs_dir(payload)
         payload["prompt"] = self._with_repos(payload["prompt"], prepared)
         resume = payload.get("resume", False)
@@ -606,9 +624,16 @@ class Runner:
         def args(replay: bool) -> list[str]:
             am_url = self._am_base(payload)
             if art:
-                return egm_plan_args(payload["session_id"], replay, str(art), am_url)
+                return egm_plan_args(
+                    payload["session_id"], replay, str(art), am_url, extra_dirs=read_dirs
+                )
             return plan_args(
-                payload["session_id"], replay, am_url, payload.get("permission_mode"), crg_url
+                payload["session_id"],
+                replay,
+                am_url,
+                payload.get("permission_mode"),
+                crg_url,
+                extra_dirs=read_dirs,
             )
 
         started = time.time()
