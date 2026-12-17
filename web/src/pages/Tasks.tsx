@@ -126,39 +126,36 @@ export default function Tasks() {
     {
       title: t("tasks.colCode"),
       dataIndex: "code",
-      width: 210,
+      width: 144,
       render: (v, r) => openOrTell(r, `/tasks/${r.id}`, v, "font-mono text-[12px] text-primary"),
     },
     {
       title: t("tasks.colTitle"),
       dataIndex: "title",
-      width: 280,
+      width: 252,
       render: (v, r) => <span className="truncate">{r.scope || v || "—"}</span>,
     },
     {
       title: t("tasks.colRequirement"),
       dataIndex: "requirement_id",
-      width: 96,
+      width: 90,
       render: (v, r) => openOrTell(r, `/reqs/${v}`, t("tasks.viewRequirement"), "text-primary"),
     },
     {
-      title: t("tasks.colSystem"),
+      title: `${t("tasks.colSystem")} / ${t("tasks.colRunner")}`,
       dataIndex: "system_name",
-      width: 120,
+      width: 140,
       render: (v, r) => (
-        <span className="truncate">{v || (r.system_id ? `#${r.system_id}` : "—")}</span>
+        <span className="flex min-w-0 flex-col">
+          <span className="truncate">{v || (r.system_id ? `#${r.system_id}` : "—")}</span>
+          <span className="truncate text-[11px] text-muted-foreground">{r.runner_name || "—"}</span>
+        </span>
       ),
-    },
-    {
-      title: t("tasks.colRunner"),
-      dataIndex: "runner_name",
-      width: 100,
-      render: (v) => <span className="truncate">{v || "—"}</span>,
     },
     {
       title: t("common.status"),
       dataIndex: "status",
-      width: 140,
+      width: 112,
       render: (v, r) => {
         const pair = STATUS[v];
         const blocked = v === "pending" && !!r.dispatch_error;
@@ -180,45 +177,61 @@ export default function Tasks() {
       },
     },
     {
-      title: t("tasks.colBranch"),
+      title: `${t("tasks.colBranch")} / MR`,
       dataIndex: "branch",
-      width: 160,
-      render: (v) => (v ? <span className="truncate font-mono text-[12px]">{v}</span> : "—"),
+      width: 140,
+      render: (v, r) => (
+        <span className="flex min-w-0 flex-col">
+          <span className="truncate font-mono text-[12px]" title={v ?? ""}>
+            {v || "—"}
+          </span>
+          {r.mr_iid ? (
+            r.mr_url ? (
+              <a
+                href={r.mr_url}
+                target="_blank"
+                rel="noreferrer"
+                className="font-mono text-[12px] text-primary"
+              >
+                !{r.mr_iid}
+              </a>
+            ) : (
+              <span className="font-mono text-[12px]">!{r.mr_iid}</span>
+            )
+          ) : null}
+        </span>
+      ),
     },
     {
-      title: "MR",
-      dataIndex: "mr_iid",
-      width: 70,
-      render: (v, r) =>
+      title: t("tasks.colError"),
+      dataIndex: "error",
+      width: 96,
+      render: (v) =>
         v ? (
-          r.mr_url ? (
-            <a href={r.mr_url} target="_blank" rel="noreferrer" className="font-mono text-[12px] text-primary">
-              !{v}
-            </a>
-          ) : (
-            <span className="font-mono text-[12px]">!{v}</span>
-          )
+          <span className="truncate text-[12px] text-destructive" title={v}>
+            {v}
+          </span>
         ) : (
           "—"
         ),
     },
     {
-      title: t("tasks.colError"),
-      dataIndex: "error",
-      width: 160,
-      render: (v) =>
-        v ? <span className="truncate text-[12px] text-destructive">{v}</span> : "—",
-    },
-    {
       title: t("tasks.colCreated"),
       dataIndex: "created_at",
-      width: 150,
+      width: 112,
       render: (v) =>
-        v ? <span className="font-mono text-[12px]">{v.slice(0, 19)}</span> : "—",
+        v ? (
+          <span className="flex flex-col font-mono text-[11px] leading-tight">
+            <span>{v.slice(0, 10)}</span>
+            <span className="text-muted-foreground">{v.slice(11, 16)}</span>
+          </span>
+        ) : (
+          "—"
+        ),
     },
     {
       title: t("common.actions"),
-      width: 80,
+      width: 68,
       render: (_, r) => openOrTell(r, `/tasks/${r.id}`, t("tasks.detail"), "text-primary"),
     },
   ];

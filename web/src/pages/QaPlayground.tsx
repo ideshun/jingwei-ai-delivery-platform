@@ -123,6 +123,7 @@ export default function QaPlayground() {
     !!session,
   );
 
+  // keepalive 心跳不能因标签页隐藏而停发（远端会话会过期）
   useHiddenPolling(
     () => {
       if (!session) return;
@@ -130,6 +131,7 @@ export default function QaPlayground() {
     },
     60_000,
     !!session,
+    { hiddenPause: false },
   );
 
   const loadPool = async () => {

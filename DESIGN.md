@@ -7,6 +7,8 @@
 > v2 变更：① 前端定为 Ant Design Pro V6 + Ant Design X（对话流式）；② runner 改为**可多节点部署**的独立服务；③ 明确 LLM 解析链（人员 → 研发组兜底，CICD/开发按研发组归属）；④ octo↔GitLab 成员匹配定为 **AI 自动对配 + 人工随时调整**。
 >
 > v3 变更（2026-10-25，对齐实际实现）：① 技术栈落地修正——前端 Vite + React 18 + antd 5（不用 Umi）、DB 开发 SQLite / 部署 PG、GitLab 用自研 httpx 薄客户端；② webhook 收敛为**全局单址** + 组 secret 识别；③ 身份同步升级为**三方对配 v2**（GitLab 权威建档 + octo 兜底建档 + 同人合并）；④ 新增 §4.8 **MR 初审与自动放行**；⑤ 数据模型补全已实现字段与 mr_review / dev_task_event 表；⑥ runner 改常驻项目 clone + bootstrap 装机命令。
+>
+> v4 变更（2026-12-17，对齐实际实现）：前端已从 antd/ProLayout/Ant Design X 切换为 **React 19 + Vite 6 + Tailwind CSS v4 + beUI/motion + lucide 图标**（`web/`），路由按页懒加载、全站中英双语（`web/src/i18n`）；下方 §1 表格中「antd 5 / Ant Design X」等旧描述以本条为准；CI 已含 qa 作业（ruff + pytest）。
 
 ---
 
@@ -36,8 +38,8 @@
 | 定时任务 | APScheduler（进程内 AsyncIOScheduler） | 扫描类任务都是分钟~天级 |
 | 任务队列 | **DB 表队列**（PG `FOR UPDATE SKIP LOCKED` / SQLite 回退写认领） | runner 拉取式派发只需要 DB，不引入 MQ |
 | DB | 开发 **SQLite**（aiosqlite，零运维）/ 部署 **PostgreSQL 17**（独立容器） | 同一套 async ORM 双方言兼容，换库只改 `DATABASE_URL` |
-| 前端框架 | **Vite 5 + React 18 + antd 5 + pro-components（ProLayout）** | 管理端 CRUD/列表/表单全家桶；构建快、不绑 Umi 脚手架 |
-| AI 对话组件 | **Ant Design X**（`@ant-design/x` **2.5.0**：Bubble / Sender / Prompts / ThoughtChain + XRequest·XStream） | 官方 AI 对话组件，XRequest/XStream 原生吃 SSE 流；ThoughtChain 承载 AI 过程思考链（原生状态图标/折叠/闪烁） |
+| 前端框架 | **Vite 6 + React 19 + Tailwind CSS v4 + beUI/motion（`web/src/components/ui`）** | 自研组件底座 + 路由懒加载分包；不绑 Umi 脚手架（v4 起不再用 antd/ProLayout） |
+| AI 对话组件 | 自研会话组件（`web/src/pages/RequirementChat.tsx` + `components/ui`）：SSE 流式渲染、思考链/工具调用折叠、会话树 | 原生 fetch 消费 SSE（`api.ts`），与全站组件风格一致（v4 起不再用 Ant Design X） |
 | 实时通道 | **SSE**（plan 会话 + runner 日志流式回传） | 单向流足够，比 WebSocket 简单一个量级 |
 | GitLab 客户端 | 自研 httpx 薄客户端（`vega/gitlab.py`，PRIVATE-TOKEN） | 13.12 老版本字段自己控；统计类并发沿用既有 gather 模式 |
 | IM | octo bot API 直连（移植 im_send.py 核心逻辑为模块） | 已验证协议；不依赖 Hermes 网关进程存活 |
@@ -52,7 +54,7 @@
 
 ```
  浏览器 ──HTTP/SSE──▶  web (nginx, :8180)
-                       ├─ 静态 SPA (Vite + React 18 + antd 5 + Ant Design X)
+                       ├─ 静态 SPA (Vite 6 + React 19 + Tailwind v4 + beUI/motion)
                        └─ /api 反代 → api
 
  GitLab webhook ─────▶ api (FastAPI, 部署主机)

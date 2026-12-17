@@ -21,6 +21,7 @@ import {
   QaNav,
   ReqLink,
   TriggerBadge,
+  failureKindLabel,
   fmtWhen,
   useQaData,
 } from "./kit";
@@ -123,7 +124,7 @@ export default function QaBatchReport() {
         title: t("qa.exec.failureKind"),
         dataIndex: "failure_kind",
         width: 110,
-        render: (v) => (v ? <Badge tone="warning">{v}</Badge> : "—"),
+        render: (v) => (v ? <Badge tone="warning">{failureKindLabel(t, v)}</Badge> : "—"),
       },
       {
         title: t("qa.stats.model"),

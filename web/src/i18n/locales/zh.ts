@@ -1057,6 +1057,10 @@ export const zh = {
       failedCount: "· {{n}} 失败",
     },
     failureKind: {
+      ai_quota: "模型额度",
+      ai_config: "模型配置",
+      ai_service: "模型服务",
+      worker_lost: "执行器失联",
       model_quota: "模型额度",
       model_config: "模型配置",
       model_error: "模型错误",

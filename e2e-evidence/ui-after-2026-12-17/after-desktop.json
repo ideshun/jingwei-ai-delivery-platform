@@ -1,0 +1,1818 @@
+[
+ {
+  "name": "cold-workbench",
+  "route": "/workbench",
+  "wallMs": 2336,
+  "metrics": {
+   "route": "/workbench",
+   "ttfb": 10,
+   "dcl": 57,
+   "load": 58,
+   "lcp": 264,
+   "cls": 0.004,
+   "resCount": 36,
+   "transferKB": 860,
+   "byType": {
+    "script": 586,
+    "other": 174,
+    "link": 26,
+    "css": 52,
+    "fetch": 22,
+    "img": 1
+   },
+   "top": [
+    {
+     "u": "/assets/preset-cWkwoISa.js",
+     "kb": 405,
+     "ms": 26
+    },
+    {
+     "u": "/assets/index-BBiQ-Hf0.js",
+     "kb": 92,
+     "ms": 18
+    },
+    {
+     "u": "/assets/vendor-react-gA3OU_a1.js",
+     "kb": 77,
+     "ms": 24
+    },
+    {
+     "u": "/assets/vendor-motion-1t0yeNBY.js",
+     "kb": 56,
+     "ms": 21
+    },
+    {
+     "u": "/grok-ball.js",
+     "kb": 41,
+     "ms": 8
+    }
+   ],
+   "domNodes": 2172,
+   "textLen": 7942,
+   "hasError": false,
+   "scrollW": 1440,
+   "innerW": 1440,
+   "tbl": {
+    "tableW": 0,
+    "boxW": 0
+   },
+   "head": "经纬 JINGWEI AI 研发交付平台 交付 工作台 需求池 开发任务 Claude执行器 集成中心 测试 总览 功能 测试任务 执行记录 流程编排 调试器 执行器 统计 组织 项目 研发组 系统 "
+  },
+  "consoleErrors": [],
+  "pageErrors": [],
+  "failed": [],
+  "apiCount": 12,
+  "apiKB": 152,
+  "apiUrls": [
+   "200 /api/am/status",
+   "200 /api/status",
+   "200 /api/integrations/ai-ball",
+   "200 /api/people",
+   "200 /api/systems",
+   "200 /api/groups",
+   "200 /api/code-stats",
+   "200 /api/people",
+   "200 /api/projects",
+   "200 /api/systems",
+   "200 /api/workbench",
+   "200 /api/am/agents"
+  ],
+  "slowestApis": [
+   "/api/people 41KB",
+   "/api/people 41KB",
+   "/api/systems 30KB"
+  ]
+ },
+ {
+  "name": "cold-reqs",
+  "route": "/reqs",
+  "wallMs": 2365,
+  "metrics": {
+   "route": "/reqs",
+   "ttfb": 5,
+   "dcl": 39,
+   "load": 39,
+   "lcp": 120,
+   "cls": 0.013,
+   "resCount": 28,
+   "transferKB": 432,
+   "byType": {
+    "script": 164,
+    "link": 26,
+    "other": 174,
+    "css": 52,
+    "fetch": 16,
+    "img": 1
+   },
+   "top": [
+    {
+     "u": "/assets/index-BBiQ-Hf0.js",
+     "kb": 92,
+     "ms": 14
+    },
+    {
+     "u": "/assets/vendor-react-gA3OU_a1.js",
+     "kb": 77,
+     "ms": 18
+    },
+    {
+     "u": "/assets/vendor-motion-1t0yeNBY.js",
+     "kb": 56,
+     "ms": 18
+    },
+    {
+     "u": "/grok-ball.js",
+     "kb": 41,
+     "ms": 7
+    },
+    {
+     "u": "/assets/geist-latin-wght-normal-BgDaEnEv.woff2",
+     "kb": 29,
+     "ms": 16
+    }
+   ],
+   "domNodes": 1316,
+   "textLen": 6506,
+   "hasError": false,
+   "scrollW": 1440,
+   "innerW": 1440,
+   "tbl": {
+    "tableW": 1154,
+    "boxW": 1154
+   },
+   "head": "经纬 JINGWEI AI 研发交付平台 交付 工作台 需求池 开发任务 Claude执行器 集成中心 测试 总览 功能 测试任务 执行记录 流程编排 调试器 执行器 统计 组织 项目 研发组 系统 "
+  },
+  "consoleErrors": [],
+  "pageErrors": [],
+  "failed": [],
+  "apiCount": 10,
+  "apiKB": 88,
+  "apiUrls": [
+   "200 /api/am/status",
+   "200 /api/integrations/ai-ball",
+   "200 /api/status",
+   "200 /api/people",
+   "200 /api/projects",
+   "200 /api/groups",
+   "200 /api/systems",
+   "200 /api/requirements",
+   "200 /api/setup",
+   "200 http://localhost:8100/api/requirement-test-summaries"
+  ],
+  "slowestApis": [
+   "/api/people 41KB",
+   "/api/systems 30KB",
+   "/api/requirements? 14KB"
+  ]
+ },
+ {
+  "name": "cold-req-detail",
+  "route": "/reqs/13",
+  "wallMs": 2317,
+  "metrics": {
+   "route": "/reqs/13",
+   "ttfb": 7,
+   "dcl": 45,
+   "load": 45,
+   "lcp": 188,
+   "cls": 0.003,
+   "resCount": 34,
+   "transferKB": 489,
+   "byType": {
+    "script": 219,
+    "other": 174,
+    "link": 26,
+    "css": 52,
+    "fetch": 17,
+    "img": 1
+   },
+   "top": [
+    {
+     "u": "/assets/index-BBiQ-Hf0.js",
+     "kb": 92,
+     "ms": 20
+    },
+    {
+     "u": "/assets/vendor-react-gA3OU_a1.js",
+     "kb": 77,
+     "ms": 22
+    },
+    {
+     "u": "/assets/vendor-motion-1t0yeNBY.js",
+     "kb": 56,
+     "ms": 24
+    },
+    {
+     "u": "/assets/vendor-markdown-Cz5OkOkk.js",
+     "kb": 49,
+     "ms": 8
+    },
+    {
+     "u": "/grok-ball.js",
+     "kb": 41,
+     "ms": 6
+    }
+   ],
+   "domNodes": 1042,
+   "textLen": 1559,
+   "hasError": false,
+   "scrollW": 1440,
+   "innerW": 1440,
+   "tbl": {
+    "tableW": 458,
+    "boxW": 692
+   },
+   "head": "经纬 JINGWEI AI 研发交付平台 交付 工作台 需求池 开发任务 Claude执行器 集成中心 测试 总览 功能 测试任务 执行记录 流程编排 调试器 执行器 统计 组织 项目 研发组 系统 "
+  },
+  "consoleErrors": [],
+  "pageErrors": [],
+  "failed": [],
+  "apiCount": 13,
+  "apiKB": 113,
+  "apiUrls": [
+   "200 /api/integrations/ai-ball",
+   "200 /api/am/status",
+   "200 /api/projects",
+   "200 /api/people",
+   "200 /api/groups",
+   "200 /api/systems",
+   "200 /api/people",
+   "200 http://localhost:8100/api/requirements/13/tests",
+   "200 /api/requirements/13",
+   "200 /api/status",
+   "200 /api/requirements/13/docs",
+   "200 /api/requirements/13/plan/reviews",
+   "200 /api/requirements/13/plan-versions"
+  ],
+  "slowestApis": [
+   "/api/people 41KB",
+   "/api/people 41KB",
+   "/api/systems 30KB"
+  ]
+ },
+ {
+  "name": "cold-tasks",
+  "route": "/tasks",
+  "wallMs": 2329,
+  "metrics": {
+   "route": "/tasks",
+   "ttfb": 6,
+   "dcl": 41,
+   "load": 41,
+   "lcp": 116,
+   "cls": 0.027,
+   "resCount": 24,
+   "transferKB": 421,
+   "byType": {
+    "other": 174,
+    "script": 158,
+    "link": 26,
+    "css": 52,
+    "fetch": 11,
+    "img": 1
+   },
+   "top": [
+    {
+     "u": "/assets/index-BBiQ-Hf0.js",
+     "kb": 92,
+     "ms": 16
+    },
+    {
+     "u": "/assets/vendor-react-gA3OU_a1.js",
+     "kb": 77,
+     "ms": 22
+    },
+    {
+     "u": "/assets/vendor-motion-1t0yeNBY.js",
+     "kb": 56,
+     "ms": 21
+    },
+    {
+     "u": "/grok-ball.js",
+     "kb": 41,
+     "ms": 6
+    },
+    {
+     "u": "/assets/geist-latin-wght-normal-BgDaEnEv.woff2",
+     "kb": 29,
+     "ms": 16
+    }
+   ],
+   "domNodes": 1095,
+   "textLen": 6252,
+   "hasError": false,
+   "scrollW": 1440,
+   "innerW": 1440,
+   "tbl": {
+    "tableW": 1566,
+    "boxW": 1154
+   },
+   "head": "经纬 JINGWEI AI 研发交付平台 交付 工作台 需求池 开发任务 Claude执行器 集成中心 测试 总览 功能 测试任务 执行记录 流程编排 调试器 执行器 统计 组织 项目 研发组 系统 "
+  },
+  "consoleErrors": [],
+  "pageErrors": [],
+  "failed": [],
+  "apiCount": 8,
+  "apiKB": 74,
+  "apiUrls": [
+   "200 /api/integrations/ai-ball",
+   "200 /api/status",
+   "200 /api/am/status",
+   "200 /api/people",
+   "200 /api/projects",
+   "200 /api/systems",
+   "200 /api/dev-tasks",
+   "200 /api/groups"
+  ],
+  "slowestApis": [
+   "/api/people 41KB",
+   "/api/systems 30KB",
+   "/api/dev-tasks? 3KB"
+  ]
+ },
+ {
+  "name": "cold-qa-home",
+  "route": "/qa",
+  "wallMs": 2332,
+  "metrics": {
+   "route": "/qa",
+   "ttfb": 7,
+   "dcl": 49,
+   "load": 50,
+   "lcp": 204,
+   "cls": 0.043,
+   "resCount": 26,
+   "transferKB": 405,
+   "byType": {
+    "script": 143,
+    "other": 174,
+    "link": 26,
+    "css": 52,
+    "fetch": 10,
+    "img": 1
+   },
+   "top": [
+    {
+     "u": "/assets/index-BBiQ-Hf0.js",
+     "kb": 92,
+     "ms": 20
+    },
+    {
+     "u": "/assets/vendor-react-gA3OU_a1.js",
+     "kb": 77,
+     "ms": 30
+    },
+    {
+     "u": "/assets/vendor-motion-1t0yeNBY.js",
+     "kb": 56,
+     "ms": 26
+    },
+    {
+     "u": "/grok-ball.js",
+     "kb": 41,
+     "ms": 5
+    },
+    {
+     "u": "/assets/geist-latin-wght-normal-BgDaEnEv.woff2",
+     "kb": 29,
+     "ms": 17
+    }
+   ],
+   "domNodes": 658,
+   "textLen": 1200,
+   "hasError": false,
+   "scrollW": 1440,
+   "innerW": 1440,
+   "tbl": null,
+   "head": "经纬 JINGWEI AI 研发交付平台 交付 工作台 需求池 开发任务 Claude执行器 集成中心 测试 总览 功能 测试任务 执行记录 流程编排 调试器 执行器 统计 组织 项目 研发组 系统 "
+  },
+  "consoleErrors": [],
+  "pageErrors": [],
+  "failed": [],
+  "apiCount": 10,
+  "apiKB": 83,
+  "apiUrls": [
+   "200 /api/am/status",
+   "200 /api/people",
+   "200 /api/integrations/ai-ball",
+   "200 /api/status",
+   "200 /api/groups",
+   "200 /api/projects",
+   "200 /api/systems",
+   "200 http://localhost:8100/api/workers/status",
+   "200 http://localhost:8100/api/batches",
+   "200 http://localhost:8100/api/tasks"
+  ],
+  "slowestApis": [
+   "/api/people 41KB",
+   "/api/systems 30KB",
+   "http://localhost:8100/api/batches?limit=50 9KB"
+  ]
+ },
+ {
+  "name": "cold-qa-features",
+  "route": "/qa/features",
+  "wallMs": 2336,
+  "metrics": {
+   "route": "/qa/features",
+   "ttfb": 6,
+   "dcl": 61,
+   "load": 61,
+   "lcp": 160,
+   "cls": 0.01,
+   "resCount": 169,
+   "transferKB": 426,
+   "byType": {
+    "script": 164,
+    "link": 26,
+    "other": 174,
+    "css": 52,
+    "fetch": 10,
+    "img": 1
+   },
+   "top": [
+    {
+     "u": "/assets/index-BBiQ-Hf0.js",
+     "kb": 92,
+     "ms": 38
+    },
+    {
+     "u": "/assets/vendor-react-gA3OU_a1.js",
+     "kb": 77,
+     "ms": 41
+    },
+    {
+     "u": "/assets/vendor-motion-1t0yeNBY.js",
+     "kb": 56,
+     "ms": 41
+    },
+    {
+     "u": "/grok-ball.js",
+     "kb": 41,
+     "ms": 7
+    },
+    {
+     "u": "/assets/geist-latin-wght-normal-BgDaEnEv.woff2",
+     "kb": 29,
+     "ms": 20
+    }
+   ],
+   "domNodes": 966,
+   "textLen": 2558,
+   "hasError": false,
+   "scrollW": 1440,
+   "innerW": 1440,
+   "tbl": {
+    "tableW": 1154,
+    "boxW": 1154
+   },
+   "head": "经纬 JINGWEI AI 研发交付平台 交付 工作台 需求池 开发任务 Claude执行器 集成中心 测试 总览 功能 测试任务 执行记录 流程编排 调试器 执行器 统计 组织 项目 研发组 系统 "
+  },
+  "consoleErrors": [],
+  "pageErrors": [],
+  "failed": [],
+  "apiCount": 151,
+  "apiKB": 85,
+  "apiUrls": [
+   "200 /api/am/status",
+   "200 /api/integrations/ai-ball",
+   "200 /api/people",
+   "200 /api/status",
+   "200 /api/systems",
+   "200 /api/groups",
+   "200 /api/projects",
+   "200 http://localhost:8100/api/systems",
+   "200 http://localhost:8100/api/features",
+   "200 http://localhost:8100/api/systems/19/features/case-counts",
+   "200 http://localhost:8100/api/systems/51/features/case-counts",
+   "200 http://localhost:8100/api/systems/28/features/case-counts",
+   "200 http://localhost:8100/api/systems/42/features/case-counts",
+   "200 http://localhost:8100/api/systems/15/features/case-counts",
+   "200 http://localhost:8100/api/systems/16/features/case-counts",
+   "200 http://localhost:8100/api/systems/48/features/case-counts",
+   "200 http://localhost:8100/api/systems/29/features/case-counts",
+   "200 http://localhost:8100/api/systems/36/features/case-counts",
+   "200 http://localhost:8100/api/systems/25/features/case-counts",
+   "200 http://localhost:8100/api/systems/34/features/case-counts",
+   "200 http://localhost:8100/api/systems/37/features/case-counts",
+   "200 http://localhost:8100/api/systems/64/features/case-counts",
+   "200 http://localhost:8100/api/systems/38/features/case-counts",
+   "200 http://localhost:8100/api/systems/63/features/case-counts",
+   "200 http://localhost:8100/api/systems/4/features/case-counts",
+   "200 http://localhost:8100/api/systems/46/features/case-counts",
+   "200 http://localhost:8100/api/systems/68/features/case-counts",
+   "200 http://localhost:8100/api/systems/67/features/case-counts",
+   "200 http://localhost:8100/api/systems/30/features/case-counts",
+   "200 http://localhost:8100/api/systems/22/features/case-counts",
+   "200 http://localhost:8100/api/systems/23/features/case-counts",
+   "200 http://localhost:8100/api/systems/65/features/case-counts",
+   "200 http://localhost:8100/api/systems/66/features/case-counts",
+   "200 http://localhost:8100/api/systems/62/features/case-counts",
+   "200 http://localhost:8100/api/systems/47/features/case-counts",
+   "200 http://localhost:8100/api/systems/5/features/case-counts",
+   "200 http://localhost:8100/api/systems/39/features/case-counts",
+   "200 http://localhost:8100/api/systems/72/features/case-counts",
+   "200 http://localhost:8100/api/systems/69/features/case-counts",
+   "200 http://localhost:8100/api/systems/2/features/case-counts",
+   "200 http://localhost:8100/api/systems/43/features/case-counts",
+   "200 http://localhost:8100/api/systems/70/features/case-counts",
+   "200 http://localhost:8100/api/systems/7/features/case-counts",
+   "200 http://localhost:8100/api/systems/45/features/case-counts",
+   "200 http://localhost:8100/api/systems/51/features/case-counts",
+   "200 http://localhost:8100/api/systems/19/features/case-counts",
+   "200 http://localhost:8100/api/systems/3/features/case-counts",
+   "200 http://localhost:8100/api/systems/71/features/case-counts",
+   "200 http://localhost:8100/api/systems/13/features/case-counts",
+   "200 http://localhost:8100/api/systems/28/features/case-counts",
+   "200 http://localhost:8100/api/systems/27/features/case-counts",
+   "200 http://localhost:8100/api/systems/31/features/case-counts",
+   "200 http://localhost:8100/api/systems/32/features/case-counts",
+   "200 http://localhost:8100/api/systems/20/features/case-counts",
+   "200 http://localhost:8100/api/systems/10/features/case-counts",
+   "200 http://localhost:8100/api/systems/26/features/case-counts",
+   "200 http://localhost:8100/api/systems/17/features/case-counts",
+   "200 http://localhost:8100/api/systems/21/features/case-counts",
+   "200 http://localhost:8100/api/systems/35/features/case-counts",
+   "200 http://localhost:8100/api/systems/11/features/case-counts",
+   "200 http://localhost:8100/api/systems/24/features/case-counts",
+   "200 http://localhost:8100/api/systems/49/features/case-counts",
+   "200 http://localhost:8100/api/systems/61/features/case-counts",
+   "200 http://localhost:8100/api/systems/60/features/case-counts",
+   "200 http://localhost:8100/api/systems/18/features/case-counts",
+   "200 http://localhost:8100/api/systems/59/features/case-counts",
+   "200 http://localhost:8100/api/systems/56/features/case-counts",
+   "200 http://localhost:8100/api/systems/57/features/case-counts",
+   "200 http://localhost:8100/api/systems/58/features/case-counts",
+   "200 http://localhost:8100/api/systems/55/features/case-counts",
+   "200 http://localhost:8100/api/systems/54/features/case-counts",
+   "200 http://localhost:8100/api/systems/52/features/case-counts",
+   "200 http://localhost:8100/api/systems/53/features/case-counts",
+   "200 http://localhost:8100/api/systems/40/features/case-counts",
+   "200 http://localhost:8100/api/systems/9/features/case-counts",
+   "200 http://localhost:8100/api/systems/44/features/case-counts",
+   "200 http://localhost:8100/api/systems/33/features/case-counts",
+   "200 http://localhost:8100/api/systems/12/features/case-counts",
+   "200 http://localhost:8100/api/systems/50/features/case-counts",
+   "200 http://localhost:8100/api/systems/6/features/case-counts",
+   "200 http://localhost:8100/api/systems/8/features/case-counts",
+   "200 http://localhost:8100/api/systems/41/features/case-counts",
+   "200 http://localhost:8100/api/systems/14/features/case-counts",
+   "200 http://localhost:8100/api/systems/15/features/case-counts",
+   "200 http://localhost:8100/api/systems/42/features/case-counts",
+   "200 http://localhost:8100/api/systems/16/features/case-counts",
+   "200 http://localhost:8100/api/systems/48/features/case-counts",
+   "200 http://localhost:8100/api/systems/29/features/case-counts",
+   "200 http://localhost:8100/api/systems/36/features/case-counts",
+   "200 http://localhost:8100/api/systems/34/features/case-counts",
+   "200 http://localhost:8100/api/systems/25/features/case-counts",
+   "200 http://localhost:8100/api/systems/37/features/case-counts",
+   "200 http://localhost:8100/api/systems/64/features/case-counts",
+   "200 http://localhost:8100/api/systems/38/features/case-counts",
+   "200 http://localhost:8100/api/systems/63/features/case-counts",
+   "200 http://localhost:8100/api/systems/4/features/case-counts",
+   "200 http://localhost:8100/api/systems/46/features/case-counts",
+   "200 http://localhost:8100/api/systems/68/features/case-counts",
+   "200 http://localhost:8100/api/systems/30/features/case-counts",
+   "200 http://localhost:8100/api/systems/67/features/case-counts",
+   "200 http://localhost:8100/api/systems/22/features/case-counts",
+   "200 http://localhost:8100/api/systems/23/features/case-counts",
+   "200 http://localhost:8100/api/systems/65/features/case-counts",
+   "200 http://localhost:8100/api/systems/66/features/case-counts",
+   "200 http://localhost:8100/api/systems/62/features/case-counts",
+   "200 http://localhost:8100/api/systems/47/features/case-counts",
+   "200 http://localhost:8100/api/systems/5/features/case-counts",
+   "200 http://localhost:8100/api/systems/39/features/case-counts",
+   "200 http://localhost:8100/api/systems/69/features/case-counts",
+   "200 http://localhost:8100/api/systems/72/features/case-counts",
+   "200 http://localhost:8100/api/systems/43/features/case-counts",
+   "200 http://localhost:8100/api/systems/2/features/case-counts",
+   "200 http://localhost:8100/api/systems/70/features/case-counts",
+   "200 http://localhost:8100/api/systems/7/features/case-counts",
+   "200 http://localhost:8100/api/systems/45/features/case-counts",
+   "200 http://localhost:8100/api/systems/3/features/case-counts",
+   "200 http://localhost:8100/api/systems/71/features/case-counts",
+   "200 http://localhost:8100/api/systems/13/features/case-counts",
+   "200 http://localhost:8100/api/systems/27/features/case-counts",
+   "200 http://localhost:8100/api/systems/31/features/case-counts",
+   "200 http://localhost:8100/api/systems/32/features/case-counts",
+   "200 http://localhost:8100/api/systems/20/features/case-counts",
+   "200 http://localhost:8100/api/systems/10/features/case-counts",
+   "200 http://localhost:8100/api/systems/17/features/case-counts",
+   "200 http://localhost:8100/api/systems/26/features/case-counts",
+   "200 http://localhost:8100/api/systems/35/features/case-counts",
+   "200 http://localhost:8100/api/systems/21/features/case-counts",
+   "200 http://localhost:8100/api/systems/24/features/case-counts",
+   "200 http://localhost:8100/api/systems/11/features/case-counts",
+   "200 http://localhost:8100/api/systems/49/features/case-counts",
+   "200 http://localhost:8100/api/systems/61/features/case-counts",
+   "200 http://localhost:8100/api/systems/60/features/case-counts",
+   "200 http://localhost:8100/api/systems/18/features/case-counts",
+   "200 http://localhost:8100/api/systems/56/features/case-counts",
+   "200 http://localhost:8100/api/systems/59/features/case-counts",
+   "200 http://localhost:8100/api/systems/58/features/case-counts",
+   "200 http://localhost:8100/api/systems/57/features/case-counts",
+   "200 http://localhost:8100/api/systems/55/features/case-counts",
+   "200 http://localhost:8100/api/systems/54/features/case-counts",
+   "200 http://localhost:8100/api/systems/53/features/case-counts",
+   "200 http://localhost:8100/api/systems/52/features/case-counts",
+   "200 http://localhost:8100/api/systems/40/features/case-counts",
+   "200 http://localhost:8100/api/systems/44/features/case-counts",
+   "200 http://localhost:8100/api/systems/9/features/case-counts",
+   "200 http://localhost:8100/api/systems/33/features/case-counts",
+   "200 http://localhost:8100/api/systems/12/features/case-counts",
+   "200 http://localhost:8100/api/systems/50/features/case-counts",
+   "200 http://localhost:8100/api/systems/8/features/case-counts",
+   "200 http://localhost:8100/api/systems/6/features/case-counts",
+   "200 http://localhost:8100/api/systems/14/features/case-counts",
+   "200 http://localhost:8100/api/systems/41/features/case-counts"
+  ],
+  "slowestApis": [
+   "/api/people 41KB",
+   "/api/systems 30KB",
+   "http://localhost:8100/api/systems 12KB"
+  ]
+ },
+ {
+  "name": "cold-qa-feature",
+  "route": "/qa/features/bea6e500-c4da-4878-950e-1df576e55c0d",
+  "wallMs": 2319,
+  "metrics": {
+   "route": "/qa/features/bea6e500-c4da-4878-950e-1df576e55c0d",
+   "ttfb": 9,
+   "dcl": 45,
+   "load": 45,
+   "lcp": 192,
+   "cls": 0.007,
+   "resCount": 29,
+   "transferKB": 426,
+   "byType": {
+    "script": 164,
+    "other": 174,
+    "link": 26,
+    "css": 52,
+    "fetch": 10,
+    "img": 1
+   },
+   "top": [
+    {
+     "u": "/assets/index-BBiQ-Hf0.js",
+     "kb": 92,
+     "ms": 19
+    },
+    {
+     "u": "/assets/vendor-react-gA3OU_a1.js",
+     "kb": 77,
+     "ms": 22
+    },
+    {
+     "u": "/assets/vendor-motion-1t0yeNBY.js",
+     "kb": 56,
+     "ms": 22
+    },
+    {
+     "u": "/grok-ball.js",
+     "kb": 41,
+     "ms": 4
+    },
+    {
+     "u": "/assets/geist-latin-wght-normal-BgDaEnEv.woff2",
+     "kb": 29,
+     "ms": 20
+    }
+   ],
+   "domNodes": 587,
+   "textLen": 518,
+   "hasError": false,
+   "scrollW": 1440,
+   "innerW": 1440,
+   "tbl": {
+    "tableW": 1112,
+    "boxW": 1112
+   },
+   "head": "经纬 JINGWEI AI 研发交付平台 交付 工作台 需求池 开发任务 Claude执行器 集成中心 测试 总览 功能 测试任务 执行记录 流程编排 调试器 执行器 统计 组织 项目 研发组 系统 "
+  },
+  "consoleErrors": [],
+  "pageErrors": [],
+  "failed": [],
+  "apiCount": 11,
+  "apiKB": 75,
+  "apiUrls": [
+   "200 /api/groups",
+   "200 /api/people",
+   "200 /api/status",
+   "200 /api/am/status",
+   "200 /api/projects",
+   "200 /api/systems",
+   "200 /api/integrations/ai-ball",
+   "200 http://localhost:8100/api/features/bea6e500-c4da-4878-950e-1df576e55c0d/cases",
+   "200 http://localhost:8100/api/features/bea6e500-c4da-4878-950e-1df576e55c0d",
+   "200 http://localhost:8100/api/systems/3/features",
+   "200 http://localhost:8100/api/systems/3"
+  ],
+  "slowestApis": [
+   "/api/people 41KB",
+   "/api/systems 30KB",
+   "http://localhost:8100/api/features/bea6e500-c4da-4 2KB"
+  ]
+ },
+ {
+  "name": "cold-qa-tasks",
+  "route": "/qa/tasks",
+  "wallMs": 2348,
+  "metrics": {
+   "route": "/qa/tasks",
+   "ttfb": 8,
+   "dcl": 46,
+   "load": 47,
+   "lcp": 136,
+   "cls": 0.012,
+   "resCount": 29,
+   "transferKB": 435,
+   "byType": {
+    "script": 173,
+    "other": 174,
+    "link": 26,
+    "css": 52,
+    "fetch": 10,
+    "img": 1
+   },
+   "top": [
+    {
+     "u": "/assets/index-BBiQ-Hf0.js",
+     "kb": 92,
+     "ms": 21
+    },
+    {
+     "u": "/assets/vendor-react-gA3OU_a1.js",
+     "kb": 77,
+     "ms": 25
+    },
+    {
+     "u": "/assets/vendor-motion-1t0yeNBY.js",
+     "kb": 56,
+     "ms": 23
+    },
+    {
+     "u": "/grok-ball.js",
+     "kb": 41,
+     "ms": 7
+    },
+    {
+     "u": "/assets/geist-latin-wght-normal-BgDaEnEv.woff2",
+     "kb": 29,
+     "ms": 18
+    }
+   ],
+   "domNodes": 685,
+   "textLen": 876,
+   "hasError": false,
+   "scrollW": 1440,
+   "innerW": 1440,
+   "tbl": {
+    "tableW": 1154,
+    "boxW": 1154
+   },
+   "head": "经纬 JINGWEI AI 研发交付平台 交付 工作台 需求池 开发任务 Claude执行器 集成中心 测试 总览 功能 测试任务 执行记录 流程编排 调试器 执行器 统计 组织 项目 研发组 系统 "
+  },
+  "consoleErrors": [],
+  "pageErrors": [],
+  "failed": [],
+  "apiCount": 8,
+  "apiKB": 74,
+  "apiUrls": [
+   "200 /api/people",
+   "200 /api/am/status",
+   "200 /api/integrations/ai-ball",
+   "200 /api/status",
+   "200 /api/projects",
+   "200 /api/systems",
+   "200 /api/groups",
+   "200 http://localhost:8100/api/tasks"
+  ],
+  "slowestApis": [
+   "/api/people 41KB",
+   "/api/systems 30KB",
+   "http://localhost:8100/api/tasks?limit=20&offset=0 2KB"
+  ]
+ },
+ {
+  "name": "cold-qa-executions",
+  "route": "/qa/executions",
+  "wallMs": 2311,
+  "metrics": {
+   "route": "/qa/executions",
+   "ttfb": 7,
+   "dcl": 36,
+   "load": 37,
+   "lcp": 124,
+   "cls": 0.013,
+   "resCount": 26,
+   "transferKB": 425,
+   "byType": {
+    "script": 163,
+    "link": 26,
+    "other": 174,
+    "css": 52,
+    "fetch": 10,
+    "img": 1
+   },
+   "top": [
+    {
+     "u": "/assets/index-BBiQ-Hf0.js",
+     "kb": 92,
+     "ms": 9
+    },
+    {
+     "u": "/assets/vendor-react-gA3OU_a1.js",
+     "kb": 77,
+     "ms": 15
+    },
+    {
+     "u": "/assets/vendor-motion-1t0yeNBY.js",
+     "kb": 56,
+     "ms": 16
+    },
+    {
+     "u": "/grok-ball.js",
+     "kb": 41,
+     "ms": 8
+    },
+    {
+     "u": "/assets/geist-latin-wght-normal-BgDaEnEv.woff2",
+     "kb": 29,
+     "ms": 20
+    }
+   ],
+   "domNodes": 1499,
+   "textLen": 3823,
+   "hasError": false,
+   "scrollW": 1440,
+   "innerW": 1440,
+   "tbl": {
+    "tableW": 1154,
+    "boxW": 1154
+   },
+   "head": "经纬 JINGWEI AI 研发交付平台 交付 工作台 需求池 开发任务 Claude执行器 集成中心 测试 总览 功能 测试任务 执行记录 流程编排 调试器 执行器 统计 组织 项目 研发组 系统 "
+  },
+  "consoleErrors": [],
+  "pageErrors": [],
+  "failed": [],
+  "apiCount": 9,
+  "apiKB": 93,
+  "apiUrls": [
+   "200 /api/integrations/ai-ball",
+   "200 /api/am/status",
+   "200 /api/projects",
+   "200 /api/status",
+   "200 /api/people",
+   "200 /api/systems",
+   "200 /api/groups",
+   "200 http://localhost:8100/api/systems",
+   "200 http://localhost:8100/api/batches"
+  ],
+  "slowestApis": [
+   "/api/people 41KB",
+   "/api/systems 30KB",
+   "http://localhost:8100/api/systems 12KB"
+  ]
+ },
+ {
+  "name": "cold-qa-execution",
+  "route": "/qa/executions/78526369-ce09-4853-b04a-53fa42fae902",
+  "wallMs": 2318,
+  "metrics": {
+   "route": "/qa/executions/78526369-ce09-4853-b04a-53fa42fae902",
+   "ttfb": 5,
+   "dcl": 39,
+   "load": 40,
+   "lcp": 220,
+   "cls": 0.079,
+   "resCount": 28,
+   "transferKB": 428,
+   "byType": {
+    "script": 166,
+    "other": 174,
+    "link": 26,
+    "css": 52,
+    "fetch": 10,
+    "img": 1
+   },
+   "top": [
+    {
+     "u": "/assets/index-BBiQ-Hf0.js",
+     "kb": 92,
+     "ms": 20
+    },
+    {
+     "u": "/assets/vendor-react-gA3OU_a1.js",
+     "kb": 77,
+     "ms": 21
+    },
+    {
+     "u": "/assets/vendor-motion-1t0yeNBY.js",
+     "kb": 56,
+     "ms": 21
+    },
+    {
+     "u": "/grok-ball.js",
+     "kb": 41,
+     "ms": 7
+    },
+    {
+     "u": "/assets/geist-latin-wght-normal-BgDaEnEv.woff2",
+     "kb": 29,
+     "ms": 17
+    }
+   ],
+   "domNodes": 595,
+   "textLen": 1110,
+   "hasError": false,
+   "scrollW": 1440,
+   "innerW": 1440,
+   "tbl": {
+    "tableW": 1154,
+    "boxW": 1154
+   },
+   "head": "经纬 JINGWEI AI 研发交付平台 交付 工作台 需求池 开发任务 Claude执行器 集成中心 测试 总览 功能 测试任务 执行记录 流程编排 调试器 执行器 统计 组织 项目 研发组 系统 "
+  },
+  "consoleErrors": [],
+  "pageErrors": [],
+  "failed": [],
+  "apiCount": 9,
+  "apiKB": 74,
+  "apiUrls": [
+   "200 /api/am/status",
+   "200 /api/people",
+   "200 /api/groups",
+   "200 /api/integrations/ai-ball",
+   "200 /api/status",
+   "200 /api/systems",
+   "200 /api/projects",
+   "200 http://localhost:8100/api/batches/78526369-ce09-4853-b04a-53fa42fae902",
+   "200 http://localhost:8100/api/batches/78526369-ce09-4853-b04a-53fa42fae902/ai-check"
+  ],
+  "slowestApis": [
+   "/api/people 41KB",
+   "/api/systems 30KB",
+   "http://localhost:8100/api/batches/78526369-ce09-48 1KB"
+  ]
+ },
+ {
+  "name": "cold-qa-flows",
+  "route": "/qa/flows",
+  "wallMs": 2299,
+  "metrics": {
+   "route": "/qa/flows",
+   "ttfb": 5,
+   "dcl": 44,
+   "load": 44,
+   "lcp": 136,
+   "cls": 0.007,
+   "resCount": 24,
+   "transferKB": 424,
+   "byType": {
+    "script": 162,
+    "other": 174,
+    "link": 26,
+    "css": 52,
+    "fetch": 10,
+    "img": 1
+   },
+   "top": [
+    {
+     "u": "/assets/index-BBiQ-Hf0.js",
+     "kb": 92,
+     "ms": 22
+    },
+    {
+     "u": "/assets/vendor-react-gA3OU_a1.js",
+     "kb": 77,
+     "ms": 24
+    },
+    {
+     "u": "/assets/vendor-motion-1t0yeNBY.js",
+     "kb": 56,
+     "ms": 26
+    },
+    {
+     "u": "/grok-ball.js",
+     "kb": 41,
+     "ms": 5
+    },
+    {
+     "u": "/assets/geist-latin-wght-normal-BgDaEnEv.woff2",
+     "kb": 29,
+     "ms": 18
+    }
+   ],
+   "domNodes": 456,
+   "textLen": 350,
+   "hasError": false,
+   "scrollW": 1440,
+   "innerW": 1440,
+   "tbl": null,
+   "head": "经纬 JINGWEI AI 研发交付平台 交付 工作台 需求池 开发任务 Claude执行器 集成中心 测试 总览 功能 测试任务 执行记录 流程编排 调试器 执行器 统计 组织 项目 研发组 系统 "
+  },
+  "consoleErrors": [],
+  "pageErrors": [],
+  "failed": [],
+  "apiCount": 7,
+  "apiKB": 72,
+  "apiUrls": [
+   "200 /api/integrations/ai-ball",
+   "200 /api/am/status",
+   "200 /api/status",
+   "200 /api/groups",
+   "200 /api/people",
+   "200 /api/systems",
+   "200 /api/projects"
+  ],
+  "slowestApis": [
+   "/api/people 41KB",
+   "/api/systems 30KB",
+   "/api/groups 0KB"
+  ]
+ },
+ {
+  "name": "cold-qa-debuggers",
+  "route": "/qa/debuggers",
+  "wallMs": 2325,
+  "metrics": {
+   "route": "/qa/debuggers",
+   "ttfb": 7,
+   "dcl": 44,
+   "load": 45,
+   "lcp": 136,
+   "cls": 0.003,
+   "resCount": 25,
+   "transferKB": 430,
+   "byType": {
+    "script": 168,
+    "other": 174,
+    "link": 26,
+    "css": 52,
+    "fetch": 10,
+    "img": 1
+   },
+   "top": [
+    {
+     "u": "/assets/index-BBiQ-Hf0.js",
+     "kb": 92,
+     "ms": 20
+    },
+    {
+     "u": "/assets/vendor-react-gA3OU_a1.js",
+     "kb": 77,
+     "ms": 23
+    },
+    {
+     "u": "/assets/vendor-motion-1t0yeNBY.js",
+     "kb": 56,
+     "ms": 23
+    },
+    {
+     "u": "/grok-ball.js",
+     "kb": 41,
+     "ms": 5
+    },
+    {
+     "u": "/assets/geist-latin-wght-normal-BgDaEnEv.woff2",
+     "kb": 29,
+     "ms": 20
+    }
+   ],
+   "domNodes": 666,
+   "textLen": 428,
+   "hasError": false,
+   "scrollW": 1440,
+   "innerW": 1440,
+   "tbl": {
+    "tableW": 0,
+    "boxW": 0
+   },
+   "head": "经纬 JINGWEI AI 研发交付平台 交付 工作台 需求池 开发任务 Claude执行器 集成中心 测试 总览 功能 测试任务 执行记录 流程编排 调试器 执行器 统计 组织 项目 研发组 系统 "
+  },
+  "consoleErrors": [],
+  "pageErrors": [],
+  "failed": [],
+  "apiCount": 7,
+  "apiKB": 72,
+  "apiUrls": [
+   "200 /api/am/status",
+   "200 /api/integrations/ai-ball",
+   "200 /api/status",
+   "200 /api/people",
+   "200 /api/systems",
+   "200 /api/groups",
+   "200 /api/projects"
+  ],
+  "slowestApis": [
+   "/api/people 41KB",
+   "/api/systems 30KB",
+   "/api/groups 0KB"
+  ]
+ },
+ {
+  "name": "cold-qa-workers",
+  "route": "/qa/workers",
+  "wallMs": 2323,
+  "metrics": {
+   "route": "/qa/workers",
+   "ttfb": 8,
+   "dcl": 43,
+   "load": 43,
+   "lcp": 120,
+   "cls": 0.004,
+   "resCount": 25,
+   "transferKB": 424,
+   "byType": {
+    "script": 162,
+    "other": 174,
+    "link": 26,
+    "css": 52,
+    "fetch": 10,
+    "img": 1
+   },
+   "top": [
+    {
+     "u": "/assets/index-BBiQ-Hf0.js",
+     "kb": 92,
+     "ms": 18
+    },
+    {
+     "u": "/assets/vendor-react-gA3OU_a1.js",
+     "kb": 77,
+     "ms": 22
+    },
+    {
+     "u": "/assets/vendor-motion-1t0yeNBY.js",
+     "kb": 56,
+     "ms": 22
+    },
+    {
+     "u": "/grok-ball.js",
+     "kb": 41,
+     "ms": 6
+    },
+    {
+     "u": "/assets/geist-latin-wght-normal-BgDaEnEv.woff2",
+     "kb": 29,
+     "ms": 17
+    }
+   ],
+   "domNodes": 535,
+   "textLen": 490,
+   "hasError": false,
+   "scrollW": 1440,
+   "innerW": 1440,
+   "tbl": {
+    "tableW": 1154,
+    "boxW": 1154
+   },
+   "head": "经纬 JINGWEI AI 研发交付平台 交付 工作台 需求池 开发任务 Claude执行器 集成中心 测试 总览 功能 测试任务 执行记录 流程编排 调试器 执行器 统计 组织 项目 研发组 系统 "
+  },
+  "consoleErrors": [],
+  "pageErrors": [],
+  "failed": [],
+  "apiCount": 8,
+  "apiKB": 72,
+  "apiUrls": [
+   "200 /api/am/status",
+   "200 /api/integrations/ai-ball",
+   "200 /api/status",
+   "200 /api/projects",
+   "200 /api/people",
+   "200 /api/systems",
+   "200 /api/groups",
+   "200 http://localhost:8100/api/workers/status"
+  ],
+  "slowestApis": [
+   "/api/people 41KB",
+   "/api/systems 30KB",
+   "/api/groups 0KB"
+  ]
+ },
+ {
+  "name": "cold-qa-stats",
+  "route": "/qa/stats",
+  "wallMs": 2310,
+  "metrics": {
+   "route": "/qa/stats",
+   "ttfb": 6,
+   "dcl": 43,
+   "load": 44,
+   "lcp": 132,
+   "cls": 0.033,
+   "resCount": 76,
+   "transferKB": 431,
+   "byType": {
+    "script": 169,
+    "other": 174,
+    "link": 26,
+    "css": 52,
+    "fetch": 10,
+    "img": 1
+   },
+   "top": [
+    {
+     "u": "/assets/index-BBiQ-Hf0.js",
+     "kb": 92,
+     "ms": 21
+    },
+    {
+     "u": "/assets/vendor-react-gA3OU_a1.js",
+     "kb": 77,
+     "ms": 24
+    },
+    {
+     "u": "/assets/vendor-motion-1t0yeNBY.js",
+     "kb": 56,
+     "ms": 23
+    },
+    {
+     "u": "/grok-ball.js",
+     "kb": 41,
+     "ms": 5
+    },
+    {
+     "u": "/assets/geist-latin-wght-normal-BgDaEnEv.woff2",
+     "kb": 29,
+     "ms": 18
+    }
+   ],
+   "domNodes": 1245,
+   "textLen": 3010,
+   "hasError": false,
+   "scrollW": 1440,
+   "innerW": 1440,
+   "tbl": {
+    "tableW": 1120,
+    "boxW": 1120
+   },
+   "head": "经纬 JINGWEI AI 研发交付平台 交付 工作台 需求池 开发任务 Claude执行器 集成中心 测试 总览 功能 测试任务 执行记录 流程编排 调试器 执行器 统计 组织 项目 研发组 系统 "
+  },
+  "consoleErrors": [],
+  "pageErrors": [],
+  "failed": [],
+  "apiCount": 57,
+  "apiKB": 101,
+  "apiUrls": [
+   "200 /api/integrations/ai-ball",
+   "200 /api/am/status",
+   "200 /api/status",
+   "200 /api/people",
+   "200 /api/projects",
+   "200 /api/systems",
+   "200 http://localhost:8100/api/systems",
+   "200 /api/groups",
+   "200 http://localhost:8100/api/stats/failures",
+   "200 http://localhost:8100/api/stats/flaky",
+   "200 http://localhost:8100/api/stats/overview",
+   "200 http://localhost:8100/api/stats/trend",
+   "200 http://localhost:8100/api/stats/breakdown",
+   "200 http://localhost:8100/api/stats/cost",
+   "200 http://localhost:8100/api/stats/requirement-coverage",
+   "200 http://localhost:8100/api/stats/overview",
+   "200 http://localhost:8100/api/stats/overview",
+   "200 http://localhost:8100/api/stats/overview",
+   "200 http://localhost:8100/api/stats/overview",
+   "200 http://localhost:8100/api/stats/overview",
+   "200 http://localhost:8100/api/stats/overview",
+   "200 http://localhost:8100/api/stats/overview",
+   "200 http://localhost:8100/api/stats/overview",
+   "200 http://localhost:8100/api/stats/overview",
+   "200 http://localhost:8100/api/stats/overview",
+   "200 http://localhost:8100/api/stats/overview",
+   "200 http://localhost:8100/api/stats/overview",
+   "200 http://localhost:8100/api/stats/overview",
+   "200 http://localhost:8100/api/stats/overview",
+   "200 http://localhost:8100/api/stats/overview",
+   "200 http://localhost:8100/api/stats/overview",
+   "200 http://localhost:8100/api/stats/overview",
+   "200 http://localhost:8100/api/stats/overview",
+   "200 http://localhost:8100/api/stats/overview",
+   "200 http://localhost:8100/api/stats/overview",
+   "200 http://localhost:8100/api/stats/overview",
+   "200 http://localhost:8100/api/stats/overview",
+   "200 http://localhost:8100/api/stats/overview",
+   "200 http://localhost:8100/api/stats/overview",
+   "200 http://localhost:8100/api/stats/overview",
+   "200 http://localhost:8100/api/stats/overview",
+   "200 http://localhost:8100/api/stats/overview",
+   "200 http://localhost:8100/api/stats/overview",
+   "200 http://localhost:8100/api/stats/overview",
+   "200 http://localhost:8100/api/stats/overview",
+   "200 http://localhost:8100/api/stats/overview",
+   "200 http://localhost:8100/api/stats/overview",
+   "200 http://localhost:8100/api/stats/overview",
+   "200 http://localhost:8100/api/stats/overview",
+   "200 http://localhost:8100/api/stats/overview",
+   "200 http://localhost:8100/api/stats/overview",
+   "200 http://localhost:8100/api/stats/trend",
+   "200 http://localhost:8100/api/stats/failures",
+   "200 http://localhost:8100/api/stats/flaky",
+   "200 http://localhost:8100/api/stats/breakdown",
+   "200 http://localhost:8100/api/stats/cost",
+   "200 http://localhost:8100/api/stats/requirement-coverage"
+  ],
+  "slowestApis": [
+   "/api/people 41KB",
+   "/api/systems 30KB",
+   "http://localhost:8100/api/systems 12KB"
+  ]
+ },
+ {
+  "name": "cold-projects",
+  "route": "/projects",
+  "wallMs": 2306,
+  "metrics": {
+   "route": "/projects",
+   "ttfb": 5,
+   "dcl": 39,
+   "load": 39,
+   "lcp": 152,
+   "cls": 0.013,
+   "resCount": 30,
+   "transferKB": 438,
+   "byType": {
+    "script": 169,
+    "other": 174,
+    "link": 26,
+    "css": 52,
+    "fetch": 17,
+    "img": 1
+   },
+   "top": [
+    {
+     "u": "/assets/index-BBiQ-Hf0.js",
+     "kb": 92,
+     "ms": 14
+    },
+    {
+     "u": "/assets/vendor-react-gA3OU_a1.js",
+     "kb": 77,
+     "ms": 17
+    },
+    {
+     "u": "/assets/vendor-motion-1t0yeNBY.js",
+     "kb": 56,
+     "ms": 18
+    },
+    {
+     "u": "/grok-ball.js",
+     "kb": 41,
+     "ms": 5
+    },
+    {
+     "u": "/assets/geist-latin-wght-normal-BgDaEnEv.woff2",
+     "kb": 29,
+     "ms": 31
+    }
+   ],
+   "domNodes": 520,
+   "textLen": 392,
+   "hasError": false,
+   "scrollW": 1440,
+   "innerW": 1440,
+   "tbl": {
+    "tableW": 1154,
+    "boxW": 1154
+   },
+   "head": "经纬 JINGWEI AI 研发交付平台 交付 工作台 需求池 开发任务 Claude执行器 集成中心 测试 总览 功能 测试任务 执行记录 流程编排 调试器 执行器 统计 组织 项目 研发组 系统 "
+  },
+  "consoleErrors": [],
+  "pageErrors": [],
+  "failed": [],
+  "apiCount": 10,
+  "apiKB": 113,
+  "apiUrls": [
+   "200 /api/am/status",
+   "200 /api/integrations/ai-ball",
+   "200 /api/people",
+   "200 /api/status",
+   "200 /api/groups",
+   "200 /api/people",
+   "200 /api/systems",
+   "200 /api/groups",
+   "200 /api/projects",
+   "200 /api/projects"
+  ],
+  "slowestApis": [
+   "/api/people 41KB",
+   "/api/people 41KB",
+   "/api/systems 30KB"
+  ]
+ },
+ {
+  "name": "cold-groups",
+  "route": "/groups",
+  "wallMs": 2316,
+  "metrics": {
+   "route": "/groups",
+   "ttfb": 6,
+   "dcl": 45,
+   "load": 45,
+   "lcp": 136,
+   "cls": 0.079,
+   "resCount": 32,
+   "transferKB": 440,
+   "byType": {
+    "other": 174,
+    "script": 170,
+    "link": 26,
+    "css": 52,
+    "fetch": 18,
+    "img": 1
+   },
+   "top": [
+    {
+     "u": "/assets/index-BBiQ-Hf0.js",
+     "kb": 92,
+     "ms": 22
+    },
+    {
+     "u": "/assets/vendor-react-gA3OU_a1.js",
+     "kb": 77,
+     "ms": 25
+    },
+    {
+     "u": "/assets/vendor-motion-1t0yeNBY.js",
+     "kb": 56,
+     "ms": 23
+    },
+    {
+     "u": "/grok-ball.js",
+     "kb": 41,
+     "ms": 13
+    },
+    {
+     "u": "/assets/geist-latin-wght-normal-BgDaEnEv.woff2",
+     "kb": 29,
+     "ms": 17
+    }
+   ],
+   "domNodes": 524,
+   "textLen": 495,
+   "hasError": false,
+   "scrollW": 1440,
+   "innerW": 1440,
+   "tbl": {
+    "tableW": 1154,
+    "boxW": 1154
+   },
+   "head": "经纬 JINGWEI AI 研发交付平台 交付 工作台 需求池 开发任务 Claude执行器 集成中心 测试 总览 功能 测试任务 执行记录 流程编排 调试器 执行器 统计 组织 项目 研发组 系统 "
+  },
+  "consoleErrors": [],
+  "pageErrors": [],
+  "failed": [],
+  "apiCount": 12,
+  "apiKB": 114,
+  "apiUrls": [
+   "200 /api/integrations/ai-ball",
+   "200 /api/am/status",
+   "200 /api/status",
+   "200 /api/projects",
+   "200 /api/systems",
+   "200 /api/projects",
+   "200 /api/people",
+   "200 /api/groups",
+   "200 /api/people",
+   "200 /api/groups",
+   "200 /api/am/teams",
+   "200 /api/groups/1/octo-groups"
+  ],
+  "slowestApis": [
+   "/api/people 41KB",
+   "/api/people 41KB",
+   "/api/systems 30KB"
+  ]
+ },
+ {
+  "name": "cold-systems",
+  "route": "/systems",
+  "wallMs": 2323,
+  "metrics": {
+   "route": "/systems",
+   "ttfb": 5,
+   "dcl": 43,
+   "load": 43,
+   "lcp": 136,
+   "cls": 0.007,
+   "resCount": 34,
+   "transferKB": 497,
+   "byType": {
+    "script": 226,
+    "link": 26,
+    "other": 174,
+    "css": 52,
+    "fetch": 19,
+    "img": 1
+   },
+   "top": [
+    {
+     "u": "/assets/index-BBiQ-Hf0.js",
+     "kb": 92,
+     "ms": 17
+    },
+    {
+     "u": "/assets/vendor-react-gA3OU_a1.js",
+     "kb": 77,
+     "ms": 25
+    },
+    {
+     "u": "/assets/vendor-motion-1t0yeNBY.js",
+     "kb": 56,
+     "ms": 22
+    },
+    {
+     "u": "/assets/vendor-markdown-Cz5OkOkk.js",
+     "kb": 49,
+     "ms": 8
+    },
+    {
+     "u": "/grok-ball.js",
+     "kb": 41,
+     "ms": 4
+    }
+   ],
+   "domNodes": 1006,
+   "textLen": 3227,
+   "hasError": false,
+   "scrollW": 1440,
+   "innerW": 1440,
+   "tbl": {
+    "tableW": 1154,
+    "boxW": 1154
+   },
+   "head": "经纬 JINGWEI AI 研发交付平台 交付 工作台 需求池 开发任务 Claude执行器 集成中心 测试 总览 功能 测试任务 执行记录 流程编排 调试器 执行器 统计 组织 项目 研发组 系统 "
+  },
+  "consoleErrors": [],
+  "pageErrors": [],
+  "failed": [],
+  "apiCount": 11,
+  "apiKB": 145,
+  "apiUrls": [
+   "200 /api/projects",
+   "200 /api/integrations/ai-ball",
+   "200 /api/status",
+   "200 /api/am/status",
+   "200 /api/groups",
+   "200 /api/systems",
+   "200 /api/groups",
+   "200 /api/systems",
+   "200 /api/people",
+   "200 /api/people",
+   "200 http://localhost:8100/api/systems/feature-case-counts"
+  ],
+  "slowestApis": [
+   "/api/people 41KB",
+   "/api/people 41KB",
+   "/api/systems 30KB"
+  ]
+ },
+ {
+  "name": "cold-people",
+  "route": "/people",
+  "wallMs": 2307,
+  "metrics": {
+   "route": "/people",
+   "ttfb": 7,
+   "dcl": 45,
+   "load": 45,
+   "lcp": 132,
+   "cls": 0.004,
+   "resCount": 37,
+   "transferKB": 440,
+   "byType": {
+    "other": 174,
+    "script": 166,
+    "link": 26,
+    "fetch": 16,
+    "css": 52,
+    "img": 7
+   },
+   "top": [
+    {
+     "u": "/assets/index-BBiQ-Hf0.js",
+     "kb": 92,
+     "ms": 20
+    },
+    {
+     "u": "/assets/vendor-react-gA3OU_a1.js",
+     "kb": 77,
+     "ms": 24
+    },
+    {
+     "u": "/assets/vendor-motion-1t0yeNBY.js",
+     "kb": 56,
+     "ms": 25
+    },
+    {
+     "u": "/grok-ball.js",
+     "kb": 41,
+     "ms": 4
+    },
+    {
+     "u": "/assets/geist-latin-wght-normal-BgDaEnEv.woff2",
+     "kb": 29,
+     "ms": 16
+    }
+   ],
+   "domNodes": 1129,
+   "textLen": 1820,
+   "hasError": false,
+   "scrollW": 1440,
+   "innerW": 1440,
+   "tbl": {
+    "tableW": 1154,
+    "boxW": 1154
+   },
+   "head": "经纬 JINGWEI AI 研发交付平台 交付 工作台 需求池 开发任务 Claude执行器 集成中心 测试 总览 功能 测试任务 执行记录 流程编排 调试器 执行器 统计 组织 项目 研发组 系统 "
+  },
+  "consoleErrors": [],
+  "pageErrors": [],
+  "failed": [],
+  "apiCount": 8,
+  "apiKB": 112,
+  "apiUrls": [
+   "200 /api/integrations/ai-ball",
+   "200 /api/am/status",
+   "200 /api/groups",
+   "200 /api/people",
+   "200 /api/status",
+   "200 /api/systems",
+   "200 /api/projects",
+   "200 /api/people"
+  ],
+  "slowestApis": [
+   "/api/people 41KB",
+   "/api/people 41KB",
+   "/api/systems 30KB"
+  ]
+ },
+ {
+  "name": "cold-nodes",
+  "route": "/nodes",
+  "wallMs": 2312,
+  "metrics": {
+   "route": "/nodes",
+   "ttfb": 7,
+   "dcl": 44,
+   "load": 45,
+   "lcp": 128,
+   "cls": 0.003,
+   "resCount": 25,
+   "transferKB": 421,
+   "byType": {
+    "script": 159,
+    "link": 26,
+    "other": 174,
+    "fetch": 11,
+    "css": 52,
+    "img": 1
+   },
+   "top": [
+    {
+     "u": "/assets/index-BBiQ-Hf0.js",
+     "kb": 92,
+     "ms": 20
+    },
+    {
+     "u": "/assets/vendor-react-gA3OU_a1.js",
+     "kb": 77,
+     "ms": 25
+    },
+    {
+     "u": "/assets/vendor-motion-1t0yeNBY.js",
+     "kb": 56,
+     "ms": 22
+    },
+    {
+     "u": "/grok-ball.js",
+     "kb": 41,
+     "ms": 6
+    },
+    {
+     "u": "/assets/geist-latin-wght-normal-BgDaEnEv.woff2",
+     "kb": 29,
+     "ms": 17
+    }
+   ],
+   "domNodes": 493,
+   "textLen": 391,
+   "hasError": false,
+   "scrollW": 1440,
+   "innerW": 1440,
+   "tbl": {
+    "tableW": 1154,
+    "boxW": 1154
+   },
+   "head": "经纬 JINGWEI AI 研发交付平台 交付 工作台 需求池 开发任务 Claude执行器 集成中心 测试 总览 功能 测试任务 执行记录 流程编排 调试器 执行器 统计 组织 项目 研发组 系统 "
+  },
+  "consoleErrors": [],
+  "pageErrors": [],
+  "failed": [],
+  "apiCount": 8,
+  "apiKB": 72,
+  "apiUrls": [
+   "200 /api/status",
+   "200 /api/projects",
+   "200 /api/am/status",
+   "200 /api/integrations/ai-ball",
+   "200 /api/groups",
+   "200 /api/systems",
+   "200 /api/people",
+   "200 /api/runner-nodes"
+  ],
+  "slowestApis": [
+   "/api/people 41KB",
+   "/api/systems 30KB",
+   "/api/groups 0KB"
+  ]
+ },
+ {
+  "name": "cold-integrations",
+  "route": "/integrations",
+  "wallMs": 2333,
+  "metrics": {
+   "route": "/integrations",
+   "ttfb": 8,
+   "dcl": 50,
+   "load": 50,
+   "lcp": 172,
+   "cls": 0.004,
+   "resCount": 31,
+   "transferKB": 438,
+   "byType": {
+    "script": 165,
+    "link": 26,
+    "other": 174,
+    "css": 52,
+    "fetch": 21,
+    "img": 1
+   },
+   "top": [
+    {
+     "u": "/assets/index-BBiQ-Hf0.js",
+     "kb": 92,
+     "ms": 22
+    },
+    {
+     "u": "/assets/vendor-react-gA3OU_a1.js",
+     "kb": 77,
+     "ms": 28
+    },
+    {
+     "u": "/assets/vendor-motion-1t0yeNBY.js",
+     "kb": 56,
+     "ms": 29
+    },
+    {
+     "u": "/grok-ball.js",
+     "kb": 41,
+     "ms": 12
+    },
+    {
+     "u": "/assets/geist-latin-wght-normal-BgDaEnEv.woff2",
+     "kb": 29,
+     "ms": 17
+    }
+   ],
+   "domNodes": 759,
+   "textLen": 705,
+   "hasError": false,
+   "scrollW": 1440,
+   "innerW": 1440,
+   "tbl": {
+    "tableW": 1120,
+    "boxW": 1120
+   },
+   "head": "经纬 JINGWEI AI 研发交付平台 交付 工作台 需求池 开发任务 Claude执行器 集成中心 测试 总览 功能 测试任务 执行记录 流程编排 调试器 执行器 统计 组织 项目 研发组 系统 "
+  },
+  "consoleErrors": [],
+  "pageErrors": [],
+  "failed": [],
+  "apiCount": 13,
+  "apiKB": 137,
+  "apiUrls": [
+   "200 /api/am/status",
+   "200 /api/status",
+   "200 /api/integrations/ai-ball",
+   "200 /api/projects",
+   "200 /api/groups",
+   "200 /api/integrations/summary",
+   "200 /api/systems",
+   "200 /api/integrations/octo",
+   "200 /api/integrations/events",
+   "200 /api/people",
+   "200 /api/integrations/mr-reviews",
+   "200 /api/integrations/am",
+   "200 /api/integrations/notify-logs"
+  ],
+  "slowestApis": [
+   "/api/integrations/events?page=1&page_size=20 55KB",
+   "/api/people 41KB",
+   "/api/systems 30KB"
+  ]
+ }
+]

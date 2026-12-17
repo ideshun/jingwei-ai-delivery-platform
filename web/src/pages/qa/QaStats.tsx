@@ -183,13 +183,18 @@ export default function QaStats() {
     if (probedRef.current === key) return;
     probedRef.current = key;
     let cancelled = false;
-    void (async () => {
-      for (const s of systems.data) {
-        if (s.id === systemId) continue;
+    // 有限并发（4）并行探测，找到有数据的系统即停，避免逐个系统串行等待
+    const queue = systems.data.filter((s) => s.id !== systemId);
+    const CONCURRENCY = 4;
+    const worker = async (): Promise<void> => {
+      while (!cancelled) {
+        const s = queue.shift();
+        if (!s) return;
         try {
           const ov = await qa<Overview>(`/api/stats/overview?system_id=${s.id}&days=${days}`);
           if (cancelled) return;
           if ((ov.runs ?? 0) > 0) {
+            cancelled = true;
             probedRef.current = `${s.id}:${days}`;
             setSystemId(s.id);
             return;
@@ -198,7 +203,10 @@ export default function QaStats() {
           // 单个系统探测失败不影响继续找下一个
         }
       }
-    })();
+    };
+    void Promise.all(
+      Array.from({ length: Math.min(CONCURRENCY, queue.length) }, () => worker()),
+    );
     return () => {
       cancelled = true;
     };

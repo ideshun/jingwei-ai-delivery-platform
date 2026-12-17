@@ -36,7 +36,7 @@ export default function QaFeatures() {
   const [systemId, setSystemId] = useState<number | null>(null);
   const [stage, setStage] = useState<string | null>(null);
   const [q, setQ] = useState("");
-  const [counts, setCounts] = useState<Record<string, number>>({});
+  const [counts, setCounts] = useState<Record<string, number> | null>(null);
   const [creating, setCreating] = useState(false);
   const [form, setForm] = useState({ system_id: null as number | null, name: "", description: "" });
   const [saving, setSaving] = useState(false);
@@ -54,25 +54,16 @@ export default function QaFeatures() {
     { initial: [] as FeatureRow[] },
   );
 
+  // 全量用例计数一次批量取回；端点不可用时计数显示 —，不阻塞列表
   useEffect(() => {
-    const sid = systemId ?? null;
-    const ids = sid ? [sid] : systems.data.map((s) => s.id);
-    if (!ids.length) return;
     let alive = true;
-    Promise.all(
-      ids.map((id) =>
-        qa<Record<string, number>>(`/api/systems/${id}/features/case-counts`).catch(
-          () => ({}) as Record<string, number>,
-        ),
-      ),
-    ).then((maps) => {
-      if (!alive) return;
-      setCounts(Object.assign({}, ...maps));
-    });
+    qa<Record<string, number>>("/api/features/case-counts")
+      .then((m) => alive && setCounts(m || {}))
+      .catch(() => alive && setCounts(null));
     return () => {
       alive = false;
     };
-  }, [systems.data, systemId, features.data]);
+  }, [features.data]);
 
   const sysName = useMemo(() => {
     const m = new Map<number, string>();
@@ -177,7 +168,7 @@ export default function QaFeatures() {
       title: t("qa.features.colCases"),
       width: 90,
       align: "right",
-      render: (_v, r) => <span className="tabular-nums">{counts[r.id] ?? 0}</span>,
+      render: (_v, r) => <span className="tabular-nums">{counts ? (counts[r.id] ?? 0) : "—"}</span>,
     },
     {
       title: t("qa.common.actions"),

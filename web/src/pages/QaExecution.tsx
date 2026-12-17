@@ -3,7 +3,7 @@ import { Link, useNavigate, useParams } from "react-router-dom";
 import { Bot, RefreshCw, Trophy, X } from "lucide-react";
 import { useTranslation } from "react-i18next";
 import Page from "../Page";
-import { QaNav, ReqLink, TriggerBadge, useHiddenPolling } from "./qa/kit";
+import { QaNav, ReqLink, TriggerBadge, failureKindLabel, useHiddenPolling } from "./qa/kit";
 import type { MsgKey } from "../i18n";
 import { dur, qa, type QaBatchDetail, type QaRunItem } from "../qa";
 import DataTable, { type DataTableColumn } from "../ui/DataTable";
@@ -272,7 +272,7 @@ export default function QaExecutionPage() {
       title: t("qa.exec.failureKind"),
       dataIndex: "failure_kind",
       width: 110,
-      render: (v) => (v ? <Badge tone="warning">{v}</Badge> : "—"),
+      render: (v) => (v ? <Badge tone="warning">{failureKindLabel(t, v)}</Badge> : "—"),
     },
     {
       title: t("qa.common.actions"),
