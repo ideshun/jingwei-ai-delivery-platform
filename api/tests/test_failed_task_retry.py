@@ -12,7 +12,7 @@ from sqlalchemy import select
 from vega.config import get_settings
 from vega.crypto import encrypt
 from vega.db import sessionmaker
-from vega.jobs import dispatch_pending_tasks, is_retryable_dev_error
+from vega.jobs import FAILED_RETRY_MAX, dispatch_pending_tasks, is_retryable_dev_error
 from vega.models import (
     DevGroup,
     DevTask,
@@ -20,11 +20,13 @@ from vega.models import (
     Person,
     PersonGitlabAccount,
     Requirement,
+    RunnerNode,
     RunnerTask,
     System,
     utcnow,
 )
-from vega.routers.runner_api import _finish_dev_task
+from vega.queue import enqueue
+from vega.routers.runner_api import _fail_orphan_tasks, _finish_dev_task
 from vega.schemas import TaskResultIn
 
 GIT_FETCH_ERR = (
@@ -108,6 +110,13 @@ async def _runner_tasks(db, task_id: int) -> list[RunnerTask]:
     return list(
         (await db.scalars(select(RunnerTask).where(RunnerTask.dev_task_id == task_id))).all()
     )
+
+
+async def _orphan_node(db) -> RunnerNode:
+    node = RunnerNode(name=f"orphan-{uuid.uuid4().hex[:8]}", token_hash="x", status="online")
+    db.add(node)
+    await db.flush()
+    return node
 
 
 def test_error_classification():
@@ -271,3 +280,94 @@ async def test_exhausted_failure_reason_visible(db, monkeypatch):
     assert GIT_FETCH_ERR in (task.error or "")
     assert "达到上限" in (task.error or "")
     assert len(await _runner_tasks(db, task.id)) == 1
+
+
+async def test_orphan_dev_task_requeued(db):
+    data = await _seed_failed(db, status="running", error=None)
+    task = data["task"]
+    node = await _orphan_node(db)
+    old = RunnerTask(
+        type="dev_task",
+        payload={"dev_task_id": task.id},
+        status="running",
+        dev_task_id=task.id,
+        requirement_id=data["req"].id,
+        runner_id=node.id,
+        runner_boot_id="boot-old",
+    )
+    db.add(old)
+    await db.commit()
+
+    assert await _fail_orphan_tasks(db, node.id, "boot-new") == 1
+
+    await db.refresh(task)
+    assert task.status == "queued"
+    assert task.retry_count == 1
+    assert task.error is None
+    rows = await _runner_tasks(db, task.id)
+    assert len(rows) == 2
+    old_row = next(r for r in rows if r.id == old.id)
+    new_row = next(r for r in rows if r.id != old.id)
+    assert old_row.status == "failed" and "runner 重启" in (old_row.error or "")
+    assert new_row.status == "queued"
+    assert new_row.payload["dev_task_id"] == task.id
+    assert new_row.payload["branch"].startswith("feature/rty/")
+    assert new_row.payload["base_branch"] == "main"
+
+
+async def test_orphan_dev_task_exhausted_not_requeued(db):
+    data = await _seed_failed(db, status="running", error=None, retry_count=FAILED_RETRY_MAX)
+    task = data["task"]
+    node = await _orphan_node(db)
+    old = RunnerTask(
+        type="dev_task",
+        payload={"dev_task_id": task.id},
+        status="running",
+        dev_task_id=task.id,
+        requirement_id=data["req"].id,
+        runner_id=node.id,
+        runner_boot_id="boot-old",
+    )
+    db.add(old)
+    await db.commit()
+
+    assert await _fail_orphan_tasks(db, node.id, "boot-new") == 1
+
+    await db.refresh(task)
+    assert task.status == "failed"
+    assert task.retry_count == FAILED_RETRY_MAX
+    assert "达到上限" in (task.error or "")
+    rows = await _runner_tasks(db, task.id)
+    assert len(rows) == 1 and rows[0].status == "failed"
+
+
+async def test_orphan_plan_turn_stays_failed(db):
+    data = await _seed_failed(db, status="failed", error=None)
+    node = await _orphan_node(db)
+    old = await enqueue(
+        db,
+        type="plan_turn",
+        payload={"session_id": "sess-orphan", "prompt": "被打断的轮次"},
+        requirement_id=data["req"].id,
+    )
+    await db.execute(
+        RunnerTask.__table__.update()
+        .where(RunnerTask.id == old.id)
+        .values(status="running", runner_id=node.id, runner_boot_id="boot-old")
+    )
+    await db.commit()
+
+    assert await _fail_orphan_tasks(db, node.id, "boot-new") == 1
+
+    rows = list(
+        (
+            await db.scalars(
+                select(RunnerTask).where(
+                    RunnerTask.requirement_id == data["req"].id,
+                    RunnerTask.type == "plan_turn",
+                )
+            )
+        ).all()
+    )
+    assert len(rows) == 1
+    assert rows[0].status == "failed" and "runner 重启" in (rows[0].error or "")

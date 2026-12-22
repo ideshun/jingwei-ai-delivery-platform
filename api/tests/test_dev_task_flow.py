@@ -219,10 +219,19 @@ async def test_dev_task_rerun_with_leftover_worktree(claude_stub, monkeypatch):
         check=True, capture_output=True, text=True,
     )
     assert wt.exists()
+    # 上次中断残留的未提交改动与未跟踪文件，重跑前必须清干净
+    (wt / "README.md").write_text("dirty leftover\n", encoding="utf-8")
+    (wt / "leftover.txt").write_text("untracked leftover\n", encoding="utf-8")
 
     # 不抛错（fetch 未被残留分支卡死）且收尾清掉 worktree
     await runner._exec_dev_task(1, payload)
     assert not wt.exists()
+    tree = subprocess.run(
+        ["git", "--git-dir", str(repo / ".git"), "ls-tree", "-r", "--name-only", payload["branch"]],
+        check=True, capture_output=True, text=True,
+    ).stdout.splitlines()
+    assert "IMPLEMENTED.txt" in tree
+    assert "leftover.txt" not in tree
 
 
 async def test_dev_task_base_branch_tag(claude_stub, monkeypatch):
