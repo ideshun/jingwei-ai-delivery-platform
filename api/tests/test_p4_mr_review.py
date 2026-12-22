@@ -196,12 +196,31 @@ async def test_enqueue_circuit_breaker_after_5_per_day(client, db, seeded, monke
 
 
 async def test_enqueue_no_hit_no_task(client, db, seeded, monkeypatch):
+    """changes 非空但无审计前缀命中：静默跳过，不建 MrReview、不通知。"""
     notes: list[str] = []
     await _patch_gl(monkeypatch, changes=CHANGES, pipelines=[], notes=notes)
     seeded["project"].audit_prefixes = ["docs/"]
     await db.commit()
-    await _enqueue_mr_review_if_needed(seeded["group"].id, seeded["project"].gitlab_project_id, _mr_payload())
+    before_logs = len(
+        (await db.scalars(select(NotifyLog).where(NotifyLog.reason == "mr_review_skipped"))).all()
+    )
+    reason = await _enqueue_mr_review_if_needed(
+        seeded["group"].id, seeded["project"].gitlab_project_id, _mr_payload()
+    )
+    assert reason == "no_matching_audit_prefix"
     assert (await db.scalars(select(RunnerTask).where(RunnerTask.type == "mr_review"))).all() == []
+    reviews = (
+        await db.scalars(
+            select(MrReview).where(
+                MrReview.system_id == seeded["project"].id, MrReview.mr_iid == 7
+            )
+        )
+    ).all()
+    assert reviews == []
+    after_logs = len(
+        (await db.scalars(select(NotifyLog).where(NotifyLog.reason == "mr_review_skipped"))).all()
+    )
+    assert after_logs == before_logs
 
 
 async def test_enqueue_empty_changes_marks_failed_and_notifies_once(
@@ -247,6 +266,43 @@ async def test_enqueue_empty_changes_marks_failed_and_notifies_once(
         if "!77" in l.content
     ]
     assert len(logs) == 1
+
+
+async def test_enqueue_empty_changes_keeps_existing_approve(
+    client, db, seeded, monkeypatch
+):
+    """同 sha 已有非 failed 结论（如 approve）时，空变更事件不能覆盖成 failed。"""
+    notes: list[str] = []
+    await _patch_gl(monkeypatch, changes=[], pipelines=[], notes=notes)
+    seeded["project"].audit_prefixes = ["api/"]
+    review = MrReview(
+        system_id=seeded["project"].id,
+        group_id=seeded["group"].id,
+        mr_iid=78,
+        head_sha=SHA,
+        title="已通过",
+        verdict="approve",
+        summary="ok",
+        commented=True,
+    )
+    db.add(review)
+    await db.commit()
+    before_logs = len(
+        (await db.scalars(select(NotifyLog).where(NotifyLog.reason == "mr_review_skipped"))).all()
+    )
+    payload = _mr_payload()
+    payload["object_attributes"]["iid"] = 78
+    reason = await _enqueue_mr_review_if_needed(
+        seeded["group"].id, seeded["project"].gitlab_project_id, payload
+    )
+    assert reason == "no_reviewable_changes"
+    await db.refresh(review)
+    assert review.verdict == "approve" and review.error is None
+    after_logs = len(
+        (await db.scalars(select(NotifyLog).where(NotifyLog.reason == "mr_review_skipped"))).all()
+    )
+    assert after_logs == before_logs
+    assert (await db.scalars(select(RunnerTask).where(RunnerTask.type == "mr_review"))).all() == []
 
 
 async def test_webhook_mr_update_triggers_review(client, db, seeded, monkeypatch):

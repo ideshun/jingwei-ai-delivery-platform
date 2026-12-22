@@ -190,7 +190,10 @@ async def _enqueue_mr_review_if_needed(group_id: int, gitlab_project_id, payload
                 for c in changes
                 if c.get("new_path") and any(c["new_path"].startswith(p) for p in project.audit_prefixes)
             ]
-            if not changes or not hits:
+            if not hits:
+                if changes:
+                    # 变更文件不在审计前缀范围内：静默跳过，不建记录、不通知
+                    return "no_matching_audit_prefix"
                 # 空 MR / 目标分支异常：留痕为 failed 并通知一次负责人，不再静默丢弃
                 existing = await s.scalar(
                     select(MrReview).where(
@@ -200,6 +203,15 @@ async def _enqueue_mr_review_if_needed(group_id: int, gitlab_project_id, payload
                     )
                 )
                 if existing:
+                    if existing.verdict != "failed":
+                        # 同 sha 已有有效结论（如 approve）：不被后续空变更事件覆盖
+                        log.info(
+                            "mr !%s sha=%s 已有结论 %s，空变更事件不覆盖",
+                            iid,
+                            sha[:8],
+                            existing.verdict,
+                        )
+                        return "no_reviewable_changes"
                     existing.verdict, existing.error = "failed", _SKIP_REVIEW_ERROR
                     await s.commit()
                     log.info(

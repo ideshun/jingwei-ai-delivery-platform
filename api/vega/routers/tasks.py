@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import hashlib
+import logging
 import os
 import re
 
@@ -15,6 +16,7 @@ from ..auth import current_person
 from ..config import get_settings
 from ..crypto import decrypt
 from ..db import get_db
+from ..gitlab import GitlabClient, client_ctx
 from ..llm import am_user_key, build_claude_env, resolve_llm
 from ..models import (
     DevGroup,
@@ -35,6 +37,7 @@ from ..schemas import DevTaskOut
 from .requirements import _can_open, _linked_systems  # 需求详情可见性与多仓关联共用同一口径
 
 router = APIRouter(prefix="/api/dev-tasks", tags=["dev-tasks"])
+log = logging.getLogger(__name__)
 
 
 async def _get_open_task(db: AsyncSession, task_id: int, me: Person) -> DevTask:
@@ -385,13 +388,41 @@ async def _creator_gitlab(
     return token, acc, None
 
 
-def _branch_config_error(base_branch: str | None, target_branch: str | None) -> str | None:
-    """入队前校验 worktree 基准与 MR 目标同源；tag 基准由显式环境变量放行。"""
+async def _is_tag_base(group: DevGroup, project: System, ref: str) -> bool:
+    """确认基准是否项目里存在的 tag（PR #87 允许 tag 作为独立开发基准）。"""
+    token = (
+        decrypt(get_settings().secret_key, group.gitlab_token_enc)
+        if group and group.gitlab_token_enc
+        else None
+    )
+    if not token or not group.gitlab_base_url:
+        return False
+    gl = GitlabClient(group.gitlab_base_url, token)
+    try:
+        async with client_ctx() as client:
+            tags = await gl.list_tags(client, project.gitlab_project_id)
+    except Exception:  # noqa: BLE001 查不到按非 tag 处理，避免漏拦真实分支错配
+        log.warning("查询项目 tag 失败，无法按 tag 基准放行：%s", project.path, exc_info=True)
+        return False
+    return any(t.get("name") == ref for t in tags)
+
+
+async def _branch_config_error(
+    base_branch: str | None,
+    target_branch: str | None,
+    group: DevGroup,
+    project: System,
+) -> str | None:
+    """入队前校验 worktree 基准与 MR 目标同源；tag 基准/显式环境变量例外。"""
     if not base_branch:
         return "开发基准分支为空"
     if not target_branch:
         return "MR 目标分支为空"
-    if base_branch != target_branch and os.environ.get("VEGA_ALLOW_BASE_TARGET_DIVERGE") != "1":
+    if base_branch != target_branch:
+        if os.environ.get("VEGA_ALLOW_BASE_TARGET_DIVERGE") == "1":
+            return None
+        if await _is_tag_base(group, project, base_branch):
+            return None
         return f"AI 开发基准分支 {base_branch} 与 MR 目标分支 {target_branch} 不一致"
     return None
 
@@ -409,7 +440,7 @@ async def enqueue_dev_task(
         project = await db.get(System, task.system_id) or project
     base_branch = task_base_branch(req, project)
     target_branch = mr_target_branch(req, project)
-    branch_err = _branch_config_error(base_branch, target_branch)
+    branch_err = await _branch_config_error(base_branch, target_branch, group, project)
     if branch_err:
         task.dispatch_error = f"分支配置错误：{branch_err}"
         return None, task.dispatch_error

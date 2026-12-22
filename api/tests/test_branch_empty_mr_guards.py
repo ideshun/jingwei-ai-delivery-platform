@@ -165,7 +165,11 @@ async def test_system_save_update_validates_branch_fields(admin_client, seeded, 
 # ---------- F3: 入队前分支配置校验 + expect_change ----------
 
 
-async def test_enqueue_dev_task_branch_mismatch_not_enqueued(db, seeded):
+async def test_enqueue_dev_task_branch_mismatch_not_enqueued(db, seeded, monkeypatch):
+    async def fake_tags(self, client, project_id):
+        return []
+
+    monkeypatch.setattr(GitlabClient, "list_tags", fake_tags)
     project = seeded["project"]
     project.dev_base_branch = "develop"
     project.mr_target_branch = "nightly"
@@ -197,6 +201,52 @@ async def test_enqueue_dev_task_branch_mismatch_not_enqueued(db, seeded):
         await db.scalar(select(RunnerTask).where(RunnerTask.dev_task_id == task.id))
     ) is None
     await db.rollback()
+
+
+async def test_enqueue_dev_task_tag_base_with_divergent_target_allowed(
+    db, seeded, monkeypatch
+):
+    """dev_base_branch 指向 tag（PR #87 的独立基准）时不因与 MR 目标不同而阻断。"""
+
+    async def fake_tags(self, client, project_id):
+        return [{"name": "1.7.8"}]
+
+    monkeypatch.setattr(GitlabClient, "list_tags", fake_tags)
+    project = seeded["project"]
+    project.dev_base_branch = "1.7.8"
+    project.mr_target_branch = "nightly_test"
+    suffix = uuid.uuid4().hex[:8]
+    req = Requirement(
+        system_id=project.id,
+        code=f"REQ-TAG-{suffix}",
+        title="tag 基准",
+        status="confirmed",
+    )
+    db.add(req)
+    await db.flush()
+    task = DevTask(
+        requirement_id=req.id,
+        system_id=project.id,
+        code=f"TASK-REQ-TAG-{suffix}-1",
+        status="pending",
+        creator_id=seeded["person"].id,
+    )
+    db.add(task)
+    await db.flush()
+
+    branch, err = await enqueue_dev_task(db, task, req, project, seeded["group"])
+    assert err is None and branch
+    rt = await db.scalar(
+        select(RunnerTask).where(RunnerTask.dev_task_id == task.id).order_by(RunnerTask.id.desc())
+    )
+    assert rt and rt.payload["base_branch"] == "1.7.8"
+
+    await db.delete(rt)
+    await db.delete(task)
+    await db.delete(req)
+    project.dev_base_branch = None
+    project.mr_target_branch = "nightly"
+    await db.commit()
 
 
 async def test_enqueue_dev_task_expect_change_from_plan_scope(db, seeded):
