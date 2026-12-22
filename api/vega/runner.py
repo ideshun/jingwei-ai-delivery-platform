@@ -60,9 +60,15 @@ MR_REVIEW_RULES = (
     "报告包含变更摘要、爆炸范围（受影响文件/符号/调用链/流程/测试/回归面）、确定性风险评分、"
     "按严重程度排序的 CRG 自动发现；请优先核查高风险变更符号与变更区域源码，找出报告尚未覆盖的真实缺陷。"
     '默认结论 approve；只有发现硬伤（逻辑错误、安全问题、明显破坏兼容性）才 modify。'
+    "判断问题归属必须以本次 MR diff（target_branch...head sha）为准："
+    "目标分支已有或非本次 diff 引入的缺陷标 introduced_by_mr=false，只能写入 summary 提示人工，"
+    "不得仅凭 introduced_by_mr=false 的问题判 modify；只有本轮 MR 引入的硬伤才判 modify；"
+    "若无法判断是否本轮引入，保守标 introduced_by_mr=true。"
+    "CRG 自动体检里的未覆盖符号、流程、大函数等基线存量项不属于本轮 MR 引入，不要据此判 modify。"
     '最终只输出一个 JSON 对象（可带 ```json 围栏），格式：'
     '{"verdict": "approve"|"modify", "summary": "一句话结论", '
-    '"issues": [{"file": "路径", "line": 0, "severity": "high|mid|low", "note": "问题说明与修改建议"}]}'
+    '"issues": [{"file": "路径", "line": 0, "severity": "high|mid|low", '
+    '"introduced_by_mr": true|false, "note": "问题说明与修改建议"}]}'
     "（approve 时 issues 为空数组；issues 按严重程度从高到低排列）"
     '环境里没有任何可调用工具：不要尝试执行命令或读文件，读完下面的事实直接给 JSON。'
 )
@@ -1324,6 +1330,7 @@ class Runner:
                 f"{MR_REVIEW_RULES}\n\n以下为事实数据：\n<<<MR\n"
                 f"标题：{mr.get('title', '')}\n作者：{mr.get('author', '')}\n"
                 f"分支：{mr.get('source_branch', '')} → {base}\n"
+                f"评审范围（diff 基线...head）：{base}...{mr.get('sha', '')}\n"
                 f"改动文件（命中审计前缀）：\n{files}\n\n{report}\nMR>>>\n\n给出判定 JSON。"
             )
 

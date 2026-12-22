@@ -80,6 +80,9 @@ class Settings(BaseSettings):
     egm_auto_drift: bool = True
     # CI 失败告警去噪：环境/流程类失败不调 LLM、不发群消息；false = 发一条无分析提示便于排查
     ci_noise_silent: bool = True
+    # MR 评审返工只认本轮引入的问题：开启后仅 introduced_by_mr 非 false 且高/中优先级触发返工；
+    # =0 回退旧行为（modify 即触发，findings 带整篇评审摘要）
+    rework_only_introduced: bool = True
 
     # runner 进程自身
     runner_name: str = ""

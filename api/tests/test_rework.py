@@ -83,3 +83,18 @@ async def test_plan_turn_without_block_stops_the_loop(db, req):
 async def test_non_rework_turn_is_ignored(db, req):
     await db.commit()
     assert not await rework.on_plan_turn_done(db, req, PLAN_TEXT, {})
+
+
+def test_prompt_restricts_scope_and_keeps_plan_markers():
+    class _Req:
+        code = "REQ-1"
+        title = "返工约束"
+        plan_md = "# 上一版"
+
+    prompt = rework._prompt(_Req(), "- [high] api/x.py:3 (本轮引入) 空指针")
+    assert "只修复" in prompt
+    for kw in ("禁止顺带重构", "全量补测", "拆大函数"):
+        assert kw in prompt
+    assert "涉及文件" in prompt and "验证方式" in prompt
+    assert "<!-- vega:plan:begin -->" in prompt and "<!-- vega:plan:end -->" in prompt
+    assert "REQ-1" in prompt and "返工约束" in prompt and "# 上一版" in prompt

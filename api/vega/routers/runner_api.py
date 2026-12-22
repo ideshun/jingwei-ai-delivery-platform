@@ -21,6 +21,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from ..bus import bus
 from ..autoflow import try_autoflow
 from ..bug_feedback import mr_target_branch
+from ..config import get_settings
 from ..db import get_db
 from ..gitlab import GitlabClient, client_ctx
 from ..jobs import FAILED_RETRY_MAX, _dispatch_dev_task, _gitlab, is_retryable_dev_error
@@ -1165,7 +1166,87 @@ async def _finish_dev_task(db: AsyncSession, task: RunnerTask, body: TaskResultI
     dev.retry_count = 0
 
 
-def _review_comment(review: MrReview, gate: str) -> str:
+def _review_issue_severity(issue: dict) -> str:
+    sev = str(issue.get("severity") or "mid").strip().lower()
+    return {
+        "critical": "high",
+        "p0": "high",
+        "medium": "mid",
+        "moderate": "mid",
+        "info": "low",
+        "minor": "low",
+    }.get(sev, sev)
+
+
+_REWORK_SKIP_NOTE = "仅存量/低优先问题，未触发方案返工"
+
+
+def _rework_decision(review: MrReview, only_introduced: bool) -> tuple[bool, str]:
+    """modify 是否触发方案返工；返回 (是否返工, 未触发时给评论/通知的说明)。"""
+    if review.verdict != "modify":
+        return False, ""
+    if not only_introduced:
+        return True, ""
+    issues = [i for i in (review.issues or []) if isinstance(i, dict)]
+    eligible = [
+        i
+        for i in issues
+        if i.get("introduced_by_mr") is not False
+        and _review_issue_severity(i) in ("high", "mid", "blocker")
+    ]
+    if eligible:
+        return True, ""
+    return False, _REWORK_SKIP_NOTE
+
+
+def _brief_conclusion(summary: str, limit: int = 200) -> str:
+    """从评审 summary（可能是完整报告）里抽一句话结论，避免把整篇报告塞进返工输入。"""
+    text = (summary or "").strip()
+    for pattern in (
+        r"\*\*结论摘要\*\*：\s*(.+)",
+        r"\*\*评审结论\*\*：[^\n]*?—\s*(.+)",
+    ):
+        m = re.search(pattern, text)
+        if m:
+            line = m.group(1).strip()
+            if line:
+                return line[:limit]
+    for raw in text.splitlines():
+        line = raw.strip().lstrip("#>*- ").strip()
+        if line:
+            return line[:limit]
+    return ""
+
+
+def _compact_rework_findings(review: MrReview) -> str:
+    """返工输入只带结构化 issues（+一句话结论），限长 4000 字符。"""
+    issues = [i for i in (review.issues or []) if isinstance(i, dict)]
+    selected = [i for i in issues if i.get("introduced_by_mr") is not False]
+    conclusion = _brief_conclusion(review.summary or "")
+    lines = [f"MR !{review.mr_iid} 评审结论：{conclusion or review.verdict}"]
+    for item in selected:
+        sev = _review_issue_severity(item)
+        loc = str(item.get("file") or "?")
+        line = item.get("line")
+        if line:
+            loc += f":{line}"
+        tag = "存量" if item.get("introduced_by_mr") is False else "本轮引入"
+        note = " ".join(str(item.get("note") or item.get("description") or "").split())
+        lines.append(f"- [{sev}] {loc} ({tag}) {note}")
+    return "\n".join(lines).strip()[:4000]
+
+
+def _legacy_rework_findings(review: MrReview) -> str:
+    """开关关闭时的旧行为：summary 全文（截断 12000）+ 旧格式 issues。"""
+    findings = (review.summary or "").strip()[:12000]
+    issues = "\n".join(
+        f"- {item.get('title') or item.get('file') or ''}：{item.get('description') or item.get('note') or ''}"
+        for item in (review.issues or [])[:10]
+    )
+    return (findings + "\n" + issues).strip()
+
+
+def _review_comment(review: MrReview, gate: str, rework_note: str = "") -> str:
     head = f"🤖 经纬AI研发交付平台 AI 初审 · `{review.head_sha[:8]}` · 结论："
     if review.verdict == "approve":
         ci = f"待 CI 转绿（{gate.removeprefix('ci:')}）后自动放行" if gate else "已通过或无 CI"
@@ -1178,7 +1259,8 @@ def _review_comment(review: MrReview, gate: str) -> str:
         summary = review.summary or ""
         # 新版 summary 是完整 Markdown 报告且已列出 AI 问题，避免在评论末尾重复一遍
         tail = "" if "## 四、发现与建议" in summary else (f"\n{issues}" if issues else "")
-        return f"{head}⚠️ 需修改\n{summary}{tail}"
+        note = f"\n\n> {rework_note}" if rework_note else ""
+        return f"{head}⚠️ 需修改\n{summary}{tail}{note}"
     return f"{head}❌ 初审失败\n{review.error or 'runner 执行失败'}"
 
 
@@ -1186,7 +1268,7 @@ _VERDICT_TEXT: dict[str, str] = {"approve": "✅ 可批准", "modify": "⚠️ �
 
 
 async def _notify_review_result(
-    db: AsyncSession, group: DevGroup, project: System, review: MrReview
+    db: AsyncSession, group: DevGroup, project: System, review: MrReview, rework_note: str = ""
 ) -> None:
     """评审结论双通道之一：GitLab 评论之外，octo 同步 @审核人（=任务创建人=需求认领人）。
 
@@ -1214,6 +1296,8 @@ async def _notify_review_result(
         detail = detail[:1500] + "…"
     if detail:
         text += f"\n{detail}"
+    if rework_note:
+        text += f"\n{rework_note}"
     if row:
         text += f"\n任务 {row.DevTask.code} · 需求 {row.Requirement.code}《{row.Requirement.title}》{row.DevTask.mr_url or ''}"
     owners = await project_owners(db, project.id)
@@ -1265,6 +1349,14 @@ async def _finish_mr_review(db: AsyncSession, task: RunnerTask, body: TaskResult
     else:
         review.verdict, review.error = "failed", body.error or "runner 执行失败"
 
+    only_introduced = get_settings().rework_only_introduced
+    should_rework, rework_note = _rework_decision(review, only_introduced)
+    if review.verdict == "modify" and not should_rework:
+        log.info(
+            "mr_review !%s modify but skip rework (%s): only_introduced=%s issues=%d",
+            review.mr_iid, rework_note, only_introduced, len(review.issues or []),
+        )
+
     gl = _gitlab(group)
     if not gl:
         review.error = (review.error or "") + "；GitLab 配置缺失，审计评论未发"
@@ -1281,18 +1373,21 @@ async def _finish_mr_review(db: AsyncSession, task: RunnerTask, body: TaskResult
                     gate = f"ci:{latest.get('status', 'unknown')}"
             review.gate = gate
             await gl.add_mr_note(
-                client, project.gitlab_project_id, review.mr_iid, _review_comment(review, gate)
+                client,
+                project.gitlab_project_id,
+                review.mr_iid,
+                _review_comment(review, gate, rework_note),
             )
             review.commented = True
-            await _notify_review_result(db, group, project, review)
+            await _notify_review_result(db, group, project, review, rework_note)
             if review.verdict == "approve":
                 # 直通自动放行（全链硬门禁在 try_autoflow 里，不可放行不记死，sweep 兜底重试）
                 await try_autoflow(db, group, project, review, gl, client)
     except Exception:  # noqa: BLE001 评论/gate 失败不吞初审结论
         log.warning("mr_review gate/comment failed for !%s", review.mr_iid, exc_info=True)
 
-    # CRG 判「需修改」→ 启动方案返工（failed 多半是执行器问题，不动方案）
-    if review.verdict == "modify":
+    # 判「需修改」且确有本轮引入的高/中优先级问题 → 启动方案返工
+    if should_rework:
         req_id = task.requirement_id
         if not req_id:
             # 旧入队路径的 mr_review 任务没带 requirement_id：按 (系统, MR) 反查任务归属
@@ -1307,14 +1402,14 @@ async def _finish_mr_review(db: AsyncSession, task: RunnerTask, body: TaskResult
                 .limit(1)
             )
         if req_id:
-            findings = (review.summary or "").strip()
-            issues = "\n".join(
-                f"- {item.get('title') or item.get('file') or ''}：{item.get('description') or item.get('note') or ''}"
-                for item in (review.issues or [])[:10]
+            findings = (
+                _compact_rework_findings(review)
+                if only_introduced
+                else _legacy_rework_findings(review)
             )
             try:
                 from ..rework import start_rework
 
-                await start_rework(db, req_id, (findings + "\n" + issues).strip())
+                await start_rework(db, req_id, findings)
             except Exception:  # noqa: BLE001 返工投递失败不影响初审结果落库
                 log.warning("start_rework failed for !%s", review.mr_iid, exc_info=True)
