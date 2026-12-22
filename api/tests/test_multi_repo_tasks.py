@@ -139,6 +139,12 @@ class _FakeGL:
     async def mr_pipelines(self, client, project_id, mr_iid):
         return []
 
+    async def branch_exists(self, client, project_id, branch):
+        return True
+
+    async def compare_refs(self, client, project_id, from_ref, to_ref):
+        return {"commits": [{"id": SHA}], "diffs": [{"new_path": "api/x.py"}]}
+
     async def approve_mr(self, client, project_id, mr_iid):
         self.calls.append(("approve", project_id, mr_iid))
         return True
@@ -302,6 +308,15 @@ async def test_finish_dev_task_creates_mr_in_task_project(db, seeded, monkeypatc
         return {"iid": 8103, "web_url": "http://gitlab.test/mr/8103"}
 
     monkeypatch.setattr(GitlabClient, "create_mr", fake_create_mr)
+
+    async def fake_branch_exists(self, client, system_id, branch):
+        return True
+
+    async def fake_compare_refs(self, client, system_id, from_ref, to_ref):
+        return {"commits": [{"id": "x"}], "diffs": [{"new_path": "api/x.py"}]}
+
+    monkeypatch.setattr(GitlabClient, "branch_exists", fake_branch_exists)
+    monkeypatch.setattr(GitlabClient, "compare_refs", fake_compare_refs)
     await _finish_dev_task(db, rt, TaskResultIn(status="done", data={"status": "pushed"}))
     await db.commit()
     await db.refresh(dev)

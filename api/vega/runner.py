@@ -1140,8 +1140,21 @@ class Runner:
 
         # ⑤ 校验产出 + rebase 到基线最新 + push（确定性动作，AI 只负责 commit）
         commits = _git("log", "--oneline", f"{base_ref}..HEAD", cwd=str(wt)).strip()
+        # 用 tree diff 判断是否存在真实文件改动：空提交（--allow-empty）不算改动。
+        # 同时看工作区状态，避免把模型未提交的改动误判成 no_change。
+        changed = _git("diff", "--name-only", f"{base_ref}..HEAD", cwd=str(wt)).strip()
+        dirty = _git("status", "--porcelain", cwd=str(wt)).strip()
+        if not changed and not dirty:
+            if payload.get("expect_change") is False:
+                async with self._repo_lock(payload["git_http_url"]):
+                    _git("--git-dir", git_dir, "worktree", "remove", "--force", str(wt))
+                await self._result(task_id, "done", data={"status": "no_change", "branch": ""})
+                return
+            raise RuntimeError("方案要求本仓库有代码改动，但本次未产生任何文件改动")
         if not commits:
             raise RuntimeError("claude 执行完但分支上没有新提交")
+        if not changed:
+            raise RuntimeError("claude 执行完但改动未提交到 commit，无法推送")
         # 任务跑几十份，基线可能在期间前进；仓库的 Git-Lint 要求 feature/* 与基线同步，
         # 这里先 rebase 再推，冲突就带着明确原因失败，而不是等 CI 报「落后 N 个提交」。
         # 基准是 tag 时提交不会前进，跳过 fetch/rebase。

@@ -94,7 +94,7 @@ async def _add_done_task(db, req_id: int, *, branch: str, system_id: int, creato
 
 
 def test_task_base_branch_priority():
-    """开发基准分支三级优先级：迭代快照 > 系统 AI 基准分支 > 默认分支；MR 目标分支不受影响。"""
+    """开发基准分支优先级：迭代快照 > 系统 AI 基准分支 > MR 目标分支 > 默认分支。"""
     from vega.bug_feedback import mr_target_branch, task_base_branch
     from vega.models import Requirement, System
 
@@ -110,11 +110,14 @@ def test_task_base_branch_priority():
     assert mr_target_branch(None, project) == "nightly"
 
     project.dev_base_branch = None
-    assert task_base_branch(plain, project) == "master"
+    assert task_base_branch(plain, project) == "nightly"
     project.dev_base_branch = ""
+    assert task_base_branch(plain, project) == "nightly"
+    project.mr_target_branch = ""
     assert task_base_branch(plain, project) == "master"
 
     project.dev_base_branch = "develop"
+    project.mr_target_branch = "nightly"
     snap = Requirement(title="Bug 修复", iteration_branches={"701": "release/iter"})
     assert task_base_branch(snap, project) == "release/iter"
 
@@ -126,6 +129,7 @@ async def test_dev_task_base_branch_uses_system_config(client, db, seeded, fb_cl
     fb_cleanup.append(req_id)
     project = seeded["project"]
     project.dev_base_branch = "develop/base"
+    project.mr_target_branch = "develop/base"
     await db.commit()
 
     v = await client.post(
@@ -231,6 +235,15 @@ async def test_bug_feedback_snapshots_branch_and_overrides_task_base(
         return {"iid": 9101, "web_url": "http://gitlab.test/mr/9101"}
 
     monkeypatch.setattr(GitlabClient, "create_mr", fake_create_mr)
+
+    async def fake_branch_exists(self, client, system_id, branch):
+        return True
+
+    async def fake_compare_refs(self, client, system_id, from_ref, to_ref):
+        return {"commits": [{"id": SHA}], "diffs": [{"new_path": "api/vega/x.py"}]}
+
+    monkeypatch.setattr(GitlabClient, "branch_exists", fake_branch_exists)
+    monkeypatch.setattr(GitlabClient, "compare_refs", fake_compare_refs)
     rt_dev = await db.scalar(
         select(RunnerTask).where(RunnerTask.dev_task_id == dev.id, RunnerTask.type == "dev_task")
     )
@@ -361,6 +374,12 @@ class _FakeGL:
 
     async def mr_pipelines(self, client, system_id, mr_iid):
         return [{"id": 1, "sha": SHA, "status": "success"}]
+
+    async def branch_exists(self, client, system_id, branch):
+        return True
+
+    async def compare_refs(self, client, system_id, from_ref, to_ref):
+        return {"commits": [{"id": SHA}], "diffs": [{"new_path": "api/x.py"}]}
 
     async def approve_mr(self, client, system_id, mr_iid):
         self.calls.append("approve")

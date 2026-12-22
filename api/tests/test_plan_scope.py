@@ -120,3 +120,33 @@ def test_missing_system_section_stays_unknown():
     scope = parse_plan_scope(plan, _systems())
     assert scope.statuses == {1: CHANGE, 2: UNKNOWN, 3: UNKNOWN}
     assert scope.covered == {1}
+
+
+def test_bold_marker_yes_no_on_first_line():
+    """方案模板规定第一行写 **是否有改动**：是/否（含带列表符号的写法）。"""
+    plan = """## 3. 改动点（按仓库）
+
+### team/repo（主仓）
+**是否有改动**：是
+- 改 api/a.py
+
+### team/svc2（关联仓）
+**是否有改动**：否
+本仓无需修改。
+
+### team/svc3（关联仓）
+- **是否有改动**：否（无改动）
+不涉及。
+"""
+    scope = parse_plan_scope(plan, _systems())
+    assert scope.has_section
+    assert scope.covered == {1, 2, 3}
+    assert scope.statuses == {1: CHANGE, 2: NO_CHANGE, 3: NO_CHANGE}
+
+
+def test_plan_prompt_requires_per_repo_change_marker():
+    from vega.claude import _PLAN_MODE_PROMPT
+
+    assert "## 3. 改动点（按仓库）" in _PLAN_MODE_PROMPT
+    assert "**是否有改动**：是" in _PLAN_MODE_PROMPT
+    assert "**是否有改动**：否" in _PLAN_MODE_PROMPT

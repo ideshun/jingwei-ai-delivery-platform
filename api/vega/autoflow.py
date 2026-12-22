@@ -49,7 +49,7 @@ async def try_autoflow(
     client: httpx.AsyncClient,
 ) -> None:
     """对一个初审 approve 的评审走全链放行检查；不可放行就地 return（不记死，下轮 sweep 再试）。"""
-    if review.flow_state in ("merged", "conflict_notified"):  # 终态幂等：不再碰 GitLab
+    if review.flow_state in ("merged", "conflict_notified", "empty_mr_skipped"):  # 终态幂等
         return
     if review.verdict != "approve" or not review.commented:
         return
@@ -77,6 +77,34 @@ async def try_autoflow(
         return
 
     author_p = await _author_person(db, group, mr.get("author") or {})
+    # 自动放行前复核：目标分支必须还在，且 source 相对 target 有真实提交与文件差异
+    try:
+        target_ok = await gl.branch_exists(client, project.gitlab_project_id, expected_target)
+    except Exception:  # noqa: BLE001 暂时性错误：非终态，下轮 sweep 再试
+        log.warning("autoflow branch_exists failed for !%s", review.mr_iid, exc_info=True)
+        return
+    if not target_ok:
+        await _skip_empty_mr(
+            db, group, project, review, gl, client, author_p,
+            f"MR 目标分支 {expected_target} 不存在",
+        )
+        return
+    source_branch = mr.get("source_branch") or mr.get("sha") or ""
+    try:
+        diff = (
+            await gl.compare_refs(client, project.gitlab_project_id, expected_target, source_branch)
+            if source_branch
+            else None
+        )
+    except Exception:  # noqa: BLE001 暂时性错误：非终态，下轮 sweep 再试
+        log.warning("autoflow compare_refs failed for !%s", review.mr_iid, exc_info=True)
+        return
+    if not diff or not diff.get("commits") or not diff.get("diffs"):
+        await _skip_empty_mr(
+            db, group, project, review, gl, client, author_p,
+            "MR 无可合入改动（0 提交或 0 文件差异）",
+        )
+        return
     if mr.get("merge_status") == "cannot_be_merged" or mr.get("can_be_merged") is False:
         await _conflict(db, group, project, review, gl, client, author_p, "GitLab 判定当前不可自动合并")
         return
@@ -134,6 +162,39 @@ async def try_autoflow(
         )
     except Exception:  # noqa: BLE001 合并已成，评论失败只留日志
         log.warning("autoflow merged-note failed for !%s", review.mr_iid, exc_info=True)
+
+
+async def _skip_empty_mr(
+    db: AsyncSession,
+    group: DevGroup,
+    project: System,
+    review: MrReview,
+    gl: GitlabClient,
+    client: httpx.AsyncClient,
+    person: Person | None,
+    reason: str,
+) -> None:
+    """空 MR / 目标分支异常：终态跳过自动放行，留痕并通知一次。"""
+    review.flow_state = "empty_mr_skipped"
+    await db.commit()
+    log.warning("autoflow skip empty MR !%s (%s): %s", review.mr_iid, project.path, reason)
+    try:
+        await gl.add_mr_note(
+            client,
+            project.gitlab_project_id,
+            review.mr_iid,
+            f"⚠️ 经纬AI研发交付平台自动放行跳过：{reason}，不自动批准/合并。",
+        )
+    except Exception:  # noqa: BLE001 评论失败不影响跳过终态
+        log.warning("autoflow empty-mr note failed for !%s", review.mr_iid, exc_info=True)
+    owners = await project_owners(db, project.id)
+    await notify(
+        db,
+        group,
+        f"⚠️ 自动放行跳过：{project.path} !{review.mr_iid}《{review.title}》\n{reason}\n请人工确认 MR",
+        reason="autoflow_empty_mr",
+        mention=merge_mentions(person, *owners),
+    )
 
 
 async def _conflict(

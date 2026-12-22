@@ -4,11 +4,13 @@
 from __future__ import annotations
 
 import subprocess
+import sys
 from pathlib import Path
 
 import pytest
 from conftest import TMP, login_as
 
+from vega.config import get_settings
 from vega.gitlab import GitlabClient
 from vega.models import DevTask, NotifyLog, Person, PersonGitlabAccount, PlanVersion, SystemOwner, Requirement
 from vega.runner import Runner
@@ -60,6 +62,8 @@ async def test_dev_task_loop(admin_client, client, db, seeded, claude_stub, monk
     seeded["group"].gitlab_base_url = f"file://{TMP}/gitroot"
     acc = await db.get(PersonGitlabAccount, seeded["gm"].gitlab_account_id)
     acc.base_url = seeded["group"].gitlab_base_url
+    # 裸仓只有 master：MR 目标与开发基准保持同源（否则入队/建 MR 会按新防线拒绝）
+    seeded["project"].mr_target_branch = "master"
     await db.commit()
 
     # 项目负责人（绑定了 GitLab 账号）→ MR 审核人是他们，而不是任务创建人；多个负责人都要带上
@@ -82,6 +86,15 @@ async def test_dev_task_loop(admin_client, client, db, seeded, claude_stub, monk
         return {"iid": 7, "web_url": f"http://gitlab.test/team/repo/-/merge_requests/7", "state": "opened"}
 
     monkeypatch.setattr(GitlabClient, "create_mr", fake_create_mr)
+
+    async def fake_branch_exists(self, client, project_id, branch):
+        return True
+
+    async def fake_compare_refs(self, client, project_id, from_ref, to_ref):
+        return {"commits": [{"id": "x"}], "diffs": [{"new_path": "IMPLEMENTED.txt"}]}
+
+    monkeypatch.setattr(GitlabClient, "branch_exists", fake_branch_exists)
+    monkeypatch.setattr(GitlabClient, "compare_refs", fake_compare_refs)
     # 测试不真挂 crg-daemon（否则 tmp 仓库会注册进本机 daemon）
     monkeypatch.setattr(Runner, "_daemon_register", lambda self, repo: None)
 
@@ -214,6 +227,15 @@ async def test_dev_task_rerun_with_leftover_worktree(claude_stub, monkeypatch):
 
     wt = home / "worktrees" / "task-999"
     repo = home / "vega-workspace" / "repo"
+    # 首次执行 push 到远端后本地常驻仓还没 fetch 该分支；取回来再构造残留 worktree
+    subprocess.run(
+        [
+            "git", "--git-dir", str(repo / ".git"), "fetch", "-q",
+            f"file://{TMP}/gitroot/team/repo.git",
+            f"+refs/heads/{payload['branch']}:refs/heads/{payload['branch']}",
+        ],
+        check=True, capture_output=True, text=True,
+    )
     subprocess.run(
         ["git", "--git-dir", str(repo / ".git"), "worktree", "add", "-q", str(wt), payload["branch"]],
         check=True, capture_output=True, text=True,
@@ -360,6 +382,99 @@ def test_dev_cache_env_shares_caches(tmp_path):
     assert env["MAVEN_USER_HOME"] == str(cache / "m2")
     assert f"-Dmaven.repo.local={cache / 'm2' / 'repository'}" in env["MAVEN_OPTS"]
     assert env["npm_config_store_dir"] == str(cache / "pnpm-store")
+
+
+def _no_change_stub(tmp_path: Path, *, empty_commit: bool) -> Path:
+    """claude dev stub：不改文件；可选产生一个空提交。"""
+    stub = tmp_path / f"claude-nochange-{'empty' if empty_commit else 'none'}"
+    commit_line = (
+        'subprocess.run(["git", "commit", "--allow-empty", "-m", "chore: noop"], check=True)'
+        if empty_commit
+        else ""
+    )
+    script = f"""#!{sys.executable}
+import json, subprocess
+{commit_line}
+print(json.dumps({{"type": "result", "result": "无改动", "is_error": False}}, ensure_ascii=False), flush=True)
+"""
+    stub.write_text(script, encoding="utf-8")
+    stub.chmod(stub.stat().st_mode | 0o111)
+    return stub
+
+
+class _CaptureClient:
+    def __init__(self) -> None:
+        self.results: list[tuple[str, dict]] = []
+
+    async def post(self, url, json=None):
+        self.results.append((url, json))
+
+    async def get(self, url, params=None):
+        raise AssertionError("本测试不应有 API 下载")
+
+
+@pytest.mark.parametrize("empty_commit", [False, True])
+async def test_dev_task_no_file_change_expect_change_false_returns_no_change(
+    tmp_path, monkeypatch, empty_commit
+):
+    _bare_repo()
+    monkeypatch.setattr(Runner, "_daemon_register", lambda self, repo: None)
+    monkeypatch.setattr(get_settings(), "claude_bin", str(_no_change_stub(tmp_path, empty_commit=empty_commit)))
+    home = TMP / f"runner-home-nochange-{empty_commit}"
+    runner = Runner(workdir=home)
+    runner.client = _CaptureClient()
+    branch = f"feature/test/nochange/{'empty' if empty_commit else 'none'}"
+    payload = {
+        "dev_task_id": 2101 if empty_commit else 2100,
+        "requirement_id": 1,
+        "prompt": "实现需求",
+        "docs": [],
+        "session_id": f"s-nochange-{empty_commit}",
+        "git_http_url": f"file://{TMP}/gitroot/team/repo.git",
+        "git_token": "gl-token",
+        "default_branch": "master",
+        "branch": branch,
+        "claude_env": {},
+        "expect_change": False,
+    }
+    await runner._exec_dev_task(1, payload)
+    results = [body for url, body in runner.client.results if url.endswith("/result")]
+    assert results == [
+        {"status": "done", "error": None, "data": {"status": "no_change", "branch": ""}}
+    ]
+    assert not (home / "worktrees" / f"task-{payload['dev_task_id']}").exists()
+    # 不 push：远端裸仓上没有该分支
+    out = subprocess.run(
+        ["git", "--git-dir", str(TMP / "gitroot" / "team" / "repo.git"), "rev-parse", "--verify", branch],
+        capture_output=True,
+        text=True,
+    )
+    assert out.returncode != 0
+
+
+async def test_dev_task_no_file_change_expect_change_true_raises(tmp_path, monkeypatch):
+    _bare_repo()
+    monkeypatch.setattr(Runner, "_daemon_register", lambda self, repo: None)
+    monkeypatch.setattr(
+        get_settings(), "claude_bin", str(_no_change_stub(tmp_path, empty_commit=True))
+    )
+    runner = Runner(workdir=TMP / "runner-home-nochange-err")
+    runner.client = _CaptureClient()
+    payload = {
+        "dev_task_id": 2102,
+        "requirement_id": 1,
+        "prompt": "实现需求",
+        "docs": [],
+        "session_id": "s-nochange-err",
+        "git_http_url": f"file://{TMP}/gitroot/team/repo.git",
+        "git_token": "gl-token",
+        "default_branch": "master",
+        "branch": "feature/test/nochange/expect",
+        "claude_env": {},
+        "expect_change": True,
+    }
+    with pytest.raises(RuntimeError, match="方案要求本仓库有代码改动，但本次未产生任何文件改动"):
+        await runner._exec_dev_task(1, payload)
 
 
 async def test_prepare_dev_workspace_installs_and_warms(tmp_path, monkeypatch):

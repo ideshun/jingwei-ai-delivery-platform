@@ -21,19 +21,31 @@ def iteration_branch(req: Requirement, system_id: int | None) -> str | None:
 
 
 def task_base_branch(req: Requirement, project: System) -> str:
-    """开发任务工作区的基准分支：迭代快照 > 系统 AI 开发基准分支 > 项目默认分支。"""
+    """开发任务工作区的基准分支。
+
+    优先级：迭代快照 > 系统 AI 开发基准分支 > MR 目标分支 > 项目默认分支。
+    兜底刻意与 mr_target_branch 同源：worktree 基准与 MR 目标一致才不会把
+    两个分支之间的历史差异混进 MR（例如 master → nightly_test 的跨分支 diff）。
+    """
     return (
         iteration_branch(req, project.id)
         or project.dev_base_branch
+        or project.mr_target_branch
         or project.default_branch
     )
 
 
 def mr_target_branch(req: Requirement | None, project: System) -> str:
-    """MR 目标分支：有迭代快照用快照，否则项目配置的 MR 目标分支。"""
-    if req is None:
-        return project.mr_target_branch
-    return iteration_branch(req, project.id) or project.mr_target_branch
+    """MR 目标分支：有迭代快照用快照，否则项目配置的 MR 目标分支（再退回默认分支）。
+
+    一致性约束：无显式配置/快照差异时，task_base_branch 与此函数返回值必须一致；
+    系统保存与任务入队都会校验这一点（AI 开发基准分支留空或与 MR 目标相同）。
+    """
+    if req is not None:
+        branch = iteration_branch(req, project.id)
+        if branch:
+            return branch
+    return project.mr_target_branch or project.default_branch
 
 
 async def snapshot_iteration_branches(

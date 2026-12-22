@@ -23,21 +23,35 @@ class FakeGL:
     """记录调用的最小 Gitlab 替身：mr 状态/pipeline/merge 行为全部可注入。"""
 
     def __init__(self, *, sha: str = SHA, state: str = "opened", draft=False, target="nightly",
-                 merge_status="can_be_merged", pipelines=None, merge_raises=None, author=None):
+                 merge_status="can_be_merged", pipelines=None, merge_raises=None, author=None,
+                 target_exists=True, compare=None):
         self.sha, self.state, self.draft, self.target = sha, state, draft, target
         self.merge_status = merge_status
         self.pipelines = pipelines if pipelines is not None else [{"id": 1, "sha": SHA, "status": "success"}]
         self.merge_raises = merge_raises
         self.author = author or {"username": "zhang", "email": "z@t.cn"}
+        self.target_exists = target_exists
+        self.compare = compare if compare is not None else {
+            "commits": [{"id": SHA}], "diffs": [{"new_path": "api/vega/x.py"}]
+        }
         self.calls: list[str] = []
 
     async def mr_detail(self, client, system_id, mr_iid):
         self.calls.append("detail")
         return {
             "iid": mr_iid, "state": self.state, "sha": self.sha, "target_branch": self.target,
+            "source_branch": "feature/x",
             "draft": self.draft, "merge_status": self.merge_status,
             "author": self.author,
         }
+
+    async def branch_exists(self, client, system_id, branch):
+        self.calls.append("branch_exists")
+        return self.target_exists
+
+    async def compare_refs(self, client, system_id, from_ref, to_ref):
+        self.calls.append("compare")
+        return self.compare
 
     async def mr_pipelines(self, client, system_id, mr_iid):
         self.calls.append("pipelines")
@@ -180,6 +194,39 @@ async def test_autoflow_fail_closed_prefixes(client, db, seeded):
     r2 = await _mk_review(db, seeded, iid=15, files=["api/a.py", "docs/b.md"], prefixes=["api/"])
     await try_autoflow(db, seeded["group"], seeded["project"], r2, FakeGL(), None)
     assert r2.flow_state == ""  # 改动不全命中 → 不放行
+
+
+async def test_autoflow_empty_mr_skipped_and_notified_once(client, db, seeded):
+    """空 MR（0 commit 或 0 文件差异）不 approve/merge，终态记录并只通知一次。"""
+    review = await _mk_review(db, seeded, iid=81)
+    gl = FakeGL(compare={"commits": [], "diffs": [{"new_path": "api/a.py"}]})
+    await try_autoflow(db, seeded["group"], seeded["project"], review, gl, None)
+    assert "approve" not in gl.calls and "merge" not in gl.calls
+    assert review.flow_state == "empty_mr_skipped"
+    logs = [
+        l
+        for l in (await db.scalars(select(NotifyLog).where(NotifyLog.reason == "autoflow_empty_mr"))).all()
+        if "!81" in l.content
+    ]
+    assert len(logs) == 1
+    # 终态幂等：再次 sweep/尝试不重复通知也不碰 GitLab
+    gl.calls.clear()
+    await try_autoflow(db, seeded["group"], seeded["project"], review, gl, None)
+    assert gl.calls == []
+    logs = [
+        l
+        for l in (await db.scalars(select(NotifyLog).where(NotifyLog.reason == "autoflow_empty_mr"))).all()
+        if "!81" in l.content
+    ]
+    assert len(logs) == 1
+
+
+async def test_autoflow_missing_target_branch_not_merged(client, db, seeded):
+    review = await _mk_review(db, seeded, iid=82)
+    gl = FakeGL(target_exists=False)
+    await try_autoflow(db, seeded["group"], seeded["project"], review, gl, None)
+    assert "approve" not in gl.calls and "merge" not in gl.calls
+    assert review.flow_state == "empty_mr_skipped"
 
 
 async def test_autoflow_conflict_terminal_and_notify(client, db, seeded, monkeypatch):

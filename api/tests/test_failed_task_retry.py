@@ -73,6 +73,7 @@ async def _seed_failed(
         name=f"retry-{suffix}",
         code_prefix="RTY",
         default_branch="main",
+        mr_target_branch="main",
     )
     db.add(project)
     await db.flush()

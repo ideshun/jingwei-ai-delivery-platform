@@ -13,6 +13,21 @@ from vega.config import get_settings
 from vega.runner import Runner
 
 
+@pytest.fixture(autouse=True)
+def _fake_gitlab_refs(monkeypatch):
+    """建系统会校验分支/tag 是否存在：默认 mock GitLab refs 查询。"""
+    from vega.gitlab import GitlabClient
+
+    async def fake_branches(self, client, project_id):
+        return [{"name": n} for n in ("master", "main", "develop", "release", "nightly", "hotfix")]
+
+    async def fake_tags(self, client, project_id):
+        return [{"name": "v1.0"}]
+
+    monkeypatch.setattr(GitlabClient, "list_branches", fake_branches)
+    monkeypatch.setattr(GitlabClient, "list_tags", fake_tags)
+
+
 def _tools(args: list[str]) -> list[str]:
     return args[args.index("--allowedTools") + 1].split(",")
 

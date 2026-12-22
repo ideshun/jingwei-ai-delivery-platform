@@ -3,6 +3,8 @@
 from __future__ import annotations
 
 import hashlib
+import logging
+import os
 import re
 
 from fastapi import APIRouter, Depends, HTTPException
@@ -14,6 +16,7 @@ from ..auth import current_person
 from ..config import get_settings
 from ..crypto import decrypt
 from ..db import get_db
+from ..gitlab import GitlabClient, client_ctx
 from ..llm import am_user_key, build_claude_env, resolve_llm
 from ..models import (
     DevGroup,
@@ -28,11 +31,13 @@ from ..models import (
 )
 from ..numbering import gen_session_id
 from ..queue import enqueue
-from ..bug_feedback import task_base_branch
+from ..bug_feedback import mr_target_branch, task_base_branch
+from ..plan_scope import NO_CHANGE, UNKNOWN, parse_plan_scope
 from ..schemas import DevTaskOut
 from .requirements import _can_open, _linked_systems  # 需求详情可见性与多仓关联共用同一口径
 
 router = APIRouter(prefix="/api/dev-tasks", tags=["dev-tasks"])
+log = logging.getLogger(__name__)
 
 
 async def _get_open_task(db: AsyncSession, task_id: int, me: Person) -> DevTask:
@@ -383,17 +388,62 @@ async def _creator_gitlab(
     return token, acc, None
 
 
+async def _is_tag_base(group: DevGroup, project: System, ref: str) -> bool:
+    """确认基准是否项目里存在的 tag（PR #87 允许 tag 作为独立开发基准）。"""
+    token = (
+        decrypt(get_settings().secret_key, group.gitlab_token_enc)
+        if group and group.gitlab_token_enc
+        else None
+    )
+    if not token or not group.gitlab_base_url:
+        return False
+    gl = GitlabClient(group.gitlab_base_url, token)
+    try:
+        async with client_ctx() as client:
+            tags = await gl.list_tags(client, project.gitlab_project_id)
+    except Exception:  # noqa: BLE001 查不到按非 tag 处理，避免漏拦真实分支错配
+        log.warning("查询项目 tag 失败，无法按 tag 基准放行：%s", project.path, exc_info=True)
+        return False
+    return any(t.get("name") == ref for t in tags)
+
+
+async def _branch_config_error(
+    base_branch: str | None,
+    target_branch: str | None,
+    group: DevGroup,
+    project: System,
+) -> str | None:
+    """入队前校验 worktree 基准与 MR 目标同源；tag 基准/显式环境变量例外。"""
+    if not base_branch:
+        return "开发基准分支为空"
+    if not target_branch:
+        return "MR 目标分支为空"
+    if base_branch != target_branch:
+        if os.environ.get("VEGA_ALLOW_BASE_TARGET_DIVERGE") == "1":
+            return None
+        if await _is_tag_base(group, project, base_branch):
+            return None
+        return f"AI 开发基准分支 {base_branch} 与 MR 目标分支 {target_branch} 不一致"
+    return None
+
+
 async def enqueue_dev_task(
     db: AsyncSession, task: DevTask, req: Requirement, project: System, group: DevGroup
 ) -> tuple[str | None, str | None]:
     """构造每任务独立的 prompt/分支并入队（confirm 自动入池与手工派发共用）。
 
-    返回 (branch, error)：没有可用的 GitLab 身份时 branch 为空、error 写明原因，
+    返回 (branch, error)：没有可用的 GitLab 身份或分支配置非法时 branch 为空、error 写明原因，
     任务留 pending 并把原因写到 task.dispatch_error，界面上能直接看到为什么没动。
     """
     # 任务所属仓优先：多仓需求下调用方可能仍按需求主仓传 project
     if task.system_id and project.id != task.system_id:
         project = await db.get(System, task.system_id) or project
+    base_branch = task_base_branch(req, project)
+    target_branch = mr_target_branch(req, project)
+    branch_err = await _branch_config_error(base_branch, target_branch, group, project)
+    if branch_err:
+        task.dispatch_error = f"分支配置错误：{branch_err}"
+        return None, task.dispatch_error
     creator = await db.get(Person, task.creator_id)
     gm = await db.scalar(
         select(GroupMember).where(GroupMember.group_id == group.id, GroupMember.person_id == creator.id)
@@ -407,7 +457,6 @@ async def enqueue_dev_task(
     # 每任务独立分支（t<n}）：同需求多任务并行 push 不会互相覆盖
     n = task.code.rsplit("-", 1)[-1]
     branch = f"feature/{project.code_prefix.lower()}/{username}/{req.code}/t{n}"
-    base_branch = task_base_branch(req, project)
     all_docs = (
         await db.scalars(select(RequirementDoc).where(RequirementDoc.requirement_id == req.id))
     ).all()
@@ -415,6 +464,9 @@ async def enqueue_dev_task(
     docs = [d for d in all_docs if d.is_final] or all_docs
 
     systems = await _linked_systems(db, req)
+    # 方案明确标注本仓无改动 → 允许 runner 不产生文件改动直接收尾；未知/有改动沿用旧行为
+    scope = parse_plan_scope(req.plan_md, systems)
+    expect_change = scope.statuses.get(project.id, UNKNOWN) != NO_CHANGE
     siblings = (
         await db.scalars(
             select(DevTask).where(DevTask.requirement_id == req.id, DevTask.id != task.id)
@@ -464,6 +516,7 @@ async def enqueue_dev_task(
         "default_branch": project.default_branch,
         "base_branch": base_branch,
         "branch": branch,
+        "expect_change": expect_change,
         "prompt": prompt,
         # 文档只传清单：runner 下载原始文件到节点，模型按路径用 document skills 读取
         "docs": [{"id": d.id, "filename": d.filename} for d in docs],

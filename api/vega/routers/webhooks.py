@@ -35,6 +35,7 @@ from ..jobs import (
     review_head_mismatch,
 )
 from ..llm import am_user_key, build_claude_env, resolve_llm
+from ..notify import merge_mentions, notify, project_owners
 from ..bug_feedback import deploy_allowed_refs
 from ..models import (
     DeployEvent,
@@ -128,7 +129,11 @@ def _maybe_enqueue_mr_review(background: BackgroundTasks, group_id: int, gitlab_
     background.add_task(_enqueue_mr_review_if_needed, group_id, gitlab_project_id, payload)
 
 
-async def _enqueue_mr_review_if_needed(group_id: int, gitlab_project_id, payload: dict) -> None:
+_SKIP_REVIEW_ERROR = "MR 无可审变更（0 文件差异或目标分支异常），跳过 AI 初审"
+
+
+async def _enqueue_mr_review_if_needed(group_id: int, gitlab_project_id, payload: dict) -> str | None:
+    """入队 AI 初审；返回跳过原因字符串（None 表示已入队），供 backfill 记录日志。"""
     try:
         async with sessionmaker()() as s:
             group = await s.get(DevGroup, group_id)
@@ -137,15 +142,17 @@ async def _enqueue_mr_review_if_needed(group_id: int, gitlab_project_id, payload
                     System.group_id == group_id, System.gitlab_project_id == gitlab_project_id
                 )
             )
-            if not group or not project or not project.audit_prefixes:
-                return
+            if not group or not project:
+                return "group_or_project_missing"
+            if not project.audit_prefixes:
+                return "no_audit_prefixes"
             gl = _gitlab(group)
             if not gl:
-                return
+                return "no_gitlab"
             attrs = payload.get("object_attributes") or {}
             iid = attrs.get("iid")
             if not iid:
-                return
+                return "missing_mr_iid"
             sha = (attrs.get("last_commit") or {}).get("id") or ""
             async with client_ctx() as client:
                 changes = await gl.mr_changes(client, project.gitlab_project_id, iid)
@@ -160,7 +167,7 @@ async def _enqueue_mr_review_if_needed(group_id: int, gitlab_project_id, payload
             # 之前的旧头（分支被强推/删建后已不可达），优先用详情值
             sha = detail.get("sha") or sha or ""
             if not sha:
-                return
+                return "missing_head_sha"
             # 熔断：同一 MR 24h 内最多审 5 次，高频推分支不再持续烧初审 token
             # （列是 timestamptz：PG 侧 asyncpg 要求 aware，SQLite 落库时会丢掉 tz，两种库都可比）
             day_ago = datetime.datetime.now(datetime.timezone.utc) - datetime.timedelta(hours=24)
@@ -177,14 +184,88 @@ async def _enqueue_mr_review_if_needed(group_id: int, gitlab_project_id, payload
             )
             if n_recent >= 5:
                 log.warning("mr !%s 初审熔断：24h 内已审 %d 次", iid, n_recent)
-                return
+                return "circuit_breaker"
             hits = [
                 c["new_path"]
                 for c in changes
                 if c.get("new_path") and any(c["new_path"].startswith(p) for p in project.audit_prefixes)
             ]
             if not hits:
-                return
+                if changes:
+                    # 变更文件不在审计前缀范围内：静默跳过，不建记录、不通知
+                    return "no_matching_audit_prefix"
+                # 空 MR / 目标分支异常：留痕为 failed 并通知一次负责人，不再静默丢弃
+                existing = await s.scalar(
+                    select(MrReview).where(
+                        MrReview.system_id == project.id,
+                        MrReview.mr_iid == iid,
+                        MrReview.head_sha == sha,
+                    )
+                )
+                if existing:
+                    if existing.verdict != "failed":
+                        # 同 sha 已有有效结论（如 approve）：不被后续空变更事件覆盖
+                        log.info(
+                            "mr !%s sha=%s 已有结论 %s，空变更事件不覆盖",
+                            iid,
+                            sha[:8],
+                            existing.verdict,
+                        )
+                        return "no_reviewable_changes"
+                    existing.verdict, existing.error = "failed", _SKIP_REVIEW_ERROR
+                    await s.commit()
+                    log.info(
+                        "mr !%s sha=%s 无可审变更，已有同 sha 记录，不重复通知",
+                        iid,
+                        sha[:8],
+                    )
+                    return "no_reviewable_changes"
+                s.add(
+                    MrReview(
+                        system_id=project.id,
+                        group_id=group.id,
+                        mr_iid=iid,
+                        head_sha=sha,
+                        title=str(attrs.get("title") or "")[:256],
+                        source_branch=attrs.get("source_branch"),
+                        target_branch=attrs.get("target_branch"),
+                        changed_files=hits,
+                        verdict="failed",
+                        error=_SKIP_REVIEW_ERROR,
+                    )
+                )
+                try:
+                    await s.commit()
+                except IntegrityError:
+                    return "no_reviewable_changes"
+                row = (
+                    await s.execute(
+                        select(DevTask, Requirement, Person)
+                        .join(Requirement, DevTask.requirement_id == Requirement.id)
+                        .join(Person, DevTask.creator_id == Person.id)
+                        .where(_task_in_project(project.id), DevTask.mr_iid == iid)
+                    )
+                ).first()
+                reviewer = row.Person if row else None
+                if not reviewer and author:
+                    reviewer = await person_by_gitlab(s, group, username=author)
+                owners = await project_owners(s, project.id)
+                text = (
+                    f"⚠️ MR 跳过 AI 初审：{project.path} !{iid}\n{_SKIP_REVIEW_ERROR}"
+                )
+                if row:
+                    text += (
+                        f"\n任务 {row.DevTask.code} · 需求 {row.Requirement.code}"
+                        f"《{row.Requirement.title}》{row.DevTask.mr_url or ''}"
+                    )
+                await notify(
+                    s,
+                    group,
+                    text,
+                    reason="mr_review_skipped",
+                    mention=merge_mentions(reviewer, *owners),
+                )
+                return "no_reviewable_changes"
             # 一行 = 一个 (project, iid, sha)：在审/已审不重复入队（并发事件靠唯一约束挡）；
             # 失败可重试——runner 偶发挂（LLM 抖动、claude 退出）不该让这个 commit 永远没人审
             existing = await s.scalar(
@@ -196,7 +277,7 @@ async def _enqueue_mr_review_if_needed(group_id: int, gitlab_project_id, payload
             )
             if existing:
                 if existing.verdict != "failed":
-                    return
+                    return "already_reviewed"
                 existing.verdict, existing.error, existing.summary = "pending", None, None
                 existing.issues, existing.gate, existing.flow_state = [], "", ""
                 existing.changed_files = hits
@@ -218,7 +299,7 @@ async def _enqueue_mr_review_if_needed(group_id: int, gitlab_project_id, payload
             try:
                 await s.commit()
             except IntegrityError:
-                return
+                return "duplicate_enqueued"
             # 评审用的 proxy user_key 必须落到一个有 key 的人：平台公共 key 可为空，
             # 空 key 会被代理拒绝（claude 侧表现为 unrecognized_model）。
             row = (
@@ -269,6 +350,7 @@ async def _enqueue_mr_review_if_needed(group_id: int, gitlab_project_id, payload
             )
     except Exception:  # noqa: BLE001 初审入队失败不影响 webhook；下个 update 事件还会再试
         log.exception("enqueue mr_review failed")
+        return "error"
 
 
 async def _on_pipeline(

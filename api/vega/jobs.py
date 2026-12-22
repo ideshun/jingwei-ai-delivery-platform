@@ -808,8 +808,16 @@ async def mr_review_backfill(db: AsyncSession) -> dict:
         )
     ).all()
     filled = 0
+    skipped = 0
     for task, project, group in rows:
         if not project.audit_prefixes:
+            skipped += 1
+            log.info(
+                "mr_review_backfill skip task=%s mr=!%s: project %s 未配置 audit_prefixes",
+                task.code,
+                task.mr_iid,
+                project.path,
+            )
             continue
         row = await db.scalar(
             select(MrReview).where(
@@ -820,14 +828,36 @@ async def mr_review_backfill(db: AsyncSession) -> dict:
             # 只补「从没审过」或「上次失败且已过半小时」的：失败的会由 enqueue 重置成 pending，
             # 避免每 10 分钟对着同一个坏环境反复重试
             if row.verdict != "failed":
+                skipped += 1
+                log.info(
+                    "mr_review_backfill skip task=%s mr=!%s: 已有评审结论 %s",
+                    task.code,
+                    task.mr_iid,
+                    row.verdict,
+                )
                 continue
             if row.updated_at and (utcnow() - row.updated_at).total_seconds() < 1800:
+                skipped += 1
+                log.info(
+                    "mr_review_backfill skip task=%s mr=!%s: 上次失败未满 30 分钟",
+                    task.code,
+                    task.mr_iid,
+                )
                 continue
-        await _enqueue_mr_review_if_needed(
+        reason = await _enqueue_mr_review_if_needed(
             group.id, project.gitlab_project_id, {"object_attributes": {"iid": task.mr_iid}}
         )
-        filled += 1
-    return {"backfilled": filled}
+        if reason:
+            skipped += 1
+            log.info(
+                "mr_review_backfill skip task=%s mr=!%s: %s",
+                task.code,
+                task.mr_iid,
+                reason,
+            )
+        else:
+            filled += 1
+    return {"backfilled": filled, "skipped": skipped}
 
 
 REVIEW_MAX_MINUTES = 90

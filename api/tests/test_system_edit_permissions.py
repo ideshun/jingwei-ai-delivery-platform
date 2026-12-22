@@ -4,7 +4,25 @@ from __future__ import annotations
 
 import uuid
 
+import pytest
 from conftest import login_as
+
+
+@pytest.fixture(autouse=True)
+def _fake_gitlab_refs(monkeypatch):
+    from vega.gitlab import GitlabClient
+
+    async def fake_branches(self, client, project_id):
+        return [
+            {"name": n}
+            for n in ("master", "main", "develop", "release", "nightly", "hotfix", "release/2026", "v1.0")
+        ]
+
+    async def fake_tags(self, client, project_id):
+        return [{"name": "v1.0"}, {"name": "v2.0"}]
+
+    monkeypatch.setattr(GitlabClient, "list_branches", fake_branches)
+    monkeypatch.setattr(GitlabClient, "list_tags", fake_tags)
 
 
 def _new_system(group_id: int, **extra) -> dict:
@@ -79,7 +97,7 @@ async def test_system_edit_permissions_for_roles(admin_client, client, db, seede
         json={
             "name": "lead-renamed",
             "default_branch": "main",
-            "dev_base_branch": "develop",
+            "dev_base_branch": "release",
             "mr_target_branch": "release",
             "code_prefix": "lv",
             "audit_prefixes": ["api/"],
@@ -92,7 +110,7 @@ async def test_system_edit_permissions_for_roles(admin_client, client, db, seede
     row = await _system_row(admin_client, {}, group_id, sid)
     assert row["name"] == "lead-renamed"
     assert row["default_branch"] == "main"
-    assert row["dev_base_branch"] == "develop"
+    assert row["dev_base_branch"] == "release"
     assert row["mr_target_branch"] == "release"
     assert row["code_prefix"] == "LV"
     assert row["audit_prefixes"] == ["api/"]
