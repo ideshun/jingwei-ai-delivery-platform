@@ -13,7 +13,9 @@ from vega.models import (
     DevTask,
     MrReview,
     PlanMessage,
+    PlanReview,
     PlanVersion,
+    RunnerTask,
     Requirement,
     RequirementDoc,
     RequirementSystem,
@@ -540,3 +542,87 @@ async def test_workbench_rework_serialization(client, db, seeded):
     assert rw_task["system_id"] == proj.id and rw_task["system_name"] == proj.name
     assert rows[planning.id]["rework"] == {"round": 2, "state": "planning"}
     assert rows[normal.id]["rework"] is None
+
+
+async def test_workbench_plan_reviews_latest_three(client, db, seeded):
+    """工作台需求带最近方案评审（id desc 最多 3 条）：blockers 取 blocker_count，mode 取任务 payload，version 取方案版本。"""
+    token, _ = await login_as(client, db, seeded["person"].gitlab_username)
+    client.headers["Authorization"] = f"Bearer {token}"
+    proj = seeded["project"]
+    person_id = seeded["person"].id
+    req = Requirement(
+        system_id=proj.id,
+        code=f"REQ-PR-{uuid.uuid4().hex[:6]}",
+        title="方案评审里程碑",
+        status="claimed",
+        req_type="requirement",
+        claimant_id=person_id,
+    )
+    other = Requirement(
+        system_id=proj.id,
+        code=f"REQ-PNR-{uuid.uuid4().hex[:6]}",
+        title="无评审",
+        status="claimed",
+        req_type="requirement",
+        claimant_id=person_id,
+    )
+    db.add_all([req, other])
+    await db.flush()
+    for r in (req, other):
+        db.add(RequirementDoc(requirement_id=r.id, filename="需求.md", version=1, is_final=True, content=b"x"))
+    db.add(DevTask(requirement_id=req.id, code=f"T-PR-{uuid.uuid4().hex[:6]}", status="running", creator_id=person_id))
+    pv1 = PlanVersion(requirement_id=req.id, version=1, content="v1")
+    pv2 = PlanVersion(requirement_id=req.id, version=2, content="v2")
+    db.add_all([pv1, pv2])
+    await db.flush()
+    egm_task = RunnerTask(type="egm_review", payload={"review_mode": "egm"}, requirement_id=req.id)
+    light_task = RunnerTask(type="egm_review", payload={}, requirement_id=req.id)
+    db.add_all([egm_task, light_task])
+    await db.flush()
+    reviews = [
+        PlanReview(
+            requirement_id=req.id,
+            plan_version_id=pv1.id,
+            runner_task_id=None,
+            status="done",
+            findings=[{"severity": "Blocker", "title": "old"}],
+        ),
+        PlanReview(
+            requirement_id=req.id,
+            plan_version_id=pv1.id,
+            runner_task_id=light_task.id,
+            status="done",
+            findings=[{"severity": "Blocker", "title": "b1"}],
+        ),
+        PlanReview(
+            requirement_id=req.id,
+            plan_version_id=pv2.id,
+            runner_task_id=egm_task.id,
+            status="running",
+            findings=[],
+        ),
+        PlanReview(
+            requirement_id=req.id,
+            plan_version_id=pv2.id,
+            runner_task_id=None,
+            status="incomplete",
+            findings=[],
+        ),
+    ]
+    db.add_all(reviews)
+    await db.commit()
+
+    rows = {
+        r["id"]: r
+        for r in (await client.get("/api/workbench", params={"system_id": proj.id})).json()["requirements"]
+    }
+    got = rows[req.id]["plan_reviews"]
+    assert len(got) == 3  # 只保留最近 3 条，id desc
+    assert [r["id"] for r in got] == [reviews[3].id, reviews[2].id, reviews[1].id]
+    latest, running, blocker = got
+    assert latest["status"] == "incomplete" and latest["version"] == 2 and latest["mode"] == "light"
+    assert running["status"] == "running" and running["mode"] == "egm" and running["blockers"] == 0
+    assert blocker["status"] == "done" and blocker["plan_version_id"] == pv1.id
+    assert blocker["version"] == 1 and blocker["blockers"] == 1 and blocker["mode"] == "light"
+    assert blocker["created_at"]
+    assert rows[other.id]["plan_reviews"] == []

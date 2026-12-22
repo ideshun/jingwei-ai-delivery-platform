@@ -1,0 +1,217 @@
+{
+  "base": "http://127.0.0.1:4175",
+  "checks": {
+    "workbench": {
+      "hasLane": true,
+      "blockerText": true,
+      "passText": true,
+      "runningText": true,
+      "noneText": true,
+      "reworkReviewText": true,
+      "snippets": [
+        "方案评审",
+        "有 2 个阻塞项",
+        "轻量评审 · v3",
+        "评审：有 2 个阻塞项 · v3",
+        "方案评审",
+        "评审通过",
+        "EGM 完整评审 · v2",
+        "方案评审",
+        "评审中",
+        "轻量评审 · v1",
+        "方案评审",
+        "无评审",
+        "方案评审",
+        "代码评审"
+      ]
+    },
+    "workbenchNodes": [
+      {
+        "cls": "wb-step bad clickable",
+        "text": "方案评审有 2 个阻塞项轻量评审 · v3送审 12-22 15:10"
+      },
+      {
+        "cls": "wb-step ok clickable",
+        "text": "方案评审评审通过EGM 完整评审 · v2送审 12-22 15:20"
+      },
+      {
+        "cls": "wb-step live clickable",
+        "text": "方案评审评审中轻量评审 · v1送审 12-22 15:25"
+      },
+      {
+        "cls": "wb-step idle clickable",
+        "text": "方案评审无评审"
+      },
+      {
+        "cls": "wb-step bad clickable",
+        "text": "方案评审有 2 个阻塞项轻量评审 · v3送审 12-22 15:10"
+      },
+      {
+        "cls": "wb-step ok clickable",
+        "text": "方案评审评审通过EGM 完整评审 · v2送审 12-22 15:20"
+      },
+      {
+        "cls": "wb-step live clickable",
+        "text": "方案评审评审中轻量评审 · v1送审 12-22 15:25"
+      },
+      {
+        "cls": "wb-step idle clickable",
+        "text": "方案评审无评审"
+      }
+    ],
+    "workbenchNodeClickUrl": "/reqs/1",
+    "blockers": {
+      "cardTitle": true,
+      "status": true,
+      "blockers": true,
+      "mode": true,
+      "titles": true,
+      "hint": true,
+      "finalizeDisabled": true,
+      "drawer": {
+        "hasLight": true,
+        "hasEgm": true,
+        "hasDrawerTitle": true
+      }
+    },
+    "naming": {
+      "menuLight": true,
+      "menuEgm": true
+    },
+    "running": {
+      "badge": true,
+      "elapsed": true,
+      "hint": true,
+      "finalizeDisabled": true
+    },
+    "none": {
+      "cardNone": true,
+      "finalizeEnabled": true,
+      "reviewCalls": [
+        {
+          "plan_version_id": 25,
+          "mode": "light"
+        }
+      ],
+      "finalizeCalls": [],
+      "toast": true,
+      "afterStatusRunning": true,
+      "finalizeDisabledAfter": true
+    },
+    "pass409": {
+      "passedHint": true,
+      "finalizeEnabled": true,
+      "finalizeCalls": [
+        "/api/requirements/20/plan-versions/25/finalize"
+      ],
+      "toast": true
+    }
+  },
+  "calls": [
+    "GET /api/status",
+    "GET /api/am/status",
+    "GET /api/llm/options",
+    "GET /api/integrations/ai-ball",
+    "GET /api/people",
+    "GET /api/projects",
+    "GET /api/groups",
+    "GET /api/systems",
+    "GET /api/people",
+    "GET /api/code-stats?start=2026-12-22&end=2026-12-22",
+    "GET /api/workbench",
+    "GET /api/systems",
+    "GET /api/am/agents?team_id=t1",
+    "GET /api/workbench",
+    "GET /api/workbench",
+    "GET /api/status",
+    "GET /api/am/status",
+    "GET /api/llm/options",
+    "GET /api/integrations/ai-ball",
+    "GET /api/people",
+    "GET /api/projects",
+    "GET /api/groups",
+    "GET /api/systems",
+    "GET /api/requirements/20",
+    "GET /api/requirements/20/docs",
+    "GET /api/people",
+    "GET /api/requirements/20/tests?limit=3",
+    "GET /api/requirements/20/plan-versions",
+    "GET /api/requirements/20/plan/reviews",
+    "GET /api/requirements/20/bug-rounds",
+    "GET /api/requirements/20/docs/1",
+    "GET /api/status",
+    "GET /api/am/status",
+    "GET /api/llm/options",
+    "GET /api/integrations/ai-ball",
+    "GET /api/people",
+    "GET /api/projects",
+    "GET /api/groups",
+    "GET /api/systems",
+    "GET /api/requirements/20",
+    "GET /api/requirements/20/docs",
+    "GET /api/people",
+    "GET /api/requirements/20/tests?limit=3",
+    "GET /api/requirements/20/plan-versions",
+    "GET /api/requirements/20/plan/reviews",
+    "GET /api/requirements/20/bug-rounds",
+    "GET /api/requirements/20/docs/1",
+    "GET /api/status",
+    "GET /api/am/status",
+    "GET /api/llm/options",
+    "GET /api/integrations/ai-ball",
+    "GET /api/people",
+    "GET /api/projects",
+    "GET /api/groups",
+    "GET /api/systems",
+    "GET /api/requirements/20",
+    "GET /api/requirements/20/docs",
+    "GET /api/people",
+    "GET /api/requirements/20/tests?limit=3",
+    "GET /api/requirements/20/plan-versions",
+    "GET /api/requirements/20/plan/reviews",
+    "GET /api/requirements/20/bug-rounds",
+    "GET /api/requirements/20/docs/1",
+    "GET /api/status",
+    "GET /api/am/status",
+    "GET /api/llm/options",
+    "GET /api/integrations/ai-ball",
+    "GET /api/people",
+    "GET /api/projects",
+    "GET /api/groups",
+    "GET /api/systems",
+    "GET /api/requirements/20",
+    "GET /api/requirements/20/docs",
+    "GET /api/people",
+    "GET /api/requirements/20/tests?limit=3",
+    "GET /api/requirements/20/plan-versions",
+    "GET /api/requirements/20/plan/reviews",
+    "GET /api/requirements/20/bug-rounds",
+    "GET /api/requirements/20/docs/1",
+    "POST /api/requirements/20/plan/review",
+    "GET /api/status",
+    "GET /api/status",
+    "GET /api/am/status",
+    "GET /api/llm/options",
+    "GET /api/integrations/ai-ball",
+    "GET /api/people",
+    "GET /api/projects",
+    "GET /api/groups",
+    "GET /api/systems",
+    "GET /api/requirements/20",
+    "GET /api/requirements/20/docs",
+    "GET /api/people",
+    "GET /api/requirements/20/tests?limit=3",
+    "GET /api/requirements/20/plan-versions",
+    "GET /api/requirements/20/plan/reviews",
+    "GET /api/requirements/20/bug-rounds",
+    "GET /api/requirements/20/docs/1",
+    "POST /api/requirements/20/plan-versions/25/finalize",
+    "GET /api/status"
+  ],
+  "consoleErrors": [
+    "Failed to load resource: the server responded with a status of 409 (Conflict)"
+  ],
+  "failed": [
+    "409 /api/requirements/20/plan-versions/25/finalize"
+  ]
+}

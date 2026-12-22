@@ -1,9 +1,12 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import {
+  latestPlanReview,
   multiStageCut,
   multiStages,
   nodeKeys,
+  planReviewMode,
+  planReviewState,
   reqStages,
   reqSystems,
   reworkPhase,
@@ -147,7 +150,7 @@ test("未上线需求的部署事件不点亮部署节点，尾段不显示、�
   const cut = stageCut(r, tasks, stages);
   assert.deepEqual(
     stages.slice(0, cut + 1).map((s) => s.key),
-    ["doc", "plan", "dev", "review"],
+    ["doc", "plan", "plan_review", "dev", "review"],
   );
 });
 
@@ -161,7 +164,7 @@ test("已上线需求命中部署后 deploy 亮 ok，中间空阶段保留保证
   assert.equal(stages.find((s) => s.key === "deploy")?.state, "ok");
   const cut = stageCut(r, tasks, stages);
   const visible = stages.slice(0, cut + 1).map((s) => s.key);
-  assert.deepEqual(visible, ["doc", "plan", "dev", "review", "ci", "merge", "deploy"]);
+  assert.deepEqual(visible, ["doc", "plan", "plan_review", "dev", "review", "ci", "merge", "deploy"]);
 });
 
 function makeSys(id: number, over: Partial<Sys> = {}): Sys {
@@ -184,7 +187,9 @@ test("单仓需求回退到顶层系统字段，节点/阶段逻辑与旧输出�
   const r = makeReq(tasks);
   assert.equal(reqSystems(r).length, 1);
   assert.equal(reqSystems(r)[0].id, 1);
-  assert.deepEqual(nodeKeys(r), ["doc", "plan", "dev", "review", "ci", "merge", "deploy", "notify"]);
+  assert.deepEqual(nodeKeys(r), [
+    "doc", "plan", "plan_review", "dev", "review", "ci", "merge", "deploy", "notify",
+  ]);
   assert.deepEqual(reqStages(r).map((s) => s.key), nodeKeys(r));
 });
 
@@ -232,7 +237,9 @@ test("双仓需求测试节点只有一份：QA 状态推进 cut 到共享 test�
     test: { status: "completed", pass_rate: 1 },
   });
   const stages = multiStages(r, [t1, t2]);
-  assert.deepEqual(stages.map((s) => s.key), ["doc", "plan", "dev", "review", "ci", "merge", "deploy", "test", "notify"]);
+  assert.deepEqual(stages.map((s) => s.key), [
+    "doc", "plan", "plan_review", "dev", "review", "ci", "merge", "deploy", "test", "notify",
+  ]);
   assert.equal(stages.filter((s) => s.key === "test").length, 1);
   const cut = multiStageCut(r, [t1, t2], stages);
   assert.equal(stages[cut].key, "test");
@@ -284,7 +291,7 @@ test("定稿后 4 系统只保留有任务或方案标明改动的仓，无改�
 
   assert.deepEqual(visibleSystems(r).map((s) => s.id), [1, 3]);
   // 隐藏仓开启的 merge/deploy 不再撑出阶段列
-  assert.deepEqual(nodeKeys(r), ["doc", "plan", "dev", "review", "ci", "notify"]);
+  assert.deepEqual(nodeKeys(r), ["doc", "plan", "plan_review", "dev", "review", "ci", "notify"]);
   assert.deepEqual(multiStages(r, [t1, t3]).map((s) => s.key), nodeKeys(r));
 
   // 方案标为 change 但本轮还没任务的仓仍可见；返工行只留本轮有任务的仓
@@ -298,4 +305,42 @@ test("定稿前没有任务时保留全部关联仓展示", () => {
     visibleSystems(makeReq([], { plan_final: false, systems })).map((s) => s.id),
     [1, 2, 3, 4],
   );
+});
+
+test("方案评审节点：无评审/运行中/通过/有阻塞/未完成的状态与最新记录选择", () => {
+  const base = makeReq([makeTask(1)]);
+  assert.equal(planReviewState(base), "idle");
+  assert.equal(latestPlanReview(base), null);
+
+  const review = (over: Record<string, unknown>) => ({
+    id: 1,
+    plan_version_id: 10,
+    version: 1,
+    status: "done",
+    blockers: 0,
+    mode: "light",
+    created_at: null,
+    ...over,
+  });
+  const withReviews = (list: any[]) => ({ ...base, plan_reviews: list });
+
+  assert.equal(planReviewState(withReviews([review({ status: "running" })])), "live");
+  assert.equal(planReviewState(withReviews([review({})])), "ok");
+  assert.equal(planReviewState(withReviews([review({ blockers: 2 })])), "bad");
+  assert.equal(planReviewState(withReviews([review({ status: "incomplete" })])), "idle");
+  assert.equal(planReviewState(withReviews([review({ status: "failed" })])), "bad");
+
+  // 最新按 id 最大取值，不依赖返回顺序；mode 缺省按 light
+  const latest = latestPlanReview(
+    withReviews([review({ id: 2, status: "done", blockers: 1, mode: "egm" }), review({ id: 5, status: "running", mode: null })]),
+  );
+  assert.equal(latest?.id, 5);
+  assert.equal(planReviewMode(latest), "light");
+  assert.equal(planReviewMode(review({ mode: "egm" })), "egm");
+
+  // 方案节点出现时，方案评审节点随之保留，即使「无评审」
+  const stages = reqStages(base);
+  assert.equal(stages.find((s) => s.key === "plan_review")?.state, "idle");
+  const cut = stageCut(base, base.tasks, stages);
+  assert.ok(cut >= stages.findIndex((s) => s.key === "plan_review"));
 });

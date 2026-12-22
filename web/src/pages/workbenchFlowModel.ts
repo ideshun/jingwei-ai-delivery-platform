@@ -53,6 +53,15 @@ export interface Sys {
   // 方案定稿时按仓库改动点解析：no_change 的仓未建任务；缺省视为 unknown
   scope?: "change" | "no_change" | "unknown" | null;
 }
+export interface PlanReviewSummary {
+  id: number;
+  plan_version_id: number | null;
+  version?: number | null;
+  status: string; // running / done / incomplete / failed
+  blockers: number;
+  mode?: string | null; // light / egm（旧数据缺省 light）
+  created_at: string | null;
+}
 export interface Req {
   id: number;
   code: string;
@@ -72,6 +81,8 @@ export interface Req {
   doc: { version: number; filename: string; time: string | null } | null;
   plan: { version: number; time: string | null } | null;
   plan_egm: boolean;
+  // 最近方案评审（id desc，最多 3 条）；旧接口缺省为空数组
+  plan_reviews?: PlanReviewSummary[];
   review_on: boolean;
   merge_on: boolean;
   owners: string[];
@@ -93,6 +104,7 @@ export interface Req {
 export type NodeKey =
   | "doc"
   | "plan"
+  | "plan_review"
   | "dev"
   | "review"
   | "ci"
@@ -134,6 +146,28 @@ export function testState(s?: string | null): St {
   if (s === "completed") return "ok";
   if (s === "completed_with_failures" || s === "failed" || s === "cancelled") return "bad";
   if (s === "queued" || s === "running") return "live";
+  return "idle";
+}
+
+/** 最新一条方案评审（旧接口/无评审为 null）。 */
+export function latestPlanReview(r: Req): PlanReviewSummary | null {
+  const list = r.plan_reviews;
+  if (!list?.length) return null;
+  return list.reduce((latest, item) => (item.id > latest.id ? item : latest));
+}
+
+/** 方案评审归一化模式：旧数据缺省 light，避免误显示成完整 EGM 评审。 */
+export function planReviewMode(review?: PlanReviewSummary | null): "light" | "egm" {
+  return review?.mode === "egm" ? "egm" : "light";
+}
+
+/** 方案评审节点状态：通过=ok，阻塞/失败=bad，进行中=live，无评审/未完成=idle。 */
+export function planReviewState(r: Req): St {
+  const review = latestPlanReview(r);
+  if (!review) return "idle";
+  if (review.status === "running") return "live";
+  if (review.status === "failed") return "bad";
+  if (review.status === "done") return (review.blockers || 0) > 0 ? "bad" : "ok";
   return "idle";
 }
 
@@ -206,7 +240,7 @@ export function forkKeys(r: Req): NodeKey[] {
  *  缺哪段就在 MR 建好后交给负责人（octo 通知），不再画空节点。 */
 export function nodeKeys(r: Req): NodeKey[] {
   // Bug 没有需求文档阶段，轨道从方案开始
-  const keys: NodeKey[] = r.req_type === "bug" ? ["plan"] : ["doc", "plan"];
+  const keys: NodeKey[] = r.req_type === "bug" ? ["plan", "plan_review"] : ["doc", "plan", "plan_review"];
   if (isMultiRepo(r)) {
     keys.push(...forkKeys(r));
   } else {
@@ -248,6 +282,7 @@ export function taskStage(task: Task, r: Req, sys?: Sys): NodeKey {
 export function reqStages(r: Req): { key: NodeKey; state: St }[] {
   const keys = nodeKeys(r);
   const state: Record<string, St> = { plan: r.plan_final ? "ok" : "live" };
+  state.plan_review = planReviewState(r);
   if (r.req_type !== "bug") state.doc = "ok";
   const open = r.tasks.filter((task) => !task.outcome && task.status !== "failed");
   if (r.plan_final && open.length) {
@@ -255,6 +290,7 @@ export function reqStages(r: Req): { key: NodeKey; state: St }[] {
     const cur = Math.max(keys.indexOf("dev"), Math.min(...open.map(at)));
     const bad = open.some((task) => at(task) === cur && taskBad(task));
     keys.forEach((k, i) => {
+      if (k === "plan_review") return; // 评审里程碑状态由方案评审记录决定，不随开发进度覆盖
       state[k] = i < cur ? "ok" : i === cur ? (bad ? "bad" : "live") : "idle";
     });
   }
@@ -300,6 +336,7 @@ export function multiStages(r: Req, tasks: Task[]): { key: NodeKey; state: St }[
   const systems = visibleSystems(r, tasks);
   const keys = nodeKeys(r);
   const state: Record<string, St> = { plan: r.plan_final ? "ok" : "live" };
+  state.plan_review = planReviewState(r);
   if (r.req_type !== "bug") state.doc = "ok";
   for (const key of forkKeys(r)) {
     const laneStates = systems
@@ -357,6 +394,10 @@ export function multiStageCut(
   stages.forEach((s, i) => {
     if (s.state !== "idle" && i > cut) cut = i;
   });
+  // 方案节点出现时一并展示紧随其后的方案评审里程碑（即使当前「无评审」）
+  const planIdx = keys.indexOf("plan");
+  const reviewIdx = keys.indexOf("plan_review");
+  if (reviewIdx >= 0 && planIdx >= 0 && cut >= planIdx) cut = Math.max(cut, reviewIdx);
   return cut;
 }
 
@@ -398,6 +439,10 @@ export function stageCut(
   stages.forEach((s, i) => {
     if (s.state !== "idle" && i > cut) cut = i;
   });
+  // 方案节点出现时一并展示紧随其后的方案评审里程碑（即使当前「无评审」）
+  const planIdx = keys.indexOf("plan");
+  const reviewIdx = keys.indexOf("plan_review");
+  if (reviewIdx >= 0 && planIdx >= 0 && cut >= planIdx) cut = Math.max(cut, reviewIdx);
   return cut;
 }
 

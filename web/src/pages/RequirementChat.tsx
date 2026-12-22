@@ -194,6 +194,32 @@ const REVIEW_ST: Record<string, { tone: BadgeTone; text: MsgKey }> = {
   failed: { tone: "danger", text: "reqChat.reviewFailed" },
 };
 
+/** 评审模式：旧数据缺省 light（单评委轻量评审），避免误显示为完整 EGM 评审。 */
+const reviewModeOf = (r: any): "light" | "egm" => (r?.mode === "egm" ? "egm" : "light");
+const reviewModeKey = (r: any): MsgKey =>
+  reviewModeOf(r) === "egm" ? "reqChat.reviewModeEgm" : "reqChat.reviewModeLight";
+
+/** 取某方案版本（或全部）最新一条评审：按 id 最大，兼容接口/SSE 任意插入顺序。 */
+function latestReviewFor(list: any[], versionId?: number | null): any | null {
+  let latest: any = null;
+  for (const r of list) {
+    if (versionId != null && r?.plan_version_id !== versionId) continue;
+    if (!latest || (r?.id ?? 0) > (latest?.id ?? 0)) latest = r;
+  }
+  return latest;
+}
+
+/** 从 findings 抽阻塞项标题（最多 3 条）；report_md 是否含阻塞项章节用于兜底提示。 */
+function reviewBlockerTitles(review: any): string[] {
+  const findings = Array.isArray(review?.findings) ? review.findings : [];
+  return findings
+    .filter((f: any) => (f?.severity || "") === "Blocker")
+    .map((f: any) => String(f?.title || f?.description || "").trim())
+    .filter(Boolean)
+    .slice(0, 3);
+}
+const hasBlockerSection = (md?: string | null) => !!md && /^##\s*阻塞项/m.test(md);
+
 /** 评审批注：把 finding 的 Affected Scope 对到方案章节上。 */
 interface Finding {
   title?: string;
@@ -2231,9 +2257,14 @@ export default function RequirementChat() {
     }
   };
 
-  /** 发起 Goldfish 评审：零上下文的独立任务，评审最新一版方案。 */
-  const runReview = async (mode: "light" | "egm" = "light") => {
-    if (!planVers.length) {
+  /** 发起方案评审：零上下文的独立任务；缺省评审最新一版方案，也可指定版本。 */
+  const runReview = async (
+    mode: "light" | "egm" = "light",
+    versionId?: number,
+    opts?: { autoFinalize?: boolean },
+  ) => {
+    const targetVersionId = versionId ?? planVers[planVers.length - 1]?.id;
+    if (!targetVersionId) {
       toast.info(t("reqChat.reviewNeedPlan"));
       return;
     }
@@ -2242,18 +2273,28 @@ export default function RequirementChat() {
       const r = await api<any>(`/api/requirements/${reqId}/plan/review`, {
         method: "POST",
         body: JSON.stringify({
-          plan_version_id: planVers[planVers.length - 1].id,
+          plan_version_id: targetVersionId,
           mode,
         }),
       });
-      setReviews((list) => [r, ...list]);
+      // 兼容尚未返回 mode 的后端：本地按本次请求的 mode 补齐，旧数据展示仍缺省 light
+      const review = { ...r, mode: r?.mode ?? mode };
+      setReviews((list) => [review, ...list.filter((x) => x.id !== review.id)]);
       // 上一轮评审的过程事件还留在实时区的话，先清掉，别让两轮子代理混在同一张状态板
       if (!busy && !streaming) {
         setLiveEvts([]);
         setSubs([]);
         setThinkTokens(0);
       }
-      toast.success(t("reqChat.reviewSubmitted"));
+      toast.success(
+        t(
+          opts?.autoFinalize
+            ? "reqChat.reviewAutoSubmitted"
+            : mode === "egm"
+              ? "reqChat.reviewSubmittedEgm"
+              : "reqChat.reviewSubmitted",
+        ),
+      );
     } catch (e: any) {
       toast.error(e.message);
     } finally {
@@ -2478,6 +2519,26 @@ export default function RequirementChat() {
   );
   // 方案里的仓章节：每个二级标题一个锚点
   const planAnchors = useMemo(() => planH2(previewPlan?.content || ""), [previewPlan?.content]);
+  // 预览版本的评审优先；该版本还没评审时回落到全局最新一条，供结论卡片展示
+  const previewVersionReview = previewPlan ? latestReviewFor(reviews, previewPlan.id) : null;
+  const previewReview = previewVersionReview ?? latestReviewFor(reviews);
+  const previewBlockerTitles = previewReview ? reviewBlockerTitles(previewReview) : [];
+  const previewFinalizeBlock = (() => {
+    if (!previewPlan || previewPlan.is_final) return null;
+    if (previewVersionReview?.status === "running") return "running" as const;
+    if (
+      previewVersionReview?.status === "done" &&
+      (previewVersionReview.blockers || 0) > 0
+    )
+      return { blockers: previewVersionReview.blockers || 0 };
+    return null;
+  })();
+  const previewFinalizeHint =
+    previewFinalizeBlock === "running"
+      ? t("reqChat.planReviewRunningHint")
+      : previewFinalizeBlock
+        ? t("reqChat.planReviewBlockedHint", { n: previewFinalizeBlock.blockers })
+        : null;
 
   const doFinalizePlan = async (v: any) => {
     try {
@@ -2490,17 +2551,23 @@ export default function RequirementChat() {
     }
   };
 
-  /** 定稿前软提醒：这一版没有完成的评审时，让人确认一次再入任务池。 */
+  /** 定稿门禁：评审中/有阻塞时禁用；没有有效评审则先自动发起轻量评审，通过后再定稿。 */
   const finalizePlan = async (v: any) => {
-    const reviewed = reviews.some((r) => r.plan_version_id === v.id && r.status === "done");
-    if (reviewed) return doFinalizePlan(v);
-    const ok = await confirm({
-      title: t("reqChat.planNoReviewTitle", { version: v.version }),
-      description: t("reqChat.planNoReviewContent"),
-      confirmText: t("reqChat.okFinalize"),
-      cancelText: t("reqChat.cancelReviewFirst"),
-    });
-    if (ok) await doFinalizePlan(v);
+    const latest = latestReviewFor(reviews, v.id);
+    if (latest?.status === "running") {
+      toast.info(t("reqChat.planReviewRunningHint"));
+      return;
+    }
+    if (latest?.status === "done" && (latest.blockers || 0) > 0) {
+      toast.error(t("reqChat.planReviewBlockedHint", { n: latest.blockers || 0 }));
+      return;
+    }
+    if (!latest || latest.status !== "done") {
+      // 没有评审（或上次未完成/失败）时，点击定稿自动发起轻量评审，不直接定稿
+      await runReview("light", v.id, { autoFinalize: true });
+      return;
+    }
+    await doFinalizePlan(v);
   };
 
   if (!req) {
@@ -2652,6 +2719,13 @@ export default function RequirementChat() {
       label: t("reqChat.startReview"),
       ok: !!planVers.length && !reviewBusy,
       run: () => runReview("light"),
+    },
+    {
+      key: "review-egm",
+      icon: <ClipboardCheck size={14} />,
+      label: t("reqChat.startReviewEgm"),
+      ok: !!planVers.length && !reviewBusy,
+      run: () => runReview("egm"),
     },
     {
       key: "revise",
@@ -3307,11 +3381,11 @@ export default function RequirementChat() {
                     </PopoverTrigger>
                     <PopoverContent className="p-1.5">
                       <div className="rc-egm-menu">
-                        {egmMenu.map((it) =>
+                        {egmMenu.map((it, i) =>
                           it.divider ? (
-                            <hr key={it.key} />
+                            <hr key={`${it.key}-${i}`} />
                           ) : (
-                            <button key={it.key} type="button" disabled={it.disabled} onClick={it.onClick}>
+                            <button key={`${it.key}-${i}`} type="button" disabled={it.disabled} onClick={it.onClick}>
                               {it.icon}
                               {it.label}
                               {it.dot && <span className="rc-egm-dot" />}
@@ -3597,8 +3671,19 @@ export default function RequirementChat() {
                       {previewPlan.is_final && <Badge tone="success">{t("reqChat.finalTag")}</Badge>}
                     </span>
                     <div className="rc-preview-actions">
+                      {canChat && sendMode === "plan" && !previewPlan.is_final && previewFinalizeHint && (
+                        <span className="rc-finalize-hint" title={previewFinalizeHint}>
+                          {previewFinalizeHint}
+                        </span>
+                      )}
                       {canChat && sendMode === "plan" && !previewPlan.is_final && (
-                        <Button size="sm" className="rounded-lg" onClick={() => finalizePlan(previewPlan)}>
+                        <Button
+                          size="sm"
+                          className="rounded-lg"
+                          disabled={!!previewFinalizeBlock || reviewBusy}
+                          title={previewFinalizeHint || undefined}
+                          onClick={() => finalizePlan(previewPlan)}
+                        >
                           {t("reqChat.finalizePlanBtn")}
                         </Button>
                       )}
@@ -3650,6 +3735,106 @@ export default function RequirementChat() {
                       )}
                     </div>
                   )}
+                  <div className="rc-plan-review">
+                    <div className="rc-plan-review-head">
+                      <span className="rc-plan-review-title">
+                        <ClipboardCheck size={13} aria-hidden />
+                        {t("reqChat.planReviewCard")}
+                      </span>
+                      {previewReview ? (
+                        <>
+                          <Badge tone={REVIEW_ST[previewReview.status]?.tone ?? "neutral"}>
+                            {REVIEW_ST[previewReview.status]
+                              ? t(REVIEW_ST[previewReview.status].text)
+                              : previewReview.status}
+                          </Badge>
+                          {!!previewReview.blockers && (
+                            <Badge tone="danger">
+                              {t("reqChat.blockersTag", { n: previewReview.blockers })}
+                            </Badge>
+                          )}
+                          <Badge tone={reviewModeOf(previewReview) === "egm" ? "violet" : "neutral"}>
+                            {t(reviewModeKey(previewReview))}
+                          </Badge>
+                          {previewReview.created_at && (
+                            <span className="rc-plan-review-meta">
+                              {fmtQaTime(previewReview.created_at)}
+                            </span>
+                          )}
+                          {previewReview.status === "running" && previewReview.created_at && (
+                            <span className="rc-plan-review-meta">
+                              {t("reqChat.reviewElapsed", {
+                                n: Math.max(
+                                  0,
+                                  Math.round(
+                                    (Date.now() - new Date(previewReview.created_at).getTime()) / 60000,
+                                  ),
+                                ),
+                              })}
+                            </span>
+                          )}
+                        </>
+                      ) : (
+                        <span className="rc-plan-review-meta">{t("reqChat.planReviewNone")}</span>
+                      )}
+                      <button
+                        type="button"
+                        className="rc-plan-review-link"
+                        onClick={() => setReviewOpen(true)}
+                      >
+                        {t("reqChat.planReviewViewReport")}
+                      </button>
+                    </div>
+                    {previewReview?.status === "running" && (
+                      <div className="rc-plan-review-body muted">{t("reqChat.planReviewRunningHint")}</div>
+                    )}
+                    {previewReview?.status === "done" &&
+                      ((previewReview.blockers || 0) > 0 ||
+                        previewBlockerTitles.length > 0 ||
+                        hasBlockerSection(previewReview.report_md)) && (
+                        <div className="rc-plan-review-body">
+                          <span className="rc-plan-review-blockers-title">
+                            {t("reqChat.planReviewBlockerTitles")}
+                          </span>
+                          {previewBlockerTitles.length > 0 ? (
+                            <>
+                              <ul>
+                                {previewBlockerTitles.map((title, i) => (
+                                  <li key={i}>{title}</li>
+                                ))}
+                              </ul>
+                              {(previewReview.blockers || 0) > previewBlockerTitles.length && (
+                                <span className="muted">
+                                  {t("reqChat.planReviewMore", {
+                                    n:
+                                      (previewReview.blockers || 0) -
+                                      previewBlockerTitles.length,
+                                  })}
+                                </span>
+                              )}
+                            </>
+                          ) : (
+                            <span className="muted">{t("reqChat.planReviewReportHint")}</span>
+                          )}
+                        </div>
+                      )}
+                    {previewReview?.status === "done" &&
+                      (previewReview.blockers || 0) === 0 &&
+                      !hasBlockerSection(previewReview.report_md) && (
+                        <div className="rc-plan-review-body muted">
+                          {t("reqChat.planReviewPassedHint")}
+                        </div>
+                      )}
+                    {previewReview &&
+                      !["done", "running"].includes(previewReview.status) && (
+                        <div className="rc-plan-review-body muted">
+                          {t("reqChat.planReviewIncompleteHint")}
+                        </div>
+                      )}
+                    {previewFinalizeHint && (
+                      <div className="rc-plan-review-blocked">{previewFinalizeHint}</div>
+                    )}
+                  </div>
                   <div className="rc-preview-body" ref={planBodyRef} onScroll={() => setAnnoOpen(null)}>
                     {planAnno && (
                       <div className="rc-anno-bar">
@@ -4031,6 +4216,9 @@ export default function RequirementChat() {
                 return (
                   <div key={r.id} className="rc-review">
                     <div className="flex flex-wrap items-center gap-2">
+                      <Badge tone={reviewModeOf(r) === "egm" ? "violet" : "neutral"}>
+                        {t(reviewModeKey(r))}
+                      </Badge>
                       <Badge tone={rst?.tone ?? "neutral"}>{rst ? t(rst.text) : r.status}</Badge>
                       {!!r.blockers && (
                         <Badge tone="danger">{t("reqChat.blockersTag", { n: r.blockers })}</Badge>
