@@ -753,8 +753,21 @@ def _findings(a: dict) -> list[dict]:
     return out
 
 
+def _introduced_by_mr(value) -> bool | None:
+    """归一化 introduced_by_mr：缺省/无法识别为 None（未知，兼容旧模型输出）。"""
+    if isinstance(value, bool):
+        return value
+    if isinstance(value, str):
+        low = value.strip().lower()
+        if low in ("true", "1", "yes", "是"):
+            return True
+        if low in ("false", "0", "no", "否"):
+            return False
+    return None
+
+
 def normalize_issues(issues) -> list[dict]:
-    """把模型给出的 issues 规范成 {file,line,severity,note} 并按严重程度排序（存库/评论兼容）。"""
+    """把模型给出的 issues 规范成 {file,line,severity,introduced_by_mr,note} 并按严重程度排序（存库/评论兼容）。"""
     out: list[dict] = []
     mapping = {
         "critical": "high", "high": "high", "p0": "high",
@@ -774,6 +787,7 @@ def normalize_issues(issues) -> list[dict]:
                 "file": str(item.get("file") or ""),
                 "line": line,
                 "severity": sev,
+                "introduced_by_mr": _introduced_by_mr(item.get("introduced_by_mr")),
                 "note": str(item.get("note") or "").strip(),
             }
         )
@@ -1105,7 +1119,13 @@ def _section_findings(a: dict, issues: list[dict] | None = None) -> str:
                 "file": i["file"],
                 "line": i["line"],
                 "note": i["note"],
-                "source": "AI 评审",
+                "source": (
+                    "AI 评审 · 存量问题"
+                    if i.get("introduced_by_mr") is False
+                    else "AI 评审 · 本轮引入"
+                    if i.get("introduced_by_mr") is True
+                    else "AI 评审"
+                ),
                 "order": len(det_findings) + idx,
             }
         )

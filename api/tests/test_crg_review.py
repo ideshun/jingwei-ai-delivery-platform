@@ -192,7 +192,20 @@ def test_normalize_issues_sort_and_aliases():
     )
     assert [i["severity"] for i in issues] == ["high", "mid", "low"]
     assert issues[0]["line"] == 0 and issues[1]["line"] == 9 and issues[2]["line"] == 7
-    assert set(issues[0]) == {"file", "line", "severity", "note"}
+    assert set(issues[0]) == {"file", "line", "severity", "introduced_by_mr", "note"}
+
+
+def test_normalize_issues_preserves_introduced_by_mr():
+    issues = cr.normalize_issues(
+        [
+            {"file": "a.py", "severity": "high", "introduced_by_mr": True, "note": "new"},
+            {"file": "b.py", "severity": "mid", "introduced_by_mr": False, "note": "legacy"},
+            {"file": "c.py", "severity": "low", "note": "unknown"},
+            {"file": "d.py", "severity": "low", "introduced_by_mr": "false", "note": "str"},
+        ]
+    )
+    by_file = {i["file"]: i["introduced_by_mr"] for i in issues}
+    assert by_file == {"a.py": True, "b.py": False, "c.py": None, "d.py": False}
 
 
 def test_render_evidence_has_all_sections_and_caps_context():

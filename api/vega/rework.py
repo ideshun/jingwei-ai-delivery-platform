@@ -139,8 +139,8 @@ async def _enqueue_rework_turn(db: AsyncSession, req: Requirement, prompt: str) 
 
 
 def _prompt(req: Requirement, findings: str) -> str:
-    return f"""你是这个需求的技术方案负责人。上一版方案已经实现并提交，但代码评审（CRG 影响面审计）
-判定不可通过。请基于评审发现出一份**修订版方案**。
+    return f"""你是这个需求的技术方案负责人。上一版方案已经实现并提交，但 MR 评审
+判定不可通过。请基于下面列出的评审问题出一份**修订版方案**。
 
 ## 需求
 {req.code}《{req.title}》
@@ -148,14 +148,15 @@ def _prompt(req: Requirement, findings: str) -> str:
 ## 上一版方案
 {req.plan_md or '（无）'}
 
-## 评审发现
+## 评审问题
 {findings}
 
 要求：
-1. 逐条回应评审发现，说明这次方案怎么改；评审没提到的部分不要重写。
-2. 修订后的完整方案必须放在 `<!-- vega:plan:begin -->` 与 `<!-- vega:plan:end -->` 之间，
+1. 你只修复下面列出的评审问题；评审未提到的方案内容保持不变。
+2. 禁止顺带重构、全量补测、拆大函数或为了降低 CRG 指标扩大范围。
+3. 每条阻塞项必须逐条回应怎么改+涉及文件+验证方式。
+4. 修订后的完整方案必须放在 `<!-- vega:plan:begin -->` 与 `<!-- vega:plan:end -->` 之间，
    平台会用它自动成版并送 Goldfish 复审。
-3. 方案要能被开发直接执行：改动点、涉及文件、验证方式写清楚。
 """
 
 
