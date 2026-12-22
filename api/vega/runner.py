@@ -1085,12 +1085,17 @@ class Runner:
         async with self._repo_lock(payload["git_http_url"]):
             repo_dir = self._repo_dir(payload["git_http_url"])
             git_dir = str(repo_dir / ".git")
-            # ① 先清上次失败残留的 worktree：它检出的分支会让常驻仓库 fetch 拒更 ref
-            if wt.exists():
-                if (repo_dir / ".git").exists():
-                    _git("--git-dir", git_dir, "worktree", "remove", "--force", str(wt))
-                else:
-                    shutil.rmtree(wt)  # 旧布局（per-task mirror 时代）残留，无主直接删
+            # ① 先清上次失败残留的 worktree：它检出的分支会让常驻仓库 fetch 拒更 ref；
+            #    --force 会连未提交改动与未跟踪文件一起删掉，新 worktree 从干净基线开始
+            if (repo_dir / ".git").exists():
+                if wt.exists():
+                    _git("--git-dir", git_dir, "worktree", "remove", "--force", str(wt), check=False)
+                    if wt.exists():
+                        shutil.rmtree(wt)
+                # 目录被外部删掉但 git 登记还在时，worktree add 会报 already registered
+                _git("--git-dir", git_dir, "worktree", "prune", check=False)
+            elif wt.exists():
+                shutil.rmtree(wt)  # 旧布局（per-task mirror 时代）残留，无主直接删
 
             # ② 常驻仓库 clone/fetch + detach 默认分支
             await self._ensure_project_repo(payload)

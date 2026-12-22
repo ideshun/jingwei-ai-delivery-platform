@@ -23,7 +23,7 @@ from ..autoflow import try_autoflow
 from ..bug_feedback import mr_target_branch
 from ..db import get_db
 from ..gitlab import GitlabClient, client_ctx
-from ..jobs import FAILED_RETRY_MAX, _gitlab, is_retryable_dev_error
+from ..jobs import FAILED_RETRY_MAX, _dispatch_dev_task, _gitlab, is_retryable_dev_error
 from ..person_links import gitlab_username_for
 from ..models import (
     DevGroup,
@@ -346,8 +346,10 @@ async def _fail_orphan_tasks(db: AsyncSession, node_id: int, boot_id: str) -> in
     同名 runner 重启会复用同一 node 行，requeue_dead_nodes 按心跳判活扫不到它们。
     认领时把 boot_id 写进任务，这里只挑 boot 不同（或旧版 runner 没写）的任务：
     重复调用幂等，也不会误伤本进程刚认领、正在执行的任务。
-    选 failed 而不是重新入队：被打断的轮次没有结果，plan_turn 还可能已经半写了
-    会话，自动重跑会重复烧模型；明确失败让用户决定是否重试更可控。
+    非开发任务选 failed 而不是重新入队：被打断的轮次没有结果，plan_turn 还可能已经
+    半写了会话，自动重跑会重复烧模型；明确失败让用户决定是否重试更可控。
+    dev_task 可重入：标 failed 后按重试上限与次数走 _dispatch_dev_task 自动重新入队
+    （runner 端重建 worktree 会清掉上次未提交的残留）。
     """
     rows = (
         await db.scalars(
@@ -361,13 +363,29 @@ async def _fail_orphan_tasks(db: AsyncSession, node_id: int, boot_id: str) -> in
     if not rows:
         return 0
     body = TaskResultIn(status="failed", error=_ORPHAN_ERROR)
+    retry_dev_ids: list[int] = []
     for task in rows:
         task.status = "failed"
         task.error = _ORPHAN_ERROR
         task.finished_at = utcnow()
+        if task.type == "dev_task":
+            dev_id = task.dev_task_id or (task.payload or {}).get("dev_task_id")
+            if dev_id:
+                task.dev_task_id = int(dev_id)
+                retry_dev_ids.append(task.dev_task_id)
         await _apply_result(db, task, body)
     await db.commit()
-    log.warning("runner %s boot %s: failed %d orphan task(s)", node_id, boot_id, len(rows))
+    retried = 0
+    for dev_id in retry_dev_ids:
+        dev = await db.get(DevTask, dev_id)
+        if not dev or dev.status != "failed" or dev.retry_count >= FAILED_RETRY_MAX:
+            continue
+        if await _dispatch_dev_task(db, dev.id, from_status="failed", inc_retry=True) == "succeeded":
+            retried += 1
+    log.warning(
+        "runner %s boot %s: failed %d orphan task(s), requeued %d dev task(s)",
+        node_id, boot_id, len(rows), retried,
+    )
     return len(rows)
 
 

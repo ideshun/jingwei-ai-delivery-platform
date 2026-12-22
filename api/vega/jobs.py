@@ -885,6 +885,7 @@ _RETRYABLE_HINTS = (
     "timed out",
     "timeout",
     "超时",
+    "runner 重启",
     "not allowed",
     "permission",
     "unauthorized",
@@ -918,7 +919,7 @@ _NON_RETRYABLE_HINTS = (
 
 
 def is_retryable_dev_error(error: str | None) -> bool:
-    """失败原因是否属于可自动重试的临时故障（git fetch/clone、权限、网络、超时）。"""
+    """失败原因是否属于可自动重试的临时故障（git fetch/clone、权限、网络、超时、runner 重启中断）。"""
     if not error:
         return False
     low = error.lower()
