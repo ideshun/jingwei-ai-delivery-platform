@@ -299,3 +299,18 @@ test("定稿前没有任务时保留全部关联仓展示", () => {
     [1, 2, 3, 4],
   );
 });
+
+test("no_change 仓即使带历史任务也被过滤，且不影响阶段状态与裁剪", () => {
+  const s1 = makeSys(1, { scope: "change" });
+  const s2 = makeSys(2, { scope: "no_change" });
+  const t1 = makeTask(1, { system_id: 1, status: "running", mr_iid: null, mr: null });
+  const stale = makeTask(2, { system_id: 2, status: "done", outcome: "merged" });
+  const r = makeReq([t1, stale], { systems: [s1, s2] });
+
+  assert.deepEqual(visibleSystems(r).map((s) => s.id), [1]);
+  assert.deepEqual(visibleSystems(r, [stale], true).map((s) => s.id), []);
+  const stages = multiStages(r, [t1, stale]);
+  assert.equal(stages.find((s) => s.key === "merge")?.state, "idle");
+  const cut = multiStageCut(r, [t1, stale], stages);
+  assert.equal(stages[cut].key, "dev");
+});
