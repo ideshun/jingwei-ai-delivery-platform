@@ -498,9 +498,8 @@ _FINDING_RE = re.compile(
 )
 # 报告没按模板出标题时，退化成按严重度标记计数（🔴 Blocker / 🟡 Major / 🟢 Nit）
 # 兼容旧 EGM 报告里的复数标题（如「## 2. 🔴 Blockers（3 项合并去重后）」）
-_MARK_RE = re.compile(
-    r"(?:🔴|🟡|🟢)\s*\**\s*(Blocker|Major|Nit)s?\b", re.IGNORECASE
-)
+_EMOJI_SEVERITIES = {"🔴": "Blocker", "🟡": "Major", "🟢": "Nit"}
+_SEVERITY_WORDS = (("blocker", "Blocker"), ("major", "Major"), ("nit", "Nit"))
 # 条目下的字段：`* **Affected Scope:** ...`，值可能跨行，到下一个带标签的 bullet 为止
 _FIELD_TPL = (
     r"^[*-]\s*\**\s*%s\s*\**\s*:\s*\**\s*(?P<v>.*?)"
@@ -517,11 +516,7 @@ def _field(block: str, label: str) -> str:
 
 # 轻量评审报告：`## 阻塞项` 一节，条目一般以 `- **位置**：…` 开头，
 # 后续字段（问题 / 为什么 / 怎么改）可能换行、缩进或用分号写在同一行。
-_LIGHT_BLOCKER_HEADING_RE = re.compile(
-    r"^(?P<hashes>#{1,6})[ \t]*阻塞项[ \t]*[:：]?[ \t]*$", re.MULTILINE
-)
-_ANY_HEADING_RE = re.compile(r"^(?P<hashes>#{1,6})[ \t]+\S", re.MULTILINE)
-_LIGHT_BULLET_RE = re.compile(r"^(\s*)(?:[-*+]\s+|\d+[.、)]\s+)(.*)$")
+# 这里全部用线性字符串扫描（避免正则回溯/ReDoS，CodeQL 要求）。
 _LIGHT_FIELD_DEFS: dict[str, tuple[str, ...]] = {
     "title": ("标题", "title"),
     "location": ("位置", "location"),
@@ -529,15 +524,10 @@ _LIGHT_FIELD_DEFS: dict[str, tuple[str, ...]] = {
     "why": ("为什么", "原因", "why"),
     "fix": ("怎么改", "修复建议", "建议修复", "建议", "fix", "recommendation"),
 }
-_LIGHT_LABEL_TO_KEY = {
-    label.lower(): key for key, labels in _LIGHT_FIELD_DEFS.items() for label in labels
-}
-_LIGHT_ALL_LABELS = sorted(_LIGHT_LABEL_TO_KEY, key=len, reverse=True)
-_LIGHT_LABEL_RE = re.compile(
-    r"(?:^|[\n;；|｜]|\s{2,}|\s+[-*+]\s+)\s*(?:[-*+]\s*)?(?:\*\*|__)?\s*(?P<label>"
-    + "|".join(re.escape(x) for x in _LIGHT_ALL_LABELS)
-    + r")\s*(?:\*\*|__)?\s*[:：]",
-    re.IGNORECASE,
+_LIGHT_LABEL_SCAN = sorted(
+    ((label.lower(), key) for key, labels in _LIGHT_FIELD_DEFS.items() for label in labels),
+    key=lambda item: len(item[0]),
+    reverse=True,
 )
 _LIGHT_EMPTY_VALUES = {
     "无",
@@ -582,24 +572,58 @@ def _normalize_structured_findings(raw: object) -> list[dict] | None:
     return rows
 
 
+def _heading_level(line: str) -> tuple[int, str] | None:
+    s = line.strip()
+    hashes = len(s) - len(s.lstrip("#"))
+    if not 1 <= hashes <= 6:
+        return None
+    rest = s[hashes:]
+    if rest[:1] in (" ", "\t"):
+        return hashes, rest.strip()
+    return None
+
+
 def _light_blockers_body(text: str) -> str | None:
     """取 `## 阻塞项` 一节正文；没有该标题返回 None（区别于「明确无阻塞」）。"""
-    m = _LIGHT_BLOCKER_HEADING_RE.search(text)
-    if not m:
-        return None
-    level = len(m.group("hashes"))
-    end = len(text)
-    for h in _ANY_HEADING_RE.finditer(text, m.end()):
-        if len(h.group("hashes")) <= level:
-            end = h.start()
+    lines = text.splitlines()
+    start_idx = -1
+    level = 0
+    for i, line in enumerate(lines):
+        s = line.strip()
+        hashes = len(s) - len(s.lstrip("#"))
+        if not 1 <= hashes <= 6:
+            continue
+        title = s[hashes:].strip().rstrip(":：").strip()
+        if title == "阻塞项":
+            start_idx, level = i, hashes
             break
-    return text[m.end() : end]
+    if start_idx < 0:
+        return None
+    end_idx = len(lines)
+    for j in range(start_idx + 1, len(lines)):
+        hit = _heading_level(lines[j])
+        if hit is not None and hit[0] <= level:
+            end_idx = j
+            break
+    return "\n".join(lines[start_idx + 1 : end_idx])
+
+
+def _strip_list_marker(line: str) -> str:
+    s = line.strip()
+    if s[:1] in ("-", "*", "+"):
+        return s[1:].lstrip()
+    i = 0
+    while i < len(s) and s[i].isdigit():
+        i += 1
+    if i > 0 and i < len(s) and s[i] in ".、)":
+        return s[i + 1 :].lstrip()
+    return s
 
 
 def _light_section_is_empty(body: str) -> bool:
     lines: list[str] = []
     for raw in body.splitlines():
-        s = re.sub(r"^(?:[-*+]|\d+[.、)])\s*", "", raw.strip()).strip().strip("*_` ")
+        s = _strip_list_marker(raw).strip().strip("*_` ")
         if s:
             lines.append(s)
     if not lines:
@@ -609,10 +633,138 @@ def _light_section_is_empty(body: str) -> bool:
     )
 
 
+def _parse_bullet(line: str) -> tuple[int, str] | None:
+    indent = 0
+    i = 0
+    while i < len(line) and line[i] in " \t":
+        indent = indent + 4 - (indent % 4) if line[i] == "\t" else indent + 1
+        i += 1
+    if i >= len(line):
+        return None
+    if line[i] in "-*+":
+        j = i + 1
+        if j >= len(line) or line[j] not in " \t":
+            return None
+        while j < len(line) and line[j] in " \t":
+            j += 1
+        return indent, line[j:].strip()
+    if line[i].isdigit():
+        j = i
+        while j < len(line) and line[j].isdigit():
+            j += 1
+        if j < len(line) and line[j] in ".、)":
+            k = j + 1
+            if k < len(line) and line[k] in " \t":
+                while k < len(line) and line[k] in " \t":
+                    k += 1
+                return indent, line[k:].strip()
+    return None
+
+
+def _parse_subheading(line: str) -> str | None:
+    s = line.strip()
+    hashes = len(s) - len(s.lstrip("#"))
+    if 3 <= hashes <= 6:
+        rest = s[hashes:]
+        if rest[:1] in (" ", "\t") and rest.strip():
+            return rest.strip()
+    return None
+
+
+def _match_label_prefix(text: str, start: int) -> tuple[str, int] | None:
+    """匹配从 start 开始的「标签：」（允许前导空格/bullet/加粗），返回 (key, 值起点)。"""
+    n = len(text)
+    i = start
+    while i < n and text[i] in " \t":
+        i += 1
+    if i < n and text[i] in "-*+" and i + 1 < n and text[i + 1] in " \t":
+        i += 1
+        while i < n and text[i] in " \t":
+            i += 1
+    if text.startswith(("**", "__"), i):
+        i += 2
+        while i < n and text[i] in " \t":
+            i += 1
+    low = text[i:].lower()
+    for label_low, key in _LIGHT_LABEL_SCAN:
+        if not low.startswith(label_low):
+            continue
+        j = i + len(label_low)
+        while j < n and text[j] in " \t":
+            j += 1
+        if text.startswith(("**", "__"), j):
+            j += 2
+            while j < n and text[j] in " \t":
+                j += 1
+        if j < n and text[j] in ":：":
+            return key, j + 1
+    return None
+
+
+def _starts_location(content: str) -> bool:
+    hit = _match_label_prefix(content, 0)
+    return hit is not None and hit[0] == "location"
+
+
+def _find_label_matches(text: str) -> list[tuple[int, int, str]]:
+    """线性扫描条目里的字段标签，返回 [(标签起始位置, 值起点, key)]。"""
+    matches: list[tuple[int, int, str]] = []
+    n = len(text)
+    i = 0
+    while i < n:
+        valid = i == 0
+        if not valid and text[i - 1] in "\n;；|｜":
+            valid = True
+        elif not valid and text[i - 1] in " \t":
+            k = i - 1
+            while k >= 0 and text[k] in " \t":
+                k -= 1
+            if i - k - 1 >= 2:
+                valid = True
+            elif (
+                k >= 0
+                and text[k] in "-*+"
+                and (k == 0 or text[k - 1] in "\n;；|｜ \t")
+            ):
+                valid = True
+        if (
+            not valid
+            and text[i] in "-*+"
+            and i > 0
+            and text[i - 1] in " \t"
+            and i + 1 < n
+            and text[i + 1] in " \t"
+        ):
+            valid = True
+        if valid:
+            hit = _match_label_prefix(text, i)
+            if hit is not None:
+                key, value_start = hit
+                matches.append((i, value_start, key))
+                i = value_start
+                continue
+        i += 1
+    return matches
+
+
+def _paragraph_blocks(lines: list[str]) -> list[str]:
+    blocks: list[str] = []
+    cur: list[str] = []
+    for line in lines:
+        if line.strip():
+            cur.append(line)
+        elif cur:
+            blocks.append("\n".join(cur).strip())
+            cur = []
+    if cur:
+        blocks.append("\n".join(cur).strip())
+    return [b for b in blocks if b]
+
+
 def _split_light_entries(body: str) -> list[str]:
     raw_lines = body.splitlines()
-    if not any(_LIGHT_BULLET_RE.match(ln) for ln in raw_lines):
-        return [b.strip() for b in re.split(r"\n\s*\n", body) if b.strip()]
+    if not any(_parse_bullet(ln) is not None for ln in raw_lines):
+        return _paragraph_blocks(raw_lines)
     entries: list[str] = []
     cur: list[str] = []
     top_indent: int | None = None
@@ -628,24 +780,17 @@ def _split_light_entries(body: str) -> list[str]:
             if cur:
                 cur.append("")
             continue
-        hm = re.match(r"^\s*#{3,6}\s+(.+)$", raw)
-        if hm:
+        sub = _parse_subheading(raw)
+        if sub is not None:
             flush()
-            cur = [hm.group(1).strip()]
+            cur = [sub]
             top_indent = 0
             continue
-        bm = _LIGHT_BULLET_RE.match(raw)
-        if bm:
-            indent = len(bm.group(1).expandtabs(4))
-            content = bm.group(2).strip()
-            starts_loc = bool(
-                re.match(
-                    r"^(?:\*\*|__)?\s*(?:位置|location)\s*(?:\*\*|__)?\s*[:：]",
-                    content,
-                    re.IGNORECASE,
-                )
-            )
-            starts_field = bool(_LIGHT_LABEL_RE.match(content))
+        bullet = _parse_bullet(raw)
+        if bullet is not None:
+            indent, content = bullet
+            starts_loc = _starts_location(content)
+            starts_field = _match_label_prefix(content, 0) is not None
             if not cur:
                 cur, top_indent = [content], indent
             elif starts_loc or (
@@ -665,14 +810,13 @@ def _split_light_entries(body: str) -> list[str]:
 
 
 def _parse_light_entry(entry: str) -> dict:
-    matches = list(_LIGHT_LABEL_RE.finditer(entry))
+    matches = _find_label_matches(entry)
     fields: dict[str, str] = {}
-    for i, m in enumerate(matches):
-        key = _LIGHT_LABEL_TO_KEY.get(m.group("label").lower())
-        if not key or key in fields:
+    for i, (_start, value_start, key) in enumerate(matches):
+        if key in fields:
             continue
-        end = matches[i + 1].start() if i + 1 < len(matches) else len(entry)
-        val = entry[m.end() : end].strip().strip(";；|｜ ")
+        end = matches[i + 1][0] if i + 1 < len(matches) else len(entry)
+        val = entry[value_start:end].strip().strip(";；|｜ ")
         fields[key] = " ".join(val.split())
     problem = fields.get("problem", "")
     location = fields.get("location", "")
@@ -685,7 +829,7 @@ def _parse_light_entry(entry: str) -> dict:
         elif location:
             title = location[:80]
         else:
-            cleaned = re.sub(r"^(?:[-*+]|\d+[.、)])\s*", "", entry.strip())
+            cleaned = _strip_list_marker(entry.strip())
             title = " ".join(cleaned.split())[:80] or "阻塞项"
     description = problem
     if why and why not in problem:
@@ -699,6 +843,32 @@ def _parse_light_entry(entry: str) -> dict:
         "description": description,
         "recommendation": fix,
     }
+
+
+def _emoji_marker_findings(text: str) -> list[dict]:
+    rows: list[dict] = []
+    n = len(text)
+    i = 0
+    while i < n:
+        severity = _EMOJI_SEVERITIES.get(text[i])
+        if severity is None:
+            i += 1
+            continue
+        j = i + 1
+        while j < n and text[j] in " \t\n\r*_":
+            j += 1
+        low = text[j:].lower()
+        for word, canonical in _SEVERITY_WORDS:
+            if not low.startswith(word):
+                continue
+            k = j + len(word)
+            if k < n and text[k] in "sS":
+                k += 1
+            if k >= n or not (text[k].isalnum() or text[k] == "_"):
+                rows.append({"title": "", "severity": canonical})
+            break
+        i = j if j > i else i + 1
+    return rows
 
 
 def parse_findings(report: str | None, structured: object = None) -> list[dict] | None:
@@ -731,7 +901,7 @@ def parse_findings(report: str | None, structured: object = None) -> list[dict] 
         )
     if rows:
         return rows
-    rows = [{"title": "", "severity": m.group(1).capitalize()} for m in _MARK_RE.finditer(text)]
+    rows = _emoji_marker_findings(text)
     return rows or None
 
 
