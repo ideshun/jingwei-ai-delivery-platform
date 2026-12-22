@@ -11,7 +11,9 @@ from __future__ import annotations
 
 import logging
 import re
+from datetime import datetime, timezone
 
+from fastapi import HTTPException
 from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -221,11 +223,38 @@ async def on_plan_turn_done(
 async def _finalize_and_dispatch(
     db: AsyncSession, req: Requirement, version: PlanVersion
 ) -> list[DevTask]:
-    """复审通过：复用 requirements.dispatch_plan_version 统一派发入口（按改动点跳过 no-change 仓）。"""
+    """复审通过：复用 requirements.dispatch_plan_version 统一派发入口（按改动点跳过 no-change 仓）。
+
+    未关联系统 / 所有系统无改动时 dispatch 会抛 HTTPException(400)：返工链路来自 runner
+    结果回调，这里必须收口并通知人工，不能让异常冒泡成 500 且把 rework_state 卡在 reviewing。
+    """
     # 延迟导入：requirements 依赖本模块调用的同一批服务，模块级导入会成环
     from .routers.requirements import dispatch_plan_version
 
-    return await dispatch_plan_version(db, req, version, actor_id=req.claimant_id)
+    try:
+        return await dispatch_plan_version(db, req, version, actor_id=req.claimant_id)
+    except HTTPException as exc:
+        detail = exc.detail if isinstance(exc.detail, str) else str(exc.detail)
+        req.rework_state = None
+        await _notify(
+            db,
+            req,
+            "⚠️ 方案评审通过但无法定稿派发",
+            f"未创建开发任务：{detail}。请人工处理后重新定稿。",
+        )
+        await db.commit()
+        return []
+
+
+def _as_utc(dt: datetime) -> datetime:
+    return dt.replace(tzinfo=timezone.utc) if dt.tzinfo is None else dt.astimezone(timezone.utc)
+
+
+def _review_after_finalize(req: Requirement, review: PlanReview) -> bool:
+    """评审是否不早于最后一次定稿（定稿会更新 requirement.updated_at）。"""
+    if review.created_at is None or req.updated_at is None:
+        return False
+    return _as_utc(review.created_at) >= _as_utc(req.updated_at)
 
 
 def _review_findings_text(review: PlanReview) -> str:
@@ -302,14 +331,41 @@ async def on_review_done(db: AsyncSession, review: PlanReview) -> None:
     if req is None:
         return
     if req.rework_state != "reviewing":
-        # 非返工链路（例如管理员 force 定稿后才返回的评审）：有阻塞则异常回退
+        # 非返工链路（例如管理员 force 定稿后才返回的评审）：有阻塞且确属当前定稿版本的
+        # 新评审才异常回退；旧版本评审/早于定稿的迟到回调只通知人工，避免误伤已派发任务。
         if (
             req.status == "confirmed"
             and req.rework_state not in ("planning", "reviewing")
             and review.status == "done"
             and review.blocker_count > 0
         ):
-            await _rollback_forced_finalize(db, req, review)
+            final_version = await db.scalar(
+                select(PlanVersion)
+                .where(
+                    PlanVersion.requirement_id == req.id,
+                    PlanVersion.is_final.is_(True),
+                )
+                .order_by(PlanVersion.id.desc())
+                .limit(1)
+            )
+            if (
+                final_version is not None
+                and review.plan_version_id == final_version.id
+                and _review_after_finalize(req, review)
+            ):
+                await _rollback_forced_finalize(db, req, review)
+            else:
+                await _notify(
+                    db,
+                    req,
+                    "⚠️ 方案评审有阻塞，未自动回退，请人工确认",
+                    (
+                        f"该评审（版本 id={review.plan_version_id}）不是当前定稿版本"
+                        f"（版本 id={final_version.id if final_version else '无'}）"
+                        "或早于定稿时间，未执行自动回退。"
+                    ),
+                )
+                await db.commit()
         return
     if review.status != "done":
         req.rework_state = None
@@ -329,7 +385,10 @@ async def on_review_done(db: AsyncSession, review: PlanReview) -> None:
             await _notify(db, req, "⚠️ 方案评审未完成：方案版本不存在", "")
             await db.commit()
             return
-        await _finalize_and_dispatch(db, req, version)
+        tasks = await _finalize_and_dispatch(db, req, version)
+        if not tasks:
+            # 失败原因与 rework_state 已在 _finalize_and_dispatch 中处理并通知
+            return
         req.rework_state = None
         await _notify(
             db,

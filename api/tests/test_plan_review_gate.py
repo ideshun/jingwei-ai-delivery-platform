@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import uuid
+from datetime import timedelta
 
 import pytest
 from conftest import login_as
@@ -589,3 +590,195 @@ async def test_plan_review_out_exposes_mode(client, db, seeded, gate_cleanup):
     assert rev["mode"] == "egm"
     listed = (await client.get(f"/api/requirements/{req.id}/plan/reviews")).json()
     assert listed and listed[0]["id"] == rev["id"] and listed[0]["mode"] == "egm"
+
+
+async def test_non_final_version_blocker_review_does_not_rollback(db, seeded, gate_cleanup):
+    """v2 已定稿后 v1 的阻塞评审迟到：不回退 v2 已派发的任务，只通知人工。"""
+    req = await _rework_req(db, seeded, gate_cleanup, status="confirmed", rework_state=None)
+    await db.flush()
+    v1 = PlanVersion(requirement_id=req.id, version=1, content=PLAN_PASS)
+    db.add(v1)
+    await db.flush()
+    v2 = PlanVersion(requirement_id=req.id, version=2, content=PLAN_PASS, is_final=True)
+    db.add(v2)
+    await db.flush()
+    dev = DevTask(
+        requirement_id=req.id,
+        system_id=seeded["project"].id,
+        code=f"TASK-GATE-{uuid.uuid4().hex[:8]}",
+        status="queued",
+        creator_id=seeded["person"].id,
+        title=req.title,
+    )
+    db.add(dev)
+    await db.flush()
+    rt = RunnerTask(
+        type="dev_task",
+        payload={},
+        status="queued",
+        dev_task_id=dev.id,
+        requirement_id=req.id,
+    )
+    db.add(rt)
+    review = PlanReview(
+        requirement_id=req.id,
+        plan_version_id=v1.id,
+        status="done",
+        findings=BLOCKERS,
+    )
+    db.add(review)
+    await db.commit()
+    await db.refresh(req)
+    await db.refresh(v2)
+    await db.refresh(dev)
+    await db.refresh(rt)
+    await db.refresh(review)
+
+    await rework.on_review_done(db, review)
+    await db.commit()
+    await db.refresh(req)
+    await db.refresh(v2)
+    await db.refresh(dev)
+    await db.refresh(rt)
+
+    assert req.status == "confirmed"
+    assert v2.is_final is True
+    assert dev.status == "queued" and dev.error is None
+    assert rt.status == "queued"
+    logs = list(
+        (
+            await db.scalars(
+                select(NotifyLog)
+                .where(
+                    NotifyLog.group_id == seeded["group"].id,
+                    NotifyLog.reason == "plan_rework",
+                )
+                .order_by(NotifyLog.id)
+            )
+        ).all()
+    )
+    assert logs and "未自动回退" in logs[-1].content
+
+
+async def test_pre_finalize_review_same_version_does_not_rollback(
+    client, admin_client, db, seeded, gate_cleanup
+):
+    """同一版本的阻塞评审早于 force 定稿时间：只通知人工，不回退新派发任务。"""
+    await _as_person(client, db, seeded)
+    req = await _mk_claimed_req(client, db, seeded, gate_cleanup, title="早于定稿的评审")
+    req_id = req.id
+    version_id = (await _add_version(db, req_id, PLAN_PASS)).id
+    old_review = PlanReview(
+        requirement_id=req_id,
+        plan_version_id=version_id,
+        status="done",
+        findings=BLOCKERS,
+    )
+    db.add(old_review)
+    await db.commit()
+    await db.refresh(old_review)
+
+    url = f"/api/requirements/{req_id}/plan-versions/{version_id}/finalize"
+    assert (await admin_client.post(url, params={"force": "true"})).status_code == 200
+    req = await db.get(Requirement, req_id)
+    await db.refresh(req)
+    # 模拟旧评审确实早于最后一次定稿
+    old_review.created_at = req.updated_at - timedelta(seconds=5)
+    await db.commit()
+    devs = list(
+        (await db.scalars(select(DevTask).where(DevTask.requirement_id == req_id))).all()
+    )
+    assert len(devs) == 1 and devs[0].status in ("pending", "queued")
+    rts = list(
+        (
+            await db.scalars(
+                select(RunnerTask).where(
+                    RunnerTask.requirement_id == req_id, RunnerTask.status == "queued"
+                )
+            )
+        ).all()
+    )
+    assert rts
+
+    await rework.on_review_done(db, old_review)
+    await db.commit()
+    await db.refresh(req)
+    await db.refresh(devs[0])
+    for rt in rts:
+        await db.refresh(rt)
+    assert req.status == "confirmed"
+    assert devs[0].status in ("pending", "queued") and devs[0].error is None
+    assert all(rt.status == "queued" for rt in rts)
+    logs = list(
+        (
+            await db.scalars(
+                select(NotifyLog)
+                .where(
+                    NotifyLog.group_id == seeded["group"].id,
+                    NotifyLog.reason == "plan_rework",
+                )
+                .order_by(NotifyLog.id)
+            )
+        ).all()
+    )
+    assert logs and "未自动回退" in logs[-1].content
+
+
+async def test_on_review_done_pass_all_no_change_notifies_failure_without_task(
+    db, seeded, gate_cleanup
+):
+    """返工复审通过但方案所有系统无改动：收口 400，不冒泡、不建任务、rework_state 归零并通知。"""
+    req = await _rework_req(
+        db, seeded, gate_cleanup, status="confirmed", rework_state="reviewing", round_no=1
+    )
+    await db.flush()
+    no_change_plan = (
+        "## 改动点（按仓库）\n"
+        "### team/repo\n- 是否有改动：否（无改动）\n本仓无需修改。\n"
+    )
+    version = PlanVersion(requirement_id=req.id, version=1, content=no_change_plan)
+    db.add(version)
+    await db.flush()
+    review = PlanReview(
+        requirement_id=req.id,
+        plan_version_id=version.id,
+        status="done",
+        findings=[],
+    )
+    db.add(review)
+    await db.commit()
+    await db.refresh(req)
+    await db.refresh(review)
+
+    await rework.on_review_done(db, review)
+    await db.commit()
+    await db.refresh(req)
+
+    assert req.rework_state is None
+    assert (
+        await db.scalars(select(DevTask).where(DevTask.requirement_id == req.id))
+    ).all() == []
+    assert (
+        await db.scalars(
+            select(RunnerTask).where(
+                RunnerTask.requirement_id == req.id, RunnerTask.type == "plan_turn"
+            )
+        )
+    ).all() == []
+    logs = list(
+        (
+            await db.scalars(
+                select(NotifyLog)
+                .where(
+                    NotifyLog.group_id == seeded["group"].id,
+                    NotifyLog.reason == "plan_rework",
+                )
+                .order_by(NotifyLog.id)
+            )
+        ).all()
+    )
+    assert logs
+    latest = logs[-1].content
+    assert "方案评审通过但无法定稿派发" in latest
+    assert "无改动" in latest
+    assert "已定稿并派发开发任务" not in latest

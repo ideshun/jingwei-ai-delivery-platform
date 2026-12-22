@@ -497,7 +497,10 @@ _FINDING_RE = re.compile(
     re.MULTILINE | re.IGNORECASE,
 )
 # 报告没按模板出标题时，退化成按严重度标记计数（🔴 Blocker / 🟡 Major / 🟢 Nit）
-_MARK_RE = re.compile(r"(?:🔴|🟡|🟢)\s*\**\s*(Blocker|Major|Nit)\b", re.IGNORECASE)
+# 兼容旧 EGM 报告里的复数标题（如「## 2. 🔴 Blockers（3 项合并去重后）」）
+_MARK_RE = re.compile(
+    r"(?:🔴|🟡|🟢)\s*\**\s*(Blocker|Major|Nit)s?\b", re.IGNORECASE
+)
 # 条目下的字段：`* **Affected Scope:** ...`，值可能跨行，到下一个带标签的 bullet 为止
 _FIELD_TPL = (
     r"^[*-]\s*\**\s*%s\s*\**\s*:\s*\**\s*(?P<v>.*?)"
@@ -733,8 +736,15 @@ def parse_findings(report: str | None, structured: object = None) -> list[dict] 
 
 
 async def _finish_egm_review(db: AsyncSession, task: RunnerTask, body: TaskResultIn) -> None:
-    """Goldfish 评审收尾：report 在 = done；不在/解析不出 = incomplete，绝不算通过。"""
-    review_id = (task.payload or {}).get("egm_review_id")
+    """Goldfish 评审收尾：report 在 = done；不在 = incomplete，绝不算通过。
+
+    light（单评委直评）解析不出结论按 incomplete 严格 fail-closed；
+    EGM 完整评审保持旧行为：报告存在且 status=reviewed 即 done，解析不到条目时 findings=None。
+    """
+    payload = task.payload or {}
+    review_id = payload.get("egm_review_id")
+    # 缺省按 egm 兼容未带 review_mode 的历史任务
+    mode = payload.get("review_mode") or "egm"
     review = await db.get(PlanReview, review_id) if review_id else None
     if not review:
         return
@@ -744,15 +754,19 @@ async def _finish_egm_review(db: AsyncSession, task: RunnerTask, body: TaskResul
         if data.get("status") == "reviewed":
             report = data.get("report_md") or ""
             parsed = parse_findings(report, data.get("findings"))
-            if parsed is None:
+            if parsed is None and not report.strip():
+                # 空报告绝不算通过（即使结构化 findings 缺省）；有结构化结果时不受 report_md 为空影响
+                parse_error = "评审报告为空，无法判定评审结论"
+                review.status = "incomplete"
+                review.report_md = f"[{parse_error}]"
+                review.findings = None
+            elif mode == "light" and parsed is None:
                 parse_error = (
                     "评审结果解析失败：既没有可用的结构化 findings，"
                     "报告中也找不到「## 阻塞项」章节或 EGM 评审条目"
                 )
                 review.status = "incomplete"
-                review.report_md = (
-                    f"{report}\n\n[{parse_error}]" if report.strip() else f"[{parse_error}]"
-                )
+                review.report_md = f"{report}\n\n[{parse_error}]"
                 review.findings = None
             else:
                 review.status = "done"

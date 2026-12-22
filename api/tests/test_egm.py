@@ -382,6 +382,9 @@ def test_parse_findings_falls_back_to_severity_marks():
 
     rows = parse_findings("- 🔴 Blocker：没有回滚\n- 🟡 Major：命名\n- 🟢 Nit：错别字")
     assert [r["severity"] for r in rows] == ["Blocker", "Major", "Nit"]
+    # 旧 EGM 报告用复数标题，也要能按 emoji 标记计数
+    old = parse_findings("## 2. 🔴 Blockers（3 项合并去重后）\n- 缺少回滚路径\n")
+    assert old is not None and len(old) == 1 and old[0]["severity"] == "Blocker"
 
 
 def test_parse_findings_light_markdown_blockers():
@@ -592,7 +595,9 @@ async def test_finish_review_explicit_pass_and_unparseable_incomplete(db, seeded
     pass_review = PlanReview(requirement_id=req.id, status="running")
     db.add(pass_review)
     await db.flush()
-    task = SimpleNamespace(requirement_id=req.id, payload={"egm_review_id": pass_review.id})
+    task = SimpleNamespace(
+        requirement_id=req.id, payload={"egm_review_id": pass_review.id, "review_mode": "light"}
+    )
     await runner_api._finish_egm_review(
         db,
         task,
@@ -609,7 +614,9 @@ async def test_finish_review_explicit_pass_and_unparseable_incomplete(db, seeded
     md_review = PlanReview(requirement_id=req.id, status="running")
     db.add(md_review)
     await db.flush()
-    task2 = SimpleNamespace(requirement_id=req.id, payload={"egm_review_id": md_review.id})
+    task2 = SimpleNamespace(
+        requirement_id=req.id, payload={"egm_review_id": md_review.id, "review_mode": "light"}
+    )
     await runner_api._finish_egm_review(
         db,
         task2,
@@ -625,7 +632,9 @@ async def test_finish_review_explicit_pass_and_unparseable_incomplete(db, seeded
     bad_review = PlanReview(requirement_id=req.id, status="running")
     db.add(bad_review)
     await db.flush()
-    task3 = SimpleNamespace(requirement_id=req.id, payload={"egm_review_id": bad_review.id})
+    task3 = SimpleNamespace(
+        requirement_id=req.id, payload={"egm_review_id": bad_review.id, "review_mode": "light"}
+    )
     sent.clear()
     await runner_api._finish_egm_review(
         db,
@@ -646,6 +655,101 @@ def test_blocker_count_severity_is_case_insensitive():
 
     r = PlanReview(requirement_id=1, status="done", findings=[{"severity": "blocker"}, {"severity": "Blocker"}, {"severity": "Major"}])
     assert r.blocker_count == 2
+
+
+async def test_egm_review_clean_report_stays_done_with_none_findings(db, seeded, monkeypatch):
+    """EGM 完整评审历史兼容：干净报告解析不到条目时仍 done，findings=None。"""
+    from types import SimpleNamespace
+
+    from vega.models import PlanReview, Requirement
+    from vega.routers import runner_api
+
+    async def fake_notify(_db, _group, content, *, reason, mention=None):
+        return True
+
+    monkeypatch.setattr(runner_api, "notify", fake_notify)
+    req = Requirement(
+        system_id=seeded["project"].id,
+        code=f"TEST-EGM-C{seeded['person'].id}",
+        title="EGM 干净报告",
+        claimant_id=seeded["person"].id,
+        status="claimed",
+    )
+    db.add(req)
+    await db.flush()
+    review = PlanReview(requirement_id=req.id, status="running")
+    db.add(review)
+    await db.flush()
+    # 历史任务没有 review_mode：缺省按 egm 模式
+    task = SimpleNamespace(requirement_id=req.id, payload={"egm_review_id": review.id})
+    await runner_api._finish_egm_review(
+        db,
+        task,
+        SimpleNamespace(
+            status="done",
+            data={"status": "reviewed", "report_md": "# 评审报告\n\n未发现需要阻塞开工的问题。", "findings": None},
+            error=None,
+        ),
+    )
+    assert review.status == "done"
+    assert review.findings is None and review.blocker_count == 0
+
+    # 空报告即便 data.status=reviewed 也不算通过
+    empty_review = PlanReview(requirement_id=req.id, status="running")
+    db.add(empty_review)
+    await db.flush()
+    task2 = SimpleNamespace(requirement_id=req.id, payload={"egm_review_id": empty_review.id})
+    await runner_api._finish_egm_review(
+        db,
+        task2,
+        SimpleNamespace(status="done", data={"status": "reviewed", "report_md": ""}, error=None),
+    )
+    assert empty_review.status == "incomplete"
+
+
+async def test_egm_review_old_blockers_heading_counts_via_emoji(db, seeded, monkeypatch):
+    """EGM 旧格式报告（🔴 Blockers 标题、无 Severity 标题）应按 emoji 计数而非 incomplete。"""
+    from types import SimpleNamespace
+
+    from vega.models import PlanReview, Requirement
+    from vega.routers import runner_api
+
+    sent: list[dict] = []
+
+    async def fake_notify(_db, _group, content, *, reason, mention=None):
+        sent.append({"content": content, "reason": reason})
+        return True
+
+    monkeypatch.setattr(runner_api, "notify", fake_notify)
+    req = Requirement(
+        system_id=seeded["project"].id,
+        code=f"TEST-EGM-O{seeded['person'].id}",
+        title="EGM 旧格式",
+        claimant_id=seeded["person"].id,
+        status="claimed",
+    )
+    db.add(req)
+    await db.flush()
+    review = PlanReview(requirement_id=req.id, status="running")
+    db.add(review)
+    await db.flush()
+    task = SimpleNamespace(
+        requirement_id=req.id, payload={"egm_review_id": review.id, "review_mode": "egm"}
+    )
+    report = "# EGM 评审报告\n\n## 2. 🔴 Blockers（3 项合并去重后）\n1. 接口契约缺少字段\n"
+    await runner_api._finish_egm_review(
+        db,
+        task,
+        SimpleNamespace(
+            status="done",
+            data={"status": "reviewed", "report_md": report, "findings": None},
+            error=None,
+        ),
+    )
+    assert review.status == "done"
+    assert review.findings and len(review.findings) == 1
+    assert review.blocker_count == 1
+    assert sent and sent[-1]["reason"] == "egm_review_blockers"
 
 
 async def test_review_with_blockers_notifies_and_counts(db, seeded, monkeypatch):
