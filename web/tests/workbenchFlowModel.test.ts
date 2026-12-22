@@ -14,6 +14,7 @@ import {
   sysStageCards,
   sysStages,
   taskStage,
+  visibleSystems,
   type Req,
   type Sys,
   type Task,
@@ -270,4 +271,31 @@ test("返工轮次展示阶段：state 为空时按本轮任务区分开发中/�
     "done",
   );
   assert.equal(reworkPhase({ ...base, rework: { round: 1, state: null } }, 1), "stopped");
+});
+
+test("定稿后 4 系统只保留有任务或方案标明改动的仓，无改动仓不参与列布局", () => {
+  const s1 = makeSys(1, { scope: "change", merge_on: false, deploy_on: false });
+  const s2 = makeSys(2, { scope: "no_change", deploy_on: true });
+  const s3 = makeSys(3, { scope: "change", merge_on: false, deploy_on: false });
+  const s4 = makeSys(4, { scope: "no_change", deploy_on: true });
+  const t1 = makeTask(1, { system_id: 1 });
+  const t3 = makeTask(3, { system_id: 3 });
+  const r = makeReq([t1, t3], { systems: [s1, s2, s3, s4] });
+
+  assert.deepEqual(visibleSystems(r).map((s) => s.id), [1, 3]);
+  // 隐藏仓开启的 merge/deploy 不再撑出阶段列
+  assert.deepEqual(nodeKeys(r), ["doc", "plan", "dev", "review", "ci", "notify"]);
+  assert.deepEqual(multiStages(r, [t1, t3]).map((s) => s.key), nodeKeys(r));
+
+  // 方案标为 change 但本轮还没任务的仓仍可见；返工行只留本轮有任务的仓
+  assert.deepEqual(visibleSystems(makeReq([t1], { systems: [s1, s2, s3, s4] })).map((s) => s.id), [1, 3]);
+  assert.deepEqual(visibleSystems(r, [t3], true).map((s) => s.id), [3]);
+});
+
+test("定稿前没有任务时保留全部关联仓展示", () => {
+  const systems = [1, 2, 3, 4].map((id) => makeSys(id));
+  assert.deepEqual(
+    visibleSystems(makeReq([], { plan_final: false, systems })).map((s) => s.id),
+    [1, 2, 3, 4],
+  );
 });

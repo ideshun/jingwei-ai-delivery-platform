@@ -25,7 +25,6 @@ import {
   multiStageCut,
   multiStages,
   reqStages,
-  reqSystems,
   reworkPhase,
   stageCards,
   stageCut,
@@ -35,6 +34,7 @@ import {
   sysStages,
   taskStage,
   taskSysId,
+  visibleSystems,
   type NodeKey,
   type Req,
   type StageLink,
@@ -658,14 +658,10 @@ function buildRows(
     };
 
     if (isMultiRepo(r)) {
-      const systems = reqSystems(r);
       const multiStageRow = (tasks: Task[], tag: string, reworkRound: number | null): Draft[] => {
-        // 返工轮只画本轮有任务的仓，不留待开发空子行
-        const activeSystems =
-          reworkRound === null
-            ? systems
-            : systems.filter((sys) => tasks.some((t) => taskSysId(t, r) === sys.id));
         const view = tasks === r.tasks ? r : { ...r, tasks };
+        // 返工轮只画本轮有任务的仓，不留待开发空子行；其余行隐藏定稿后的无改动仓
+        const activeSystems = visibleSystems(view, tasks, reworkRound !== null);
         const rowKey = `${r.id}:${tag || "0"}`;
         const devExpert = (sys: Sys) => {
           const proj = projects.find((p) => p.id === sys.id);

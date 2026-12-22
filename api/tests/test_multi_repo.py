@@ -14,6 +14,7 @@ from vega.models import (
     DevGroup,
     DevTask,
     Requirement,
+    RequirementDoc,
     RequirementSystem,
     RunnerTask,
     System,
@@ -514,6 +515,55 @@ async def test_finalize_only_creates_tasks_for_changed_systems(client, db, seede
         select(DevTask).where(DevTask.requirement_id == req_id, DevTask.system_id == svc2.id)
     )
     assert skipped is None
+    await _drain_runner_tasks(db, req_id)
+
+
+async def test_workbench_marks_scope_for_unchanged_systems(client, db, seeded):
+    """4 系统方案 2 个无改动：工作台给系统标 scope，定稿前全 unknown、定稿后无改动仓 no_change。"""
+    await _as_person(client, db, seeded)
+    proj = seeded["project"]
+    svc2 = await _add_system(db, seeded["group"], path="team/svc2", name="svc2", prefix="SVC2")
+    svc3 = await _add_system(db, seeded["group"], path="team/svc3", name="svc3", prefix="SVC3")
+    svc4 = await _add_system(db, seeded["group"], path="team/svc4", name="svc4", prefix="SVC4")
+    await db.commit()
+    r = await client.post(
+        "/api/requirements",
+        json={
+            "system_id": proj.id,
+            "title": "工作台隐藏无改动仓",
+            "system_ids": [svc2.id, svc3.id, svc4.id],
+        },
+    )
+    req_id = r.json()["id"]
+    await client.post(f"/api/requirements/{req_id}/claim")
+    db.add(RequirementDoc(requirement_id=req_id, filename="需求.md", version=1, is_final=True, content=b"x"))
+    await db.commit()
+
+    async def workbench_row():
+        data = (await client.get("/api/workbench", params={"system_id": proj.id})).json()
+        return next(x for x in data["requirements"] if x["id"] == req_id)
+
+    before = await workbench_row()
+    assert before["plan_final"] is False
+    assert [s["scope"] for s in before["systems"]] == ["unknown"] * 4
+
+    plan = (
+        "## 3. 改动点（按仓库）\n"
+        "### team/repo（主仓）\n- 是否有改动：是\n**1) a.java** — 新增接口\n"
+        "### team/svc2（关联仓）\n- 是否有改动：否（无改动）\n本仓无需修改。\n"
+        "### team/svc3（关联仓）\n- 是否有改动：是\n**1) c.ts** — 新增组件\n"
+        "### team/svc4（关联仓）\n- 是否有改动：否（无改动）\n本仓无需修改。\n"
+    )
+    await _finalize(client, db, req_id, plan)
+    after = await workbench_row()
+    assert after["plan_final"] is True
+    assert {s["id"]: s["scope"] for s in after["systems"]} == {
+        proj.id: "change",
+        svc2.id: "no_change",
+        svc3.id: "change",
+        svc4.id: "no_change",
+    }
+    assert {t["system_id"] for t in after["tasks"]} == {proj.id, svc3.id}
     await _drain_runner_tasks(db, req_id)
 
 
