@@ -226,6 +226,25 @@ class GitlabClient:
         r.raise_for_status()
         return True
 
+    async def branch_head_sha(
+        self, client: httpx.AsyncClient, project_id: int, ref: str
+    ) -> str | None:
+        """分支或 tag 当前指向的 commit sha（先按分支查、再按 tag 查；都不存在返回 None）。"""
+        encoded = quote(ref, safe="")
+        for kind in ("branches", "tags"):
+            r = await client.get(
+                f"{self.api}/projects/{project_id}/repository/{kind}/{encoded}",
+                headers=self._headers(),
+            )
+            if r.status_code == 404:
+                continue
+            r.raise_for_status()
+            data = r.json()
+            commit = data.get("commit") or {}
+            sha = commit.get("id") or data.get("target")
+            return str(sha) if sha else None
+        return None
+
     async def compare_refs(
         self, client: httpx.AsyncClient, project_id: int, from_ref: str, to_ref: str
     ) -> dict:
@@ -364,6 +383,16 @@ class GitlabClient:
         """MR 关联 pipeline（13.12），按 sha 前缀匹配取本提交的。"""
         r = await self._get(client,
             f"{self.api}/projects/{project_id}/merge_requests/{mr_iid}/pipelines", headers=self._headers()
+        )
+        r.raise_for_status()
+        return r.json()
+
+    async def close_mr(self, client: httpx.AsyncClient, project_id: int, mr_iid: int) -> dict:
+        """关闭 MR（state_event=close）：返工新 MR 建好后取代旧 open MR。"""
+        r = await client.put(
+            f"{self.api}/projects/{project_id}/merge_requests/{mr_iid}",
+            json={"state_event": "close"},
+            headers=self._headers(),
         )
         r.raise_for_status()
         return r.json()

@@ -102,6 +102,8 @@ LIGHT_REVIEW_PROMPT = """你是资深架构评审，只做一轮设计评审（�
 
 设计文档：{design}
 
+{baseline}
+
 要求：
 1. 先用 Read 读设计文档；需要核对实现时，用 Read/Grep 看下面列出的各仓检出目录：
 {repo}
@@ -130,6 +132,7 @@ EGM_REVIEW_RULES = """[经纬AI研发交付平台无头运行适配]
 1) 执行 preset 1（uninterrupted）：五个阶段一次跑完，全程不要向用户提问——这是无头运行，没有人能回答。
 2) 设计文档：{target}。代码库检出如下，需要核对实现时逐个读：
 {repo}
+{baseline}
    设计跨多个仓库时，每个仓都要核对其中的改动点，并检查「接口契约」在各仓之间是否一致
    （字段名、调用方向、兼容策略）；只核对了部分仓的结论要标注未核实。
 3) 所有报告写到产物目录 {art}，不要写进代码库；代码库只读，不要修改、不要 commit、不要 push。
@@ -234,6 +237,19 @@ def _resolve_base_ref(git_dir: str, base: str) -> tuple[str, bool]:
         if _git("--git-dir", git_dir, "rev-parse", "--verify", "--quiet", f"{ref}^{{commit}}", check=False).strip():
             return ref, is_tag
     raise RuntimeError(f"基准分支/tag 不存在：{base}")
+
+
+def _resolve_commit_ref(git_dir: str, ref: str) -> str:
+    """把分支名/tag 名/commit sha 解析成可用于 worktree 检出的 ref；分支优先于 tag。"""
+    for prefix in ("refs/heads/", "refs/tags/"):
+        cand = f"{prefix}{ref}"
+        if _git("--git-dir", git_dir, "rev-parse", "--verify", "--quiet", f"{cand}^{{commit}}", check=False).strip():
+            return cand
+    try:
+        _git("--git-dir", git_dir, "cat-file", "-e", f"{ref}^{{commit}}")
+    except RuntimeError as exc:
+        raise RuntimeError(f"基准 ref/commit 不存在：{ref}") from exc
+    return ref
 
 
 def _claude_config_dir() -> str:
@@ -1089,6 +1105,7 @@ class Runner:
         wt = wd / "worktrees" / f"task-{payload['dev_task_id']}"
         branch = payload["branch"]
         base = payload.get("base_branch") or payload["default_branch"]
+        base_sha = (payload.get("base_sha") or "").strip()
 
         # 同一仓库的 clone/fetch/worktree 串行（git 自己会抢 ref/index 锁）；
         # claude 在各自 worktree 里跑，不受这把锁约束
@@ -1112,9 +1129,27 @@ class Runner:
 
             # ③ worktree 用 detached HEAD：并发任务的 worktree 各自锁着分支的话，
             #    常驻仓库 fetch --prune 全部 heads 会被 git 以「branch checked out」拒绝。
-            #    基准既可能是分支也可能是 tag（同名优先分支），解析成完整 ref 再检出
-            base_ref, base_is_tag = _resolve_base_ref(git_dir, base)
+            #    返工接续优先按 base_sha 精确检出（上一轮 MR 的 head），否则沿用基准分支/tag。
+            if base_sha:
+                await self._ensure_commit(repo_dir, git_dir, payload, base_sha)
+                base_ref = base_sha
+                base_is_tag = False
+            else:
+                base_ref, base_is_tag = _resolve_base_ref(git_dir, base)
             _git("--git-dir", git_dir, "worktree", "add", "--detach", str(wt), base_ref)
+            # preflight：worktree 必须真的落在期望的基线上，不匹配直接失败（绝不降级 master）
+            try:
+                expected_sha = base_sha or _git(
+                    "--git-dir", git_dir, "rev-parse", f"{base_ref}^{{commit}}"
+                ).strip()
+            except RuntimeError:
+                expected_sha = base_sha
+            actual_sha = _git("rev-parse", "HEAD", cwd=str(wt)).strip()
+            if expected_sha and actual_sha != expected_sha:
+                _git("--git-dir", git_dir, "worktree", "remove", "--force", str(wt), check=False)
+                raise RuntimeError(
+                    f"worktree 基线 preflight 失败：期望 {expected_sha}，实际 {actual_sha}"
+                )
 
         _git("config", "user.name", "经纬AI研发交付平台 Agent", cwd=str(wt))
         _git("config", "user.email", "vega@runner.local", cwd=str(wt))
@@ -1198,6 +1233,22 @@ class Runner:
         async with self._repo_lock(payload["git_http_url"]):
             _git("--git-dir", git_dir, "worktree", "remove", "--force", str(wt))
         await self._result(task_id, "done", data={"status": "pushed", "branch": branch, "commits": commits})
+
+    async def _ensure_commit(self, repo_dir: Path, git_dir: str, payload: dict, sha: str) -> None:
+        """确保 commit 存在于常驻仓库：本地没有就尝试从带 token 的远端按 sha 拉取。"""
+        try:
+            _git("--git-dir", git_dir, "cat-file", "-e", f"{sha}^{{commit}}")
+            return
+        except RuntimeError:
+            pass
+        authed = self._with_token(payload["git_http_url"], payload.get("git_token", ""))
+        try:
+            _git("fetch", "--no-tags", authed, sha, cwd=str(repo_dir))
+            _git("--git-dir", git_dir, "cat-file", "-e", f"{sha}^{{commit}}")
+        except RuntimeError as exc:
+            raise RuntimeError(
+                f"base_sha {sha} 在仓库中不存在且无法从远端获取：{exc}"
+            ) from exc
 
     @staticmethod
     def _with_token(url: str, token: str) -> str:
@@ -1411,7 +1462,11 @@ class Runner:
             if new_branch:
                 _git("--git-dir", git_dir, "worktree", "add", "-B", new_branch, str(wt), f"refs/heads/{ref}")
             else:
-                _git("--git-dir", git_dir, "worktree", "add", "--detach", str(wt), f"refs/heads/{ref}")
+                # ref 可以是分支名、tag 名，也可以是 commit sha：统一解析后再 detach 检出
+                _git(
+                    "--git-dir", git_dir, "worktree", "add", "--detach", str(wt),
+                    _resolve_commit_ref(git_dir, ref),
+                )
         try:
             yield wt, repo
         finally:
@@ -1443,6 +1498,36 @@ class Runner:
             return None
         return data
 
+    @staticmethod
+    def _review_baseline_text(prepared: list[dict]) -> str:
+        """评审 prompt 的基线段落：每仓 path@sha + 上一轮 MR 改动文件清单。"""
+        lines = ["## 评审基线"]
+        if prepared:
+            for p in prepared:
+                path = p.get("path") or p.get("name") or "?"
+                sha = p.get("sha") or "?"
+                lines.append(f"- {path}@{sha}（检出目录：{p['wt']}）")
+        else:
+            lines.append("- （未检出代码库）")
+        prevs = [p for p in prepared if p.get("previous_mr")]
+        if prevs:
+            lines.append("上一轮 MR 已包含改动文件清单：")
+            for p in prevs:
+                pm = p["previous_mr"]
+                files = pm.get("changed_files") or []
+                lines.append(
+                    f"- {p.get('path') or p.get('name')}：MR !{pm.get('mr_iid')}"
+                    f"（分支 {pm.get('branch')}@{pm.get('sha')}）"
+                )
+                if files:
+                    lines.extend(f"  - {f}" for f in files)
+                else:
+                    lines.append("  - （未获取到改动文件清单）")
+        lines.append(
+            "判断设计声称「已落地/保留」时按该基线核对，不要按默认分支 HEAD 判断。"
+        )
+        return "\n".join(lines)
+
     async def _exec_egm_review(self, task_id: int, payload: dict) -> None:
         """Goldfish 方案评审：独立 worktree 里只读代码，报告落产物目录。
 
@@ -1462,7 +1547,12 @@ class Runner:
             prepared: list[dict] = []
             for r in self._repos(payload):
                 try:
-                    ref = r.get("default_branch") or payload.get("default_branch")
+                    ref = (
+                        r.get("base_sha")
+                        or r.get("base_ref")
+                        or r.get("default_branch")
+                        or payload.get("default_branch")
+                    )
                     if not ref:
                         raise RuntimeError(f"仓库 {r.get('path') or r.get('name')} 缺少默认分支")
                     wt, repo = await stack.enter_async_context(
@@ -1473,7 +1563,11 @@ class Runner:
                             tag=f"egm-review-{r.get('system_id') or 'repo'}",
                         )
                     )
-                    prepared.append({**r, "wt": str(wt), "repo": str(repo)})
+                    try:
+                        sha = _git("rev-parse", "HEAD", cwd=str(wt)).strip()
+                    except Exception:  # noqa: BLE001 非 git 目录/取不到 HEAD 时退回声明的 base_sha
+                        sha = r.get("base_sha") or ""
+                    prepared.append({**r, "wt": str(wt), "repo": str(repo), "sha": sha})
                 except Exception:  # noqa: BLE001 单仓不可读不该拖垮整轮评审
                     log.warning("评审 worktree 不可用：%s", r.get("path"), exc_info=True)
             listing = (
@@ -1484,11 +1578,14 @@ class Runner:
                 )
                 or "（未检出代码库，仅审设计文档本身）"
             )
+            baseline = self._review_baseline_text(prepared)
             if light:
-                prompt = LIGHT_REVIEW_PROMPT.format(design=design, art=art, repo=listing)
+                prompt = LIGHT_REVIEW_PROMPT.format(
+                    design=design, art=art, repo=listing, baseline=baseline
+                )
             else:
                 prompt = f"/egm:egm-review {design}\n\n" + EGM_REVIEW_RULES.format(
-                    target=design, repo=listing, art=art
+                    target=design, repo=listing, art=art, baseline=baseline
                 )
 
             env = payload["claude_env"]
@@ -1517,6 +1614,14 @@ class Runner:
                 await self._emit(task_id, evt)
 
         report = self._read_artifact(art / "consolidated_review_report.md")
+        baseline_header = "、".join(
+            f"{p.get('path') or p.get('name')}@{p.get('sha')}"
+            for p in prepared
+            if p.get("sha")
+        )
+        if report and baseline_header:
+            # 报告头部写明本次评审依据的基线，便于人工核对结论对应的提交
+            report = f"评审基线：{baseline_header}\n\n{report}"
         data: dict = {
             "status": "reviewed" if report else "incomplete",
             "report_md": report or final or "".join(chunks),

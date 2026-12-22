@@ -31,7 +31,7 @@ from ..models import (
 )
 from ..numbering import gen_session_id
 from ..queue import enqueue
-from ..bug_feedback import mr_target_branch, task_base_branch
+from ..bug_feedback import mr_target_branch, previous_mr_baseline, task_base_branch
 from ..plan_scope import NO_CHANGE, UNKNOWN, parse_plan_scope
 from ..schemas import DevTaskOut
 from .requirements import _can_open, _linked_systems  # 需求详情可见性与多仓关联共用同一口径
@@ -412,13 +412,18 @@ async def _branch_config_error(
     target_branch: str | None,
     group: DevGroup,
     project: System,
+    *,
+    rework_continue: bool = False,
 ) -> str | None:
-    """入队前校验 worktree 基准与 MR 目标同源；tag 基准/显式环境变量例外。"""
+    """入队前校验 worktree 基准与 MR 目标同源；tag 基准/显式环境变量/返工接续例外。"""
     if not base_branch:
         return "开发基准分支为空"
     if not target_branch:
         return "MR 目标分支为空"
     if base_branch != target_branch:
+        if rework_continue:
+            # 返工接续的是上一轮 MR 的 source 分支（与 MR 目标不同）——这是预期场景
+            return None
         if os.environ.get("VEGA_ALLOW_BASE_TARGET_DIVERGE") == "1":
             return None
         if await _is_tag_base(group, project, base_branch):
@@ -428,7 +433,12 @@ async def _branch_config_error(
 
 
 async def enqueue_dev_task(
-    db: AsyncSession, task: DevTask, req: Requirement, project: System, group: DevGroup
+    db: AsyncSession,
+    task: DevTask,
+    req: Requirement,
+    project: System,
+    group: DevGroup,
+    base_baseline: dict | None = None,
 ) -> tuple[str | None, str | None]:
     """构造每任务独立的 prompt/分支并入队（confirm 自动入池与手工派发共用）。
 
@@ -438,9 +448,21 @@ async def enqueue_dev_task(
     # 任务所属仓优先：多仓需求下调用方可能仍按需求主仓传 project
     if task.system_id and project.id != task.system_id:
         project = await db.get(System, task.system_id) or project
-    base_branch = task_base_branch(req, project)
+    fallback_base = task_base_branch(req, project)
+    baseline = base_baseline
+    if baseline is None:
+        # 手工派发/定时补派等入口没显式传基线时，同样按该需求该仓最近一轮 MR 派生
+        baseline = await previous_mr_baseline(db, req, project, group)
+    base_branch = (baseline or {}).get("base_branch") or fallback_base
+    base_sha = (baseline or {}).get("base_sha") or None
     target_branch = mr_target_branch(req, project)
-    branch_err = await _branch_config_error(base_branch, target_branch, group, project)
+    branch_err = await _branch_config_error(
+        base_branch,
+        target_branch,
+        group,
+        project,
+        rework_continue=bool(base_sha),
+    )
     if branch_err:
         task.dispatch_error = f"分支配置错误：{branch_err}"
         return None, task.dispatch_error
@@ -481,6 +503,15 @@ async def enqueue_dev_task(
         if task.scope
         else ""
     )
+    baseline_line = f"，基线提交 {base_sha}" if base_sha else ""
+    rework_section = ""
+    if baseline:
+        prev_iid = baseline.get("mr_iid") or baseline.get("merged_mr_iid")
+        rework_section = (
+            "\n## 返工接续\n"
+            f"本轮为返工，上一轮改动已在 `{base_branch}@{base_sha}`（MR !{prev_iid}）。"
+            "本轮必须基于该基线增量修改；不要重做上一轮已落地内容；只改本次评审问题涉及范围。\n"
+        )
     prompt = f"""你是开发工程师，负责实现以下开发任务。
 
 {GIT_RULES}
@@ -488,9 +519,9 @@ async def enqueue_dev_task(
 任务编号：{task.code}
 任务：{task.title or req.title}
 需求编号：{req.code}《{req.title}》
-项目：{project.path}（基准分支 {base_branch}，工作分支 {branch}，已为你准备好 worktree）
+项目：{project.path}（基准分支 {base_branch}{baseline_line}，工作分支 {branch}，已为你准备好 worktree）
 {repo_section}
-{scope_lines}{boundary}
+{scope_lines}{boundary}{rework_section}
 ## 接口契约
 {contract or '（无跨仓接口变化）'}
 
@@ -515,6 +546,7 @@ async def enqueue_dev_task(
         "git_http_url": f"{group.gitlab_base_url.rstrip('/')}/{project.path}.git",
         "default_branch": project.default_branch,
         "base_branch": base_branch,
+        "base_sha": base_sha,
         "branch": branch,
         "expect_change": expect_change,
         "prompt": prompt,
@@ -534,6 +566,11 @@ async def enqueue_dev_task(
         "am_agent": project.am_agent_id or (gm.am_agent_id if gm else None) or "",
         "prompt_sha": hashlib.sha256(prompt.encode("utf-8")).hexdigest()[:16],
         "session_id": payload["session_id"],
+        "base_branch": base_branch,
+        "base_sha": base_sha,
+        "continued_from_mr": (baseline or {}).get("mr_iid")
+        or (baseline or {}).get("merged_mr_iid"),
+        "parent_task_id": (baseline or {}).get("task_id"),
     }
     await enqueue(
         db,
