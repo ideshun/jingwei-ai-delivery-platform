@@ -7,6 +7,7 @@ import { toast } from "../ui/toast";
 import { Button } from "../components/motion/button/index";
 import { Tooltip } from "../components/motion/tooltip";
 import { Tabs, TabsList, TabsTrigger } from "../components/motion/tabs";
+import { fillDays, normalizeStats, range, type Day, type Row, type Stats } from "./codeStatsModel";
 
 /**
  * 工作台 · 代码统计：读每日落库的 DailyStat / FileStat，按区间聚合。
@@ -14,62 +15,18 @@ import { Tabs, TabsList, TabsTrigger } from "../components/motion/tabs";
  * 默认今天；「拉取数据」按当前区间现采（看当天、补历史都靠它）。
  */
 
-interface Row {
-  commits: number;
-  additions: number;
-  deletions: number;
-}
-
-interface Day extends Row {
-  date: string;
-}
-
-interface Stats {
-  start: string;
-  end: string;
-  totals: Row & { people: number; systems: number };
-  people: (Row & { person_id: number | null; name: string; matched: boolean })[];
-  systems: (Row & { system_id: number; path: string })[];
-  hot_files: (Row & { system_id: number; system: string; path: string })[];
-  daily: Day[];
-}
-
-const iso = (d: Date) =>
-  `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
-
-function range(kind: string): [string, string] {
-  const today = new Date();
-  const back = (n: number) => {
-    const d = new Date(today);
-    d.setDate(d.getDate() - n);
-    return d;
-  };
-  if (kind === "yesterday") return [iso(back(1)), iso(back(1))];
-  if (kind === "week") return [iso(back(6)), iso(today)];
-  if (kind === "month") return [iso(back(29)), iso(today)];
-  return [iso(today), iso(today)];
-}
-
-/** 区间里没有提交的日子也要画出来，否则趋势图的 x 轴会撒谎。 */
-function fillDays(start: string, end: string, daily: Day[]): Day[] {
-  const byDate = new Map(daily.map((d) => [d.date, d]));
-  const out: Day[] = [];
-  const d = new Date(`${start}T00:00:00`);
-  const last = new Date(`${end}T00:00:00`);
-  while (d <= last && out.length < 62) {
-    const key = iso(d);
-    out.push(byDate.get(key) || { date: key, commits: 0, additions: 0, deletions: 0 });
-    d.setDate(d.getDate() + 1);
-  }
-  return out;
-}
-
 /** 趋势线：一条序列一个色，10% 面积衬底 + 2px 线；悬停出十字线和数值。 */
 function TrendChart({ days }: { days: Day[] }) {
   const { t } = useTranslation();
   const ref = useRef<HTMLDivElement>(null);
   const [w, setW] = useState(880);
   const [hover, setHover] = useState<number | null>(null);
+  const list = (Array.isArray(days) ? days : []).map((d) => ({
+    date: typeof d?.date === "string" ? d.date : "",
+    commits: Number.isFinite(d?.commits) ? Number(d.commits) : 0,
+    additions: Number.isFinite(d?.additions) ? Number(d.additions) : 0,
+    deletions: Number.isFinite(d?.deletions) ? Number(d.deletions) : 0,
+  }));
 
   useEffect(() => {
     const el = ref.current;
@@ -95,20 +52,20 @@ function TrendChart({ days }: { days: Day[] }) {
   const B = 26;
   const iw = Math.max(60, w - L - R);
   const ih = H - T - B;
-  const max = Math.max(1, ...days.map((d) => d.commits));
-  const stepX = days.length > 1 ? iw / (days.length - 1) : 0;
-  const x = (i: number) => L + (days.length > 1 ? i * stepX : iw / 2);
+  const max = Math.max(1, ...list.map((d) => d.commits));
+  const stepX = list.length > 1 ? iw / (list.length - 1) : 0;
+  const x = (i: number) => L + (list.length > 1 ? i * stepX : iw / 2);
   const y = (v: number) => T + ih - (v / max) * ih;
-  const path = days.map((d, i) => `${i ? "L" : "M"}${x(i).toFixed(1)},${y(d.commits).toFixed(1)}`).join(" ");
-  const last = days[days.length - 1];
+  const path = list.map((d, i) => `${i ? "L" : "M"}${x(i).toFixed(1)},${y(d.commits).toFixed(1)}`).join(" ");
+  const last = list[list.length - 1] ?? { date: "", commits: 0, additions: 0, deletions: 0 };
   const ticks = [...new Set([max, Math.round(max / 2), 0])]; // max=1 时 1 和 round(.5) 重复，key 撞了会残留节点
-  const labelEvery = Math.max(1, Math.ceil((days.length - 1) / 4));
-  const hd = hover != null ? days[hover] : null;
+  const labelEvery = Math.max(1, Math.ceil((list.length - 1) / 4));
+  const hd = hover != null ? list[hover] : null;
 
   return (
     // 容器必须常驻：数据没到时若整块换成 Empty，ref 挂不上，测量用的 effect 再也不会跑
     <div className="cs-trend" ref={ref}>
-      {!days.length ? (
+      {!list.length ? (
         <div className="py-10 text-center text-sm text-muted-foreground">
           {t("codeStats.emptyRange")}
         </div>
@@ -120,7 +77,7 @@ function TrendChart({ days }: { days: Day[] }) {
         onMouseMove={(e) => {
           const box = e.currentTarget.getBoundingClientRect();
           const i = Math.round((e.clientX - box.left - L) / (stepX || 1));
-          setHover(Math.max(0, Math.min(days.length - 1, i)));
+          setHover(Math.max(0, Math.min(list.length - 1, i)));
         }}
         onMouseLeave={() => setHover(null)}
       >
@@ -132,22 +89,22 @@ function TrendChart({ days }: { days: Day[] }) {
             </text>
           </g>
         ))}
-        {days.map((d, i) =>
-          i % labelEvery === 0 || i === days.length - 1 ? (
+        {list.map((d, i) =>
+          i % labelEvery === 0 || i === list.length - 1 ? (
             <text key={d.date} className="cs-axis" x={x(i)} y={H - 8} textAnchor="middle">
               {d.date.slice(5)}
             </text>
           ) : null
         )}
-        <path className="cs-area" d={`${path} L${x(days.length - 1)},${y(0)} L${x(0)},${y(0)} Z`} />
+        <path className="cs-area" d={`${path} L${x(list.length - 1)},${y(0)} L${x(0)},${y(0)} Z`} />
         <path className="cs-line" d={path} />
         {hd && hover != null && (
           <line className="cs-cross" x1={x(hover)} x2={x(hover)} y1={T} y2={T + ih} />
         )}
-        <circle className="cs-dot" cx={x(days.length - 1)} cy={y(last.commits)} r={4} />
+        <circle className="cs-dot" cx={x(list.length - 1)} cy={y(last.commits)} r={4} />
         <text
           className="cs-axis"
-          x={x(days.length - 1) - 8}
+          x={x(list.length - 1) - 8}
           y={y(last.commits) - 10}
           textAnchor="end"
           style={{ fill: "var(--ink-2)", fontWeight: 600 }}
@@ -197,14 +154,20 @@ function RankBars({
 }) {
   const { t } = useTranslation();
   const unitText = unit ?? t("codeStats.unitCommits");
-  if (!items.length) {
+  const rows = (Array.isArray(items) ? items : [])
+    .filter(Boolean)
+    .map((it) => ({
+      label: typeof it.label === "string" ? it.label : String(it.label ?? ""),
+      value: Number.isFinite(it.value) ? Number(it.value) : 0,
+    }));
+  if (!rows.length) {
     return <div className="py-5 text-center text-sm text-muted-foreground">{emptyText}</div>;
   }
-  const max = Math.max(1, ...items.map((i) => i.value));
+  const max = Math.max(1, ...rows.map((i) => i.value));
   return (
     <div className={wide ? "cs-bars cs-bars-wide" : "cs-bars"}>
-      {items.map((it, i) => (
-        <div className="cs-bar-row" key={it.label}>
+      {rows.map((it, i) => (
+        <div className="cs-bar-row" key={`${it.label}:${i}`}>
           <span className="cs-bar-name">
             <Tooltip content={it.label}>
               <span>
@@ -251,7 +214,10 @@ export default function CodeStats({ groupId, projectId }: { groupId?: number; pr
     dataIndex: key,
     align: "right" as const,
     width: 110,
-    render: (n: number) => (n ?? 0).toLocaleString(loc),
+    render: (n: number) => {
+      const v = Number(n);
+      return (Number.isFinite(v) ? v : 0).toLocaleString(loc);
+    },
   });
   const [kind, setKind] = useState("today");
   const [personId, setPersonId] = useState<number | undefined>();
@@ -263,7 +229,13 @@ export default function CodeStats({ groupId, projectId }: { groupId?: number; pr
 
   useEffect(() => {
     api<any[]>("/api/people")
-      .then(setPeople)
+      .then((list) =>
+        setPeople(
+          Array.isArray(list)
+            ? list.filter((p) => p && typeof p === "object" && p.id != null)
+            : [],
+        ),
+      )
       .catch(() => {});
   }, []);
 
@@ -276,7 +248,7 @@ export default function CodeStats({ groupId, projectId }: { groupId?: number; pr
     if (projectId) p.set("system_id", String(projectId));
     if (personId) p.set("person_id", String(personId));
     api<Stats>(`/api/code-stats?${p}`)
-      .then((d) => alive && setData(d))
+      .then((d) => alive && setData(normalizeStats(d)))
       .catch(() => alive && setData(null))
       .finally(() => alive && setLoading(false));
     return () => {
@@ -295,7 +267,7 @@ export default function CodeStats({ groupId, projectId }: { groupId?: number; pr
     setPulling(true);
     try {
       const d = await api<any>(`/api/code-stats/collect?${p}`, { method: "POST" });
-      toast.success(t("codeStats.collected", { days: d.days, rows: d.rows, files: d.files }));
+      toast.success(t("codeStats.collected", { days: d?.days ?? 0, rows: d?.rows ?? 0, files: d?.files ?? 0 }));
       setTick((t) => t + 1);
     } catch (e: any) {
       toast.error(e.message);
@@ -311,7 +283,7 @@ export default function CodeStats({ groupId, projectId }: { groupId?: number; pr
   );
   const peak = useMemo(() => Math.max(0, ...days.map((d) => d.commits)), [days]);
   const hotMax = useMemo(
-    () => Math.max(1, ...(data?.hot_files || []).map((f) => f.commits)),
+    () => Math.max(1, ...(Array.isArray(data?.hot_files) ? data!.hot_files : []).map((f) => f.commits)),
     [data]
   );
 
@@ -346,7 +318,7 @@ export default function CodeStats({ groupId, projectId }: { groupId?: number; pr
           onChange={(v) => setPersonId(v == null ? undefined : Number(v))}
           clearable
           placeholder={t("codeStats.personPlaceholder")}
-          options={people.map((p) => ({ value: p.id, label: p.name }))}
+          options={people.map((p) => ({ value: p.id, label: String(p.name ?? "") }))}
           className="w-[180px]"
         />
         {isAdmin() && (
@@ -357,7 +329,7 @@ export default function CodeStats({ groupId, projectId }: { groupId?: number; pr
         {data && (
           <span className="text-[12px] text-muted-foreground">
             {data.start} ~ {data.end}
-            {data.totals.commits === 0 && t("codeStats.noDataHint")}
+            {(data.totals?.commits ?? 0) === 0 && t("codeStats.noDataHint")}
           </span>
         )}
       </div>
@@ -381,12 +353,12 @@ export default function CodeStats({ groupId, projectId }: { groupId?: number; pr
       {personId ? (
         <Section
           title={t("codeStats.personProjects")}
-          hint={t("codeStats.projectCountHint", { n: data?.systems.length || 0 })}
+          hint={t("codeStats.projectCountHint", { n: data?.systems?.length || 0 })}
         >
           <RankBars
             wide
             emptyText={t("codeStats.noCommits")}
-            items={(data?.systems || []).map((p) => ({ label: p.path, value: p.commits }))}
+            items={(Array.isArray(data?.systems) ? data!.systems : []).map((p) => ({ label: String(p.path ?? ""), value: p.commits }))}
           />
         </Section>
       ) : (
@@ -396,10 +368,10 @@ export default function CodeStats({ groupId, projectId }: { groupId?: number; pr
               <RankBars
                 medal
                 emptyText={t("codeStats.noCommits")}
-                items={(data?.people || [])
+                items={(Array.isArray(data?.people) ? data!.people : [])
                   .slice(0, 10)
                   .map((p) => ({
-                    label: p.matched ? p.name : t("codeStats.unmatched", { name: p.name }),
+                    label: p.matched ? String(p.name ?? "") : t("codeStats.unmatched", { name: String(p.name ?? "") }),
                     value: p.commits,
                   }))}
               />
@@ -410,12 +382,12 @@ export default function CodeStats({ groupId, projectId }: { groupId?: number; pr
                 emptyText={t("codeStats.noCommits")}
                 unit={t("codeStats.unitLines")}
                 fmt={(v) => `+${v.toLocaleString(loc)}`}
-                items={(data?.people || [])
+                items={(Array.isArray(data?.people) ? data!.people : [])
                   .slice()
                   .sort((a, b) => b.additions - a.additions)
                   .slice(0, 10)
                   .map((p) => ({
-                    label: p.matched ? p.name : t("codeStats.unmatched", { name: p.name }),
+                    label: p.matched ? String(p.name ?? "") : t("codeStats.unmatched", { name: String(p.name ?? "") }),
                     value: p.additions,
                   }))}
               />
@@ -423,13 +395,13 @@ export default function CodeStats({ groupId, projectId }: { groupId?: number; pr
           </div>
           <Section
             title={t("codeStats.distribution")}
-            hint={t("codeStats.distributionHint", { n: data?.systems.length || 0 })}
+            hint={t("codeStats.distributionHint", { n: data?.systems?.length || 0 })}
           >
             <RankBars
               wide
               medal
               emptyText={t("codeStats.noCommits")}
-              items={(data?.systems || []).map((p) => ({ label: p.path, value: p.commits }))}
+              items={(Array.isArray(data?.systems) ? data!.systems : []).map((p) => ({ label: String(p.path ?? ""), value: p.commits }))}
             />
           </Section>
         </>
@@ -440,7 +412,7 @@ export default function CodeStats({ groupId, projectId }: { groupId?: number; pr
           <DataTable
             rowKey={(r: any) => `${r.system_id}:${r.path}`}
             loading={loading}
-            dataSource={data?.hot_files || []}
+            dataSource={Array.isArray(data?.hot_files) ? data.hot_files : []}
             className="rounded-none border-0 bg-transparent"
             emptyText={t("common.noData")}
             columns={[
@@ -478,7 +450,7 @@ export default function CodeStats({ groupId, projectId }: { groupId?: number; pr
         <DataTable<Day>
           rowKey="date"
           loading={loading}
-          dataSource={data?.daily || []}
+          dataSource={Array.isArray(data?.daily) ? data.daily : []}
           className="rounded-none border-0 bg-transparent"
           emptyText={t("common.noData")}
           columns={[

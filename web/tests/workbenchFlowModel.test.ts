@@ -1,10 +1,12 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import {
+  flowCls,
   latestPlanReview,
   multiStageCut,
   multiStages,
   nodeKeys,
+  normalizeReq,
   planReviewMode,
   planReviewState,
   reqStages,
@@ -16,6 +18,7 @@ import {
   sysForkKeys,
   sysStageCards,
   sysStages,
+  taskBad,
   taskStage,
   visibleSystems,
   type Req,
@@ -358,4 +361,96 @@ test("no_change 仓即使带历史任务也被过滤，且不影响阶段状态�
   assert.equal(stages.find((s) => s.key === "merge")?.state, "idle");
   const cut = multiStageCut(r, [t1, stale], stages);
   assert.equal(stages[cut].key, "dev");
+});
+
+test("normalizeReq 兜底缺失/null/类型不符/未知枚举，模型函数不抛错", () => {
+  const malformed = normalizeReq({
+    id: "7",
+    title: null,
+    req_type: "unknown-type",
+    status: null,
+    systems: [
+      null,
+      { id: 2, name: null, scope: "whatever", review_on: "yes", merge_on: 1, deploy_on: true },
+      { name: "缺少 id" },
+    ],
+    owners: "not-an-array",
+    deploy: { environment: "prod", sha: null, at: 123 },
+    test: { status: 1, pass_rate: "x" },
+    rework: { round: "2", state: 99 },
+    plan_reviews: [null, { id: "3", status: "weird", blockers: "2", created_at: 5 }],
+    iteration_branches: { a: 1, b: "main" },
+    tasks: [
+      null,
+      "bad-task",
+      {
+        id: 1,
+        code: 99,
+        status: "weird-status",
+        mr: { verdict: {}, gate: 123, issues: "x" },
+        agents: "oops",
+        system_id: "2",
+        rework_round: "1",
+      },
+    ],
+  });
+  assert.equal(malformed.id, 7);
+  assert.equal(malformed.title, "");
+  assert.equal(malformed.req_type, "requirement");
+  assert.equal(malformed.status, "claimed");
+  assert.equal(malformed.owners.length, 0);
+  assert.equal(malformed.systems?.length, 1);
+  assert.equal(malformed.systems?.[0].scope, "unknown");
+  assert.equal(malformed.deploy?.sha, "");
+  assert.equal(malformed.test?.status, "1");
+  assert.equal(malformed.test?.pass_rate, null);
+  assert.deepEqual(malformed.rework, { round: 2, state: "99" });
+  assert.equal(malformed.plan_reviews?.length, 1);
+  assert.equal(malformed.plan_reviews?.[0].status, "weird");
+  assert.equal(malformed.plan_reviews?.[0].blockers, 2);
+  assert.deepEqual(malformed.iteration_branches, { b: "main" });
+  assert.equal(malformed.tasks.length, 1);
+  const task = malformed.tasks[0];
+  assert.equal(task.code, "99");
+  assert.equal(task.status, "weird-status");
+  assert.equal(task.mr?.verdict, "pending");
+  assert.equal(task.mr?.gate, "123");
+  assert.equal(task.mr?.issues, 0);
+  assert.equal(task.agents, null);
+  assert.equal(task.system_id, 2);
+  assert.equal(task.rework_round, 1);
+  assert.equal(taskStage(task, malformed), "dev");
+  assert.equal(flowCls(task), "idle");
+  assert.equal(latestPlanReview(malformed)?.id, 3);
+  assert.equal(planReviewState(malformed), "idle");
+  assert.doesNotThrow(() => reqStages(malformed));
+  assert.doesNotThrow(() => multiStages(malformed, malformed.tasks));
+  assert.doesNotThrow(() => stageCut(malformed, malformed.tasks, reqStages(malformed)));
+  assert.doesNotThrow(() => stageCards(malformed.tasks, malformed));
+  assert.doesNotThrow(() => reworkPhase(malformed, 2));
+  assert.doesNotThrow(() => visibleSystems(malformed));
+});
+
+test("模型函数面对缺失 tasks/systems、坏 gate 值与非对象任务不崩溃", () => {
+  const r = makeReq([], {
+    tasks: undefined as any,
+    systems: [null as any, { id: 1, review_on: true } as any],
+    owners: undefined as any,
+  });
+  assert.doesNotThrow(() => nodeKeys(r));
+  assert.doesNotThrow(() => reqStages(r));
+  assert.doesNotThrow(() => reqSystems(r));
+  assert.doesNotThrow(() => visibleSystems(r));
+  assert.equal(reqSystems(r).length, 1);
+  const badTask = { mr: { gate: 123 }, status: "failed" } as any;
+  assert.equal(taskStage(badTask, r), "dev");
+  assert.equal(flowCls(badTask), "bad");
+  assert.equal(taskBad(badTask), true);
+  assert.deepEqual(taskStage(null as any, r), "dev");
+  assert.equal(flowCls(null as any), "idle");
+  assert.equal(latestPlanReview({ ...r, plan_reviews: [null as any] }), null);
+  assert.equal(planReviewState({ ...r, plan_reviews: [null as any] }), "idle");
+  assert.deepEqual(stageLinks({ cards: undefined as any, state: "idle" }, { cards: undefined as any, state: "ok" }), [
+    { state: "ok", fromCard: false, toCard: false },
+  ]);
 });

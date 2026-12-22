@@ -16,7 +16,7 @@ import {
   TabsTrigger,
 } from "../components/motion/tabs";
 import CodeStats from "./CodeStats";
-import type { Req } from "./WorkbenchFlow";
+import { normalizeReq, type Req } from "./workbenchFlowModel";
 
 // 流程图连同 G6 只在有进行中需求时才加载渲染
 const WorkbenchFlow = lazy(() => import("./WorkbenchFlow"));
@@ -30,10 +30,11 @@ const WorkbenchFlow = lazy(() => import("./WorkbenchFlow"));
 
 /** 与 WorkbenchFlow.flowCls 的 "live" 判定一致（仅用于「执行中」统计，避免静态引入流程图模块） */
 function isLiveTask(task: Req["tasks"][number]) {
+  if (!task) return false;
   if (
     task.status === "failed" ||
     task.mr?.verdict === "failed" ||
-    ["ci:failed", "ci:canceled"].includes(task.mr?.gate || "") ||
+    ["ci:failed", "ci:canceled"].includes(typeof task.mr?.gate === "string" ? task.mr.gate : "") ||
     task.mr?.flow_state === "conflict_notified"
   )
     return false;
@@ -60,18 +61,34 @@ export default function Workbench() {
     if (projectId) p.set("system_id", String(projectId));
     try {
       const d = await api<{ requirements: Req[] }>(`/api/workbench?${p}`);
+      // 接口字段缺失/null/类型不符时统一归一化，避免坏数据把整页渲染打崩
+      const requirements = (Array.isArray(d?.requirements) ? d.requirements : []).map(normalizeReq);
       // 测试泳道数据来自 QA（与需求池同一接口）；没有已上线需求就不多打这一枪
-      const online = d.requirements.filter((r) => r.status === "online");
+      const online = requirements.filter((r) => r.status === "online");
       if (!online.length) {
-        setReqs(d.requirements);
+        setReqs(requirements);
       } else {
         const ids = online.map((r) => r.id).join(",");
         try {
           const list = await qa<QaSummary[]>(`/api/requirement-test-summaries?ids=${ids}`);
-          const byId = Object.fromEntries(list.map((s) => [s.requirement_id, s]));
-          setReqs(d.requirements.map((r) => ({ ...r, test: byId[r.id] ?? null })));
+          const arr = Array.isArray(list) ? list : [];
+          const byId = Object.fromEntries(
+            arr
+              .filter((s) => s && typeof s === "object" && s.requirement_id != null)
+              .map((s) => [
+                s.requirement_id,
+                {
+                  status: typeof s.status === "string" ? s.status : "",
+                  pass_rate:
+                    typeof s.pass_rate === "number" && Number.isFinite(s.pass_rate)
+                      ? s.pass_rate
+                      : null,
+                },
+              ]),
+          );
+          setReqs(requirements.map((r) => ({ ...r, test: byId[r.id] ?? null })));
         } catch {
-          setReqs(d.requirements);
+          setReqs(requirements);
         }
       }
       setLoadErr("");
@@ -87,7 +104,13 @@ export default function Workbench() {
   usePolling(load, 5000);
   useEffect(() => {
     api<any[]>("/api/systems")
-      .then(setProjects)
+      .then((list) =>
+        setProjects(
+          Array.isArray(list)
+            ? list.filter((p) => p && typeof p === "object")
+            : [],
+        ),
+      )
       .catch(() => {});
   }, []);
   useEffect(() => {
@@ -96,19 +119,24 @@ export default function Workbench() {
 
   // 专家卡片显示 agent-memory 里的专家名：按项目团队拉一次；拉不到就回落到 id
   useEffect(() => {
-    const teams = [...new Set(projects.map((p) => p.am_team_id).filter(Boolean))] as string[];
+    const list = Array.isArray(projects) ? projects : [];
+    const teams = [...new Set(list.map((p) => p?.am_team_id).filter(Boolean))] as string[];
     teams.forEach((teamId) => {
       api<any[]>(`/api/am/agents?team_id=${encodeURIComponent(teamId)}`)
-        .then((list) =>
-          setAgentNames((prev) => ({ ...prev, ...Object.fromEntries(list.map((a: any) => [a.id, a.name])) }))
-        )
+        .then((agents) => {
+          if (!Array.isArray(agents)) return;
+          const entries = agents
+            .filter((a: any) => a && typeof a === "object" && a.id != null)
+            .map((a: any) => [String(a.id), typeof a.name === "string" ? a.name : String(a.id)]);
+          setAgentNames((prev) => ({ ...prev, ...Object.fromEntries(entries) }));
+        })
         .catch(() => {});
     });
   }, [projects]);
 
-  const projOptions = projects
-    .filter((p) => !groupId || p.group_id === groupId)
-    .map((p) => ({ value: p.id, label: `${p.path}（${p.name}）` }));
+  const projOptions = (Array.isArray(projects) ? projects : [])
+    .filter((p) => p && (!groupId || p.group_id === groupId))
+    .map((p) => ({ value: p.id, label: `${p.path ?? ""}（${p.name ?? ""}）` }));
 
   const liveTasks = active.reduce((n, r) => n + r.tasks.filter(isLiveTask).length, 0);
   const reviewMrs = active.reduce(

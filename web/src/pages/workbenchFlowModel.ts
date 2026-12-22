@@ -114,15 +114,234 @@ export type NodeKey =
   | "notify";
 export type St = "ok" | "live" | "idle" | "bad";
 
+export function asRecord(value: unknown): Record<string, any> {
+  return value && typeof value === "object" && !Array.isArray(value)
+    ? (value as Record<string, any>)
+    : {};
+}
+
+export function asArray<T = any>(value: unknown): T[] {
+  return Array.isArray(value) ? (value.filter((item) => item != null) as T[]) : [];
+}
+
+function asString(value: unknown, fallback = ""): string {
+  return typeof value === "string" ? value : value == null ? fallback : typeof value === "object" ? fallback : String(value);
+}
+
+function asNullableString(value: unknown): string | null {
+  if (value == null || value === "") return null;
+  return typeof value === "string" ? value : typeof value === "object" ? null : String(value);
+}
+
+function asNumber(value: unknown, fallback = 0): number {
+  const n = typeof value === "number" ? value : Number(value);
+  return Number.isFinite(n) ? n : fallback;
+}
+
+function asNullableNumber(value: unknown): number | null {
+  if (value == null || value === "") return null;
+  const n = typeof value === "number" ? value : Number(value);
+  return Number.isFinite(n) ? n : null;
+}
+
+function asBool(value: unknown, fallback = false): boolean {
+  return value == null ? fallback : value === true || value === "true" || value === 1;
+}
+
+function asStringList(value: unknown): string[] {
+  return asArray(value)
+    .filter((item) => typeof item === "string" || typeof item === "number")
+    .map((item) => String(item));
+}
+
+function normalizeDeploy(value: unknown): SysDeploy | null {
+  const raw = asRecord(value);
+  if (!value || typeof value !== "object" || Array.isArray(value)) return null;
+  return {
+    environment: asString(raw.environment),
+    sha: asString(raw.sha),
+    at: asNullableString(raw.at),
+  };
+}
+
+function normalizeSys(raw: unknown): Sys | null {
+  const value = asRecord(raw);
+  const id = asNullableNumber(value.id);
+  if (id == null) return null;
+  const scope = value.scope === "change" || value.scope === "no_change" ? value.scope : "unknown";
+  return {
+    id,
+    name: asString(value.name, String(id)),
+    path: asNullableString(value.path) ?? undefined,
+    role: asNullableString(value.role) ?? undefined,
+    review_on: asBool(value.review_on),
+    merge_on: asBool(value.merge_on),
+    deploy_on: asBool(value.deploy_on),
+    owners: asStringList(value.owners),
+    deploy: normalizeDeploy(value.deploy),
+    scope,
+  };
+}
+
+function normalizePlanReview(raw: unknown): PlanReviewSummary | null {
+  const value = asRecord(raw);
+  const id = asNullableNumber(value.id);
+  if (id == null) return null;
+  return {
+    id,
+    plan_version_id: asNullableNumber(value.plan_version_id),
+    version: asNullableNumber(value.version),
+    status: asString(value.status, "incomplete"),
+    blockers: asNumber(value.blockers),
+    mode: asNullableString(value.mode),
+    created_at: asNullableString(value.created_at),
+  };
+}
+
+function normalizeMr(raw: unknown): Mr | null {
+  if (!raw || typeof raw !== "object" || Array.isArray(raw)) return null;
+  const value = asRecord(raw);
+  return {
+    verdict: asString(value.verdict, "pending"),
+    gate: asString(value.gate),
+    pipeline_url: asNullableString(value.pipeline_url),
+    flow_state: asString(value.flow_state, "opened"),
+    target_branch: asString(value.target_branch),
+    summary: asNullableString(value.summary),
+    issues: asNumber(value.issues),
+    error: asNullableString(value.error),
+    created_at: asNullableString(value.created_at),
+    updated_at: asNullableString(value.updated_at),
+  };
+}
+
+function normalizeAgents(value: unknown): { sub: number; events: number } | null {
+  if (!value || typeof value !== "object" || Array.isArray(value)) return null;
+  const raw = asRecord(value);
+  return { sub: asNumber(raw.sub), events: asNumber(raw.events) };
+}
+
+export function normalizeTask(raw: unknown): Task {
+  const value = asRecord(raw);
+  const sid = asNullableNumber(value.system_id);
+  const systemId = sid != null && sid > 0 ? sid : undefined;
+  return {
+    id: asNumber(value.id),
+    code: asString(value.code),
+    title: asNullableString(value.title),
+    scope: asNullableString(value.scope),
+    status: asString(value.status, "pending"),
+    branch: asNullableString(value.branch),
+    runner_name: asNullableString(value.runner_name),
+    mr_iid: asNullableNumber(value.mr_iid),
+    mr_url: asNullableString(value.mr_url),
+    error: asNullableString(value.error),
+    outcome: asNullableString(value.outcome),
+    created_at: asNullableString(value.created_at),
+    updated_at: asNullableString(value.updated_at),
+    agents: normalizeAgents(value.agents),
+    mr: normalizeMr(value.mr),
+    can_open: asBool(value.can_open, true),
+    system_id: systemId,
+    system_name: asNullableString(value.system_name) ?? undefined,
+    rework_round: asNumber(value.rework_round),
+  };
+}
+
+function normalizeAgentRef(value: unknown): { id: string; name: string } | null {
+  if (!value || typeof value !== "object" || Array.isArray(value)) return null;
+  const raw = asRecord(value);
+  return { id: asString(raw.id), name: asString(raw.name) };
+}
+
+function normalizeIterationBranches(value: unknown): Record<string, string> {
+  const out: Record<string, string> = {};
+  for (const [key, branch] of Object.entries(asRecord(value))) {
+    if (typeof branch === "string") out[key] = branch;
+  }
+  return out;
+}
+
+/** 接口数据兜底归一化：任何字段缺失/null/类型不符/未知枚举都不应让页面渲染抛错。 */
+export function normalizeReq(raw: unknown): Req {
+  const value = asRecord(raw);
+  const rawDoc = asRecord(value.doc);
+  const rawPlan = asRecord(value.plan);
+  const doc =
+    value.doc && typeof value.doc === "object" && !Array.isArray(value.doc)
+      ? {
+          version: asNumber(rawDoc.version),
+          filename: asString(rawDoc.filename),
+          time: asNullableString(rawDoc.time),
+        }
+      : null;
+  const plan =
+    value.plan && typeof value.plan === "object" && !Array.isArray(value.plan)
+      ? { version: asNumber(rawPlan.version), time: asNullableString(rawPlan.time) }
+      : null;
+  const rawTest = asRecord(value.test);
+  const test =
+    value.test && typeof value.test === "object" && !Array.isArray(value.test)
+      ? { status: asString(rawTest.status), pass_rate: asNullableNumber(rawTest.pass_rate) }
+      : null;
+  const rawRework = asRecord(value.rework);
+  const reworkRound = asNumber(rawRework.round);
+  const rework =
+    value.rework && typeof value.rework === "object" && !Array.isArray(value.rework) && reworkRound > 0
+      ? { round: reworkRound, state: asNullableString(rawRework.state) }
+      : null;
+  const systems = asArray(value.systems)
+    .map(normalizeSys)
+    .filter((sys): sys is Sys => sys != null);
+  return {
+    id: asNumber(value.id),
+    code: asString(value.code),
+    title: asString(value.title),
+    req_type: value.req_type === "bug" ? "bug" : "requirement",
+    status: asString(value.status, "claimed"),
+    can_open: asBool(value.can_open, true),
+    claimant_name: asNullableString(value.claimant_name),
+    created_at: asNullableString(value.created_at),
+    system_id: asNumber(value.system_id),
+    system_name: asString(value.system_name),
+    systems,
+    group_id: asNumber(value.group_id),
+    doc_final: asBool(value.doc_final),
+    plan_final: asBool(value.plan_final),
+    doc,
+    plan,
+    plan_egm: asBool(value.plan_egm),
+    plan_reviews: asArray(value.plan_reviews)
+      .map(normalizePlanReview)
+      .filter((review): review is PlanReviewSummary => review != null),
+    review_on: asBool(value.review_on),
+    merge_on: asBool(value.merge_on),
+    owners: asStringList(value.owners),
+    doc_agent: normalizeAgentRef(value.doc_agent),
+    plan_agent: normalizeAgentRef(value.plan_agent),
+    deploy_on: asBool(value.deploy_on),
+    deploy: normalizeDeploy(value.deploy),
+    test,
+    rework,
+    parent_requirement_id: asNullableNumber(value.parent_requirement_id),
+    bug_round: asNumber(value.bug_round),
+    iteration_branches: normalizeIterationBranches(value.iteration_branches),
+    tasks: asArray(value.tasks)
+      .filter((item) => item && typeof item === "object" && !Array.isArray(item))
+      .map(normalizeTask),
+  };
+}
+
 /** 任务卡能停靠的阶段（部署/测试是需求级节点，不挂任务卡） */
 export const TASK_STAGE_KEYS: NodeKey[] = ["dev", "review", "ci", "merge", "notify"];
 
 /** 连线与圆点的动效档位：bad 红闪 / ok 绿实线 / live 蓝虚线流动 / idle 灰静态 */
 export function flowCls(task: Task): St {
+  if (!task) return "idle";
   if (
     task.status === "failed" ||
     task.mr?.verdict === "failed" ||
-    ["ci:failed", "ci:canceled"].includes(task.mr?.gate || "") ||
+    ["ci:failed", "ci:canceled"].includes(typeof task.mr?.gate === "string" ? task.mr.gate : "") ||
     task.mr?.flow_state === "conflict_notified"
   )
     return "bad";
@@ -132,11 +351,12 @@ export function flowCls(task: Task): St {
 }
 
 export function taskBad(task: Task): boolean {
+  if (!task) return false;
   return (
     task.status === "failed" ||
     task.outcome === "failed" ||
     task.mr?.verdict === "failed" ||
-    ["ci:failed", "ci:canceled"].includes(task.mr?.gate || "") ||
+    ["ci:failed", "ci:canceled"].includes(typeof task.mr?.gate === "string" ? task.mr.gate : "") ||
     task.mr?.flow_state === "conflict_notified"
   );
 }
@@ -151,8 +371,10 @@ export function testState(s?: string | null): St {
 
 /** 最新一条方案评审（旧接口/无评审为 null）。 */
 export function latestPlanReview(r: Req): PlanReviewSummary | null {
-  const list = r.plan_reviews;
-  if (!list?.length) return null;
+  const list = asArray<PlanReviewSummary>(r?.plan_reviews).filter(
+    (item) => item && typeof item === "object" && typeof item.id === "number",
+  );
+  if (!list.length) return null;
   return list.reduce((latest, item) => (item.id > latest.id ? item : latest));
 }
 
@@ -172,17 +394,20 @@ export function planReviewState(r: Req): St {
 }
 
 export function reqSystems(r: Req): Sys[] {
-  if (r.systems?.length) return r.systems;
+  const systems = asArray(r?.systems).filter(
+    (sys): sys is Sys => !!sys && typeof sys === "object" && sys.id != null,
+  );
+  if (systems.length) return systems;
   return [
     {
-      id: r.system_id,
-      name: r.system_name,
+      id: r?.system_id ?? 0,
+      name: r?.system_name ?? "",
       role: "primary",
-      review_on: r.review_on,
-      merge_on: r.merge_on,
-      deploy_on: r.deploy_on,
-      owners: r.owners,
-      deploy: r.deploy,
+      review_on: !!r?.review_on,
+      merge_on: !!r?.merge_on,
+      deploy_on: !!r?.deploy_on,
+      owners: asStringList(r?.owners),
+      deploy: r?.deploy ?? null,
     },
   ];
 }
@@ -193,37 +418,38 @@ export function isMultiRepo(r: Req): boolean {
 
 /** 工作台实际展示的关联仓：定稿后 no_change 仓即使有历史任务也隐藏；其余定稿后或已有任务时，
  *  只留有任务或方案标为 change 的仓；定稿前且无任务保持全部关联仓（返工行只留本轮有任务的仓）。 */
-export function visibleSystems(r: Req, tasks: Task[] = r.tasks, tasksOnly = false): Sys[] {
+export function visibleSystems(r: Req, tasks: Task[] = r?.tasks, tasksOnly = false): Sys[] {
   let systems = reqSystems(r);
-  if (r.plan_final) systems = systems.filter((sys) => sys.scope !== "no_change");
-  if (tasksOnly) return systems.filter((sys) => tasks.some((t) => taskSysId(t, r) === sys.id));
-  if (!r.plan_final && !r.tasks.length) return systems;
+  const currentTasks = asArray<Task>(tasks).filter(Boolean);
+  if (r?.plan_final) systems = systems.filter((sys) => sys.scope !== "no_change");
+  if (tasksOnly) return systems.filter((sys) => currentTasks.some((t) => taskSysId(t, r) === sys.id));
+  if (!r?.plan_final && !asArray<Task>(r?.tasks).length) return systems;
   return systems.filter(
-    (sys) => sys.scope === "change" || tasks.some((t) => taskSysId(t, r) === sys.id),
+    (sys) => sys.scope === "change" || currentTasks.some((t) => taskSysId(t, r) === sys.id),
   );
 }
 
 export function taskSysId(task: Task, r: Req): number {
-  return task.system_id ?? r.system_id;
+  return task?.system_id ?? r?.system_id ?? 0;
 }
 
 export function taskSys(task: Task, r: Req): Sys {
   const systems = visibleSystems(r);
-  return systems.find((s) => s.id === taskSysId(task, r)) || systems[0];
+  return systems.find((s) => s.id === taskSysId(task, r)) || systems[0] || reqSystems(r)[0];
 }
 
 /** 单个仓参与的任务阶段（不含 deploy：部署是需求上线后的独立事件）。 */
 export function sysTaskKeys(sys: Sys): NodeKey[] {
   const keys: NodeKey[] = ["dev"];
-  if (sys.review_on) keys.push("review", "ci");
-  if (sys.review_on && sys.merge_on) keys.push("merge");
+  if (sys?.review_on) keys.push("review", "ci");
+  if (sys?.review_on && sys?.merge_on) keys.push("merge");
   return keys;
 }
 
 /** 单个仓在泳道图里的全部阶段，含部署。 */
 export function sysForkKeys(sys: Sys): NodeKey[] {
   const keys = sysTaskKeys(sys);
-  if (sys.deploy_on) keys.push("deploy");
+  if (sys?.deploy_on) keys.push("deploy");
   return keys;
 }
 
@@ -231,9 +457,9 @@ export function sysForkKeys(sys: Sys): NodeKey[] {
 export function forkKeys(r: Req): NodeKey[] {
   const systems = visibleSystems(r);
   const keys: NodeKey[] = ["dev"];
-  if (systems.some((s) => s.review_on)) keys.push("review", "ci");
-  if (systems.some((s) => s.review_on && s.merge_on)) keys.push("merge");
-  if (systems.some((s) => s.deploy_on)) keys.push("deploy");
+  if (systems.some((s) => !!s.review_on)) keys.push("review", "ci");
+  if (systems.some((s) => !!s.review_on && !!s.merge_on)) keys.push("merge");
+  if (systems.some((s) => !!s.deploy_on)) keys.push("deploy");
   return keys;
 }
 
@@ -241,17 +467,17 @@ export function forkKeys(r: Req): NodeKey[] {
  *  缺哪段就在 MR 建好后交给负责人（octo 通知），不再画空节点。 */
 export function nodeKeys(r: Req): NodeKey[] {
   // Bug 没有需求文档阶段，轨道从方案开始
-  const keys: NodeKey[] = r.req_type === "bug" ? ["plan", "plan_review"] : ["doc", "plan", "plan_review"];
+  const keys: NodeKey[] = r?.req_type === "bug" ? ["plan", "plan_review"] : ["doc", "plan", "plan_review"];
   if (isMultiRepo(r)) {
     keys.push(...forkKeys(r));
   } else {
     keys.push("dev");
-    if (r.review_on) keys.push("review", "ci");
-    if (r.review_on && r.merge_on) keys.push("merge");
+    if (r?.review_on) keys.push("review", "ci");
+    if (r?.review_on && r?.merge_on) keys.push("merge");
     // 部署泳道只给配了环境映射的系统画；测试只在需求上线后才有意义
-    if (r.deploy_on) keys.push("deploy");
+    if (r?.deploy_on) keys.push("deploy");
   }
-  if (r.status === "online") keys.push("test");
+  if (r?.status === "online") keys.push("test");
   keys.push("notify");
   return keys;
 }
@@ -259,12 +485,13 @@ export function nodeKeys(r: Req): NodeKey[] {
 /** 任务当前所处阶段；终态任务停在收尾（合入/通知）或它失败的那一段。
  *  多仓时按任务所属仓的 review_on/merge_on 判定。 */
 export function taskStage(task: Task, r: Req, sys?: Sys): NodeKey {
-  const reviewOn = sys ? sys.review_on : r.review_on;
-  const mergeOn = sys ? sys.merge_on : r.merge_on;
+  if (!task) return "dev";
+  const reviewOn = sys ? sys.review_on : r?.review_on;
+  const mergeOn = sys ? sys.merge_on : r?.merge_on;
   const last: NodeKey = reviewOn && mergeOn ? "merge" : "notify";
   if (task.outcome === "merged" || task.outcome === "closed") return last;
   if (task.outcome === "failed" || task.status === "failed") {
-    if (task.mr?.gate?.startsWith("ci:")) return "ci";
+    if (typeof task.mr?.gate === "string" && task.mr.gate.startsWith("ci:")) return "ci";
     if (!task.mr_iid) return "dev";
     return reviewOn ? "review" : "notify";
   }
@@ -282,11 +509,11 @@ export function taskStage(task: Task, r: Req, sys?: Sys): NodeKey {
  */
 export function reqStages(r: Req): { key: NodeKey; state: St }[] {
   const keys = nodeKeys(r);
-  const state: Record<string, St> = { plan: r.plan_final ? "ok" : "live" };
+  const state: Record<string, St> = { plan: r?.plan_final ? "ok" : "live" };
   state.plan_review = planReviewState(r);
-  if (r.req_type !== "bug") state.doc = "ok";
-  const open = r.tasks.filter((task) => !task.outcome && task.status !== "failed");
-  if (r.plan_final && open.length) {
+  if (r?.req_type !== "bug") state.doc = "ok";
+  const open = asArray<Task>(r?.tasks).filter((task) => !task.outcome && task.status !== "failed");
+  if (r?.plan_final && open.length) {
     const at = (task: Task) => keys.indexOf(taskStage(task, r));
     const cur = Math.max(keys.indexOf("dev"), Math.min(...open.map(at)));
     const bad = open.some((task) => at(task) === cur && taskBad(task));
@@ -295,8 +522,8 @@ export function reqStages(r: Req): { key: NodeKey; state: St }[] {
       state[k] = i < cur ? "ok" : i === cur ? (bad ? "bad" : "live") : "idle";
     });
   }
-  if (r.deploy_on) state.deploy = r.deploy && r.status === "online" ? "ok" : "idle";
-  if (keys.includes("test")) state.test = testState(r.test?.status);
+  if (r?.deploy_on) state.deploy = r.deploy && r.status === "online" ? "ok" : "idle";
+  if (keys.includes("test")) state.test = testState(r?.test?.status);
   return keys.map((k) => ({ key: k, state: state[k] || "idle" }));
 }
 
@@ -313,8 +540,8 @@ export function sysStages(r: Req, sys: Sys, tasks: Task[]): { key: NodeKey; stat
   const keys = sysForkKeys(sys);
   const taskKeys = sysTaskKeys(sys);
   const state: Record<string, St> = {};
-  const open = tasks.filter((task) => !task.outcome && task.status !== "failed");
-  if (r.plan_final && open.length) {
+  const open = asArray<Task>(tasks).filter((task) => !task.outcome && task.status !== "failed");
+  if (r?.plan_final && open.length) {
     const at = (task: Task) => {
       const st = taskStage(task, r, sys);
       if (st === "notify") return taskKeys.length;
@@ -334,13 +561,14 @@ export function sysStages(r: Req, sys: Sys, tasks: Task[]): { key: NodeKey; stat
 
 /** 多仓需求的阶段状态：分叉列取各仓聚合，测试/通知/文档/方案仍是共享节点。 */
 export function multiStages(r: Req, tasks: Task[]): { key: NodeKey; state: St }[] {
-  const systems = visibleSystems(r, tasks);
+  const taskList = asArray<Task>(tasks);
+  const systems = visibleSystems(r, taskList);
   const visibleIds = new Set(systems.map((sys) => sys.id));
-  const visibleTasks = tasks.filter((t) => visibleIds.has(taskSysId(t, r)));
+  const visibleTasks = taskList.filter((t) => visibleIds.has(taskSysId(t, r)));
   const keys = nodeKeys(r);
-  const state: Record<string, St> = { plan: r.plan_final ? "ok" : "live" };
+  const state: Record<string, St> = { plan: r?.plan_final ? "ok" : "live" };
   state.plan_review = planReviewState(r);
-  if (r.req_type !== "bug") state.doc = "ok";
+  if (r?.req_type !== "bug") state.doc = "ok";
   for (const key of forkKeys(r)) {
     const laneStates = systems
       .filter((sys) => sysForkKeys(sys).includes(key))
@@ -351,11 +579,11 @@ export function multiStages(r: Req, tasks: Task[]): { key: NodeKey; state: St }[
     state[key] = aggregateStates(laneStates);
   }
   const open = visibleTasks.filter((task) => !task.outcome && task.status !== "failed");
-  if (r.plan_final && open.length) {
+  if (r?.plan_final && open.length) {
     const atNotify = open.filter((task) => taskStage(task, r, taskSys(task, r)) === "notify");
     if (atNotify.length) state.notify = atNotify.some(taskBad) ? "bad" : "live";
   }
-  if (keys.includes("test")) state.test = testState(r.test?.status);
+  if (keys.includes("test")) state.test = testState(r?.test?.status);
   return keys.map((k) => ({ key: k, state: state[k] || "idle" }));
 }
 
@@ -371,7 +599,7 @@ export function taskLaneStage(task: Task, r: Req, sys: Sys): NodeKey {
 export function sysStageCards(tasks: Task[], r: Req, sys: Sys): Partial<Record<NodeKey, Task[]>> {
   const taskKeys = sysTaskKeys(sys);
   const out: Partial<Record<NodeKey, Task[]>> = {};
-  for (const task of tasks) {
+  for (const task of asArray<Task>(tasks)) {
     const to = taskKeys.indexOf(taskLaneStage(task, r, sys));
     if (to < 0) continue;
     for (let i = 0; i <= to; i++) (out[taskKeys[i]] ||= []).push(task);
@@ -385,10 +613,11 @@ export function multiStageCut(
   tasks: Task[],
   stages: { key: NodeKey; state: St }[],
 ): number {
+  const taskList = asArray<Task>(tasks);
   const keys = stages.map((s) => s.key);
-  const visibleIds = new Set(visibleSystems(r, tasks).map((sys) => sys.id));
+  const visibleIds = new Set(visibleSystems(r, taskList).map((sys) => sys.id));
   let cut = -1;
-  for (const task of tasks) {
+  for (const task of taskList) {
     if (!visibleIds.has(taskSysId(task, r))) continue;
     const sys = taskSys(task, r);
     if (!sys) continue;
@@ -414,7 +643,7 @@ export function stageCards(tasks: Task[], r: Req): Partial<Record<NodeKey, Task[
   const keys = nodeKeys(r);
   const from = keys.indexOf("dev");
   const out: Partial<Record<NodeKey, Task[]>> = {};
-  for (const task of tasks) {
+  for (const task of asArray<Task>(tasks)) {
     const to = keys.indexOf(taskStage(task, r));
     if (from < 0 || to < from) continue;
     for (let i = from; i <= to; i++) {
@@ -437,7 +666,7 @@ export function stageCut(
 ): number {
   const keys = stages.map((s) => s.key);
   let cut = -1;
-  for (const task of tasks) {
+  for (const task of asArray<Task>(tasks)) {
     const idx = keys.indexOf(taskStage(task, r));
     if (idx > cut) cut = idx;
   }
@@ -455,9 +684,9 @@ export type ReworkPhase = "planning" | "reviewing" | "developing" | "done" | "st
 
 /** 返工轮次的展示阶段：state 非空按修订/复审；state 为空时看本轮任务判断开发中/已完成/未派发。 */
 export function reworkPhase(r: Req, round: number): ReworkPhase {
-  const state = r.rework?.round === round ? r.rework.state : null;
+  const state = r?.rework?.round === round ? r.rework.state : null;
   if (state === "planning" || state === "reviewing") return state;
-  const tasks = r.tasks.filter((t) => (t.rework_round ?? 0) === round);
+  const tasks = asArray<Task>(r?.tasks).filter((t) => (t.rework_round ?? 0) === round);
   if (!tasks.length) return "stopped";
   if (tasks.some((t) => !t.outcome && t.status !== "failed")) return "developing";
   return tasks.every((t) => t.outcome === "failed" || t.status === "failed") ? "stopped" : "done";
@@ -475,8 +704,8 @@ export function stageLinks(
   source: { cards: Task[]; state: St },
   target: { cards: Task[]; state: St },
 ): StageLink[] {
-  const src = source.cards;
-  const tgt = target.cards;
+  const src = asArray<Task>(source?.cards);
+  const tgt = asArray<Task>(target?.cards);
   if (src.length && tgt.length) {
     const srcIds = new Set(src.map((t) => t.id));
     const tgtIds = new Set(tgt.map((t) => t.id));
@@ -492,7 +721,7 @@ export function stageLinks(
       links.push({ taskId: t.id, state: flowCls(t), fromCard: false, toCard: true });
     }
     if (links.length) return links;
-    return [{ state: target.state, fromCard: false, toCard: false }];
+    return [{ state: target?.state ?? "idle", fromCard: false, toCard: false }];
   }
   if (src.length) {
     return src.map((t) => ({ taskId: t.id, state: flowCls(t), fromCard: true, toCard: false }));
@@ -500,5 +729,5 @@ export function stageLinks(
   if (tgt.length) {
     return tgt.map((t) => ({ taskId: t.id, state: flowCls(t), fromCard: false, toCard: true }));
   }
-  return [{ state: target.state, fromCard: false, toCard: false }];
+  return [{ state: target?.state ?? "idle", fromCard: false, toCard: false }];
 }

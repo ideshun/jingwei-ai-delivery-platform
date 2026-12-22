@@ -1,0 +1,24 @@
+[
+  {
+    "name": "before-malformed-workbench",
+    "alertFlow": [
+      "页面出错了\n\n该页面渲染异常，可重试或返回工作台\n\n重试\n返回工作台"
+    ],
+    "alertStats": null,
+    "errors": [
+      "CONSOLE TypeError: Cannot read properties of null (reading 'filter')\n    at http://127.0.0.1:5187/assets/Workbench-Cq6pWhom.js:2:12077\n    at Array.reduce (<anonymous>)\n    at ve (http://127.0.0.1:5187/assets/Workbench-Cq6pWhom.js:2:12053)\n    at kf (http://127.0.0.1:5187/assets/vendor-react-gA3OU_a1.js:48:49668)\n    at gc (http://127.0.0.1:5187/assets/vendor-react-gA3OU_a1.js:48:72653)\n    at p0 (http://127.0.0.1:5187/assets/vendor-react-gA3OU_a1.js:48:83644)\n    at vv (http://127.0.0.1:5187/assets/ven",
+      "CONSOLE ErrorBoundary caught a render error TypeError: Cannot read properties of null (reading 'filter')\n    at http://127.0.0.1:5187/assets/Workbench-Cq6pWhom.js:2:12077\n    at Array.reduce (<anonymous>)\n    at ve (http://127.0.0.1:5187/assets/Workbench-Cq6pWhom.js:2:12053)\n    at kf (http://127.0.0.1:5187/assets/vendor-react-gA3OU_a1.js:48:49668)\n    at gc (http://127.0.0.1:5187/assets/vendor-react-gA3OU_a1.js:48:72653)\n    at p0 (http://127.0.0.1:5187/assets/vendor-react-gA3OU_a1.js:48:83644)\n    at "
+    ]
+  },
+  {
+    "name": "before-malformed-stats",
+    "alertFlow": [
+      "页面出错了\n\n该页面渲染异常，可重试或返回工作台\n\n重试\n返回工作台"
+    ],
+    "alertStats": null,
+    "errors": [
+      "CONSOLE TypeError: Cannot read properties of null (reading 'map')\n    at ne (http://127.0.0.1:5187/assets/Workbench-Cq6pWhom.js:2:903)\n    at http://127.0.0.1:5187/assets/Workbench-Cq6pWhom.js:2:5772\n    at Object.Ws [as useMemo] (http://127.0.0.1:5187/assets/vendor-react-gA3OU_a1.js:48:58618)\n    at w.useMemo (http://127.0.0.1:5187/assets/vendor-react-gA3OU_a1.js:25:7642)\n    at oe (http://127.0.0.1:5187/assets/Workbench-Cq6pWhom.js:2:5758)\n    at kf (http://127.0.0.1:5187/assets/vendor-react-gA3OU_a1.",
+      "CONSOLE ErrorBoundary caught a render error TypeError: Cannot read properties of null (reading 'map')\n    at ne (http://127.0.0.1:5187/assets/Workbench-Cq6pWhom.js:2:903)\n    at http://127.0.0.1:5187/assets/Workbench-Cq6pWhom.js:2:5772\n    at Object.Ws [as useMemo] (http://127.0.0.1:5187/assets/vendor-react-gA3OU_a1.js:48:58618)\n    at w.useMemo (http://127.0.0.1:5187/assets/vendor-react-gA3OU_a1.js:25:7642)\n    at oe (http://127.0.0.1:5187/assets/Workbench-Cq6pWhom.js:2:5758)\n    at kf (http://127.0.0."
+    ]
+  }
+]
