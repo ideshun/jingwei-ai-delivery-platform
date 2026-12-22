@@ -23,6 +23,7 @@ import { toast } from "../ui/toast";
 import {
   flowCls,
   isMultiRepo,
+  normalizeReq,
   latestPlanReview,
   multiStageCut,
   multiStages,
@@ -79,15 +80,16 @@ const TASK_STATUS: Record<string, MsgKey> = {
 };
 
 function ciChip(task: Task) {
-  const m = task.mr;
+  const m = task?.mr;
   if (!m) return null;
-  if (!m.gate) return { cls: "ok", text: i18n.t("workbench.ciOk") };
-  if (["ci:failed", "ci:canceled"].includes(m.gate))
-    return { cls: "bad", text: i18n.t("workbench.ciFailed", { status: m.gate.slice(3) }) };
-  return { cls: "wait", text: i18n.t("workbench.ciWait", { status: m.gate.slice(3) }) };
+  const gate = typeof m.gate === "string" ? m.gate : "";
+  if (!gate) return { cls: "ok", text: i18n.t("workbench.ciOk") };
+  if (["ci:failed", "ci:canceled"].includes(gate))
+    return { cls: "bad", text: i18n.t("workbench.ciFailed", { status: gate.slice(3) }) };
+  return { cls: "wait", text: i18n.t("workbench.ciWait", { status: gate.slice(3) }) };
 }
 function mergeChip(task: Task) {
-  const m = task.mr;
+  const m = task?.mr;
   if (!m) return null;
   if (m.flow_state === "merged")
     return { cls: "ok", text: i18n.t("workbench.mergedBranch", { branch: m.target_branch }) };
@@ -155,7 +157,7 @@ function reviewResultText(review: PlanReviewSummary | null): string {
   if (!review) return i18n.t("workbench.planReview.none");
   if (review.status === "running") return i18n.t("workbench.planReview.running");
   if (review.status === "done")
-    return (review.blockers || 0) > 0
+    return (Number(review.blockers) || 0) > 0
       ? i18n.t("workbench.planReview.blockers", { n: review.blockers })
       : i18n.t("workbench.planReview.passed");
   if (review.status === "failed") return i18n.t("workbench.planReview.failed");
@@ -169,7 +171,9 @@ function reviewModeText(review: PlanReviewSummary | null): string {
 
 /** 阶段卡上的核心信息：没挂任务卡时，这一格也要看出「做了什么、什么时候」 */
 function nodeInfo(r: Req, key: NodeKey, state: St): { main: string; sub?: string | null; at?: string | null } {
-  const first = r.tasks[0];
+  const tasks = Array.isArray(r?.tasks) ? r.tasks : [];
+  const owners = Array.isArray(r?.owners) ? r.owners : [];
+  const first = tasks[0];
   const m = first?.mr || null;
   const step = i18n.t(STEP_TEXT[state]);
   if (key === "doc")
@@ -199,7 +203,7 @@ function nodeInfo(r: Req, key: NodeKey, state: St): { main: string; sub?: string
   }
   if (key === "dev")
     return {
-      main: r.tasks.length ? i18n.t("workbench.tasksN", { n: r.tasks.length }) : step,
+      main: tasks.length ? i18n.t("workbench.tasksN", { n: tasks.length }) : step,
       sub: first?.runner_name ? `⚡ ${first.runner_name}` : null,
       at: stamped("workbench.stampedStart", first?.created_at),
     };
@@ -223,8 +227,8 @@ function nodeInfo(r: Req, key: NodeKey, state: St): { main: string; sub?: string
       at: stamped("workbench.stampedUpdate", m?.updated_at),
     };
   return {
-    main: r.owners.length
-      ? i18n.t("workbench.octoOwners", { owners: r.owners.join(i18n.t("projects.listSep")) })
+    main: owners.length
+      ? i18n.t("workbench.octoOwners", { owners: owners.join(i18n.t("projects.listSep")) })
       : i18n.t("workbench.noOwners"),
     at: stamped("workbench.stampedMr", m?.created_at),
   };
@@ -238,12 +242,13 @@ function sysNodeInfo(
   state: St,
   tasks: Task[],
 ): { main: string; sub?: string | null; at?: string | null } {
-  const first = tasks[0];
+  const taskList = Array.isArray(tasks) ? tasks : [];
+  const first = taskList[0];
   const m = first?.mr || null;
   const step = i18n.t(STEP_TEXT[state]);
   if (key === "dev")
     return {
-      main: tasks.length ? i18n.t("workbench.tasksN", { n: tasks.length }) : step,
+      main: taskList.length ? i18n.t("workbench.tasksN", { n: taskList.length }) : step,
       sub: first?.runner_name ? `⚡ ${first.runner_name}` : null,
       at: stamped("workbench.stampedStart", first?.created_at),
     };
@@ -269,11 +274,13 @@ function sysNodeInfo(
   if (key === "deploy")
     return sys.deploy
       ? {
-          main: `${sys.deploy.environment} · ${sys.deploy.sha.slice(0, 8)}`,
+          main: `${sys.deploy.environment ?? ""} · ${String(sys.deploy.sha ?? "").slice(0, 8)}`,
           at: stamped("workbench.stampedDeploy", sys.deploy.at),
         }
       : { main: step };
-  const owners = sys.owners?.length ? sys.owners : r.owners;
+  const sysOwners = Array.isArray(sys.owners) ? sys.owners : [];
+  const reqOwners = Array.isArray(r.owners) ? r.owners : [];
+  const owners = sysOwners.length ? sysOwners : reqOwners;
   return {
     main: owners.length
       ? i18n.t("workbench.octoOwners", { owners: owners.join(i18n.t("projects.listSep")) })
@@ -352,7 +359,9 @@ function TaskCard({
   const mg = mergeChip(task);
   const phase = taskPhase(task, r, sys);
   const notified = taskStage(task, r, sys) === "notify";
-  const ownerList = sys?.owners?.length ? sys.owners : r.owners;
+  const sysOwners = Array.isArray(sys?.owners) ? sys.owners : [];
+  const reqOwners = Array.isArray(r?.owners) ? r.owners : [];
+  const ownerList = sysOwners.length ? sysOwners : reqOwners;
   const status = TASK_STATUS[task.status];
   return (
     <div
@@ -456,6 +465,7 @@ function TaskCard({
 
 function ReqCard({ req, ctx }: { req: Req; ctx: FlowCtx }) {
   const { t } = useTranslation();
+  const taskCount = Array.isArray(req.tasks) ? req.tasks.length : 0;
   return (
     <div
       className={`wb-card wb-req-card s-${req.status}${req.can_open ? "" : " muted-card"}`}
@@ -479,7 +489,7 @@ function ReqCard({ req, ctx }: { req: Req; ctx: FlowCtx }) {
       </div>
       <div className="wb-req-meta">
         {req.system_name} · {req.claimant_name || t("workbench.unclaimed")} ·{" "}
-        {t("workbench.taskCount", { n: req.tasks.length })}
+        {t("workbench.taskCount", { n: taskCount })}
         {req.created_at ? ` · ${t("workbench.created", { time: fmtT(req.created_at) ?? "" })}` : ""}
       </div>
     </div>
@@ -516,8 +526,9 @@ function NodeBody({ datum, ctx }: { datum: FlowDatum; ctx: FlowCtx }) {
   const { req, state, cards, expert, info, label, lanes, laneSlots, taskSlots, expertPad } =
     datum as FlowStage;
   const cardSlots = (slots: Task[] | undefined, real: Task[], sys?: Sys) => {
-    const ids = new Set(real.map((x) => x.id));
-    return (slots || real).map((task) => (
+    const realTasks = Array.isArray(real) ? real : [];
+    const ids = new Set(realTasks.map((x) => x.id));
+    return (Array.isArray(slots) ? slots : realTasks).map((task) => (
       <TaskCard
         key={task.id}
         task={task}
@@ -528,7 +539,7 @@ function NodeBody({ datum, ctx }: { datum: FlowDatum; ctx: FlowCtx }) {
       />
     ));
   };
-  if (lanes) {
+  if (Array.isArray(lanes)) {
     const firstReal = lanes.findIndex((l) => !l.spacer);
     return (
       <div className={`wb-node multi ${state}`}>
@@ -1066,11 +1077,13 @@ function layout(
         const ly = laneYs[d.id] || {};
         const lanePorts: Record<number, number> = {};
         const allCards: Task[] = [];
-        datum.lanes!.forEach((lane) => {
-          const measured = ly[String(lane.system.id)];
-          lanePorts[lane.system.id] =
+        (Array.isArray(datum.lanes) ? datum.lanes : []).forEach((lane) => {
+          const sid = lane?.system?.id;
+          if (sid == null) return;
+          const measured = ly[String(sid)];
+          lanePorts[sid] =
             typeof measured === "number" ? Math.max(0.02, Math.min(0.98, measured)) : 0.5;
-          allCards.push(...lane.cards);
+          allCards.push(...(Array.isArray(lane.cards) ? lane.cards : []));
         });
         let cardPorts: Record<number, number> | undefined;
         let cardBottoms: Record<number, number> | undefined;
@@ -1358,6 +1371,15 @@ export default function WorkbenchFlow({
   onOpenTask: (task: Task) => void;
 }) {
   const { t } = useTranslation();
+  const safeReqs = useMemo(
+    () => (Array.isArray(reqs) ? reqs : []).map((r) => normalizeReq(r)),
+    [reqs],
+  );
+  const safeProjects = useMemo(
+    () => (Array.isArray(projects) ? projects.filter((p) => p && typeof p === "object") : []),
+    [projects],
+  );
+  const safeAgentNames = agentNames && typeof agentNames === "object" ? agentNames : {};
   const hostRef = useRef<HTMLDivElement>(null);
   const measureRef = useRef<HTMLDivElement>(null);
   const graphRef = useRef<G6Graph | null>(null);
@@ -1374,8 +1396,8 @@ export default function WorkbenchFlow({
 
   const stageW = stageWidth(availW);
   const rows = useMemo(
-    () => buildRows(reqs, projects, agentNames, stageW),
-    [reqs, projects, agentNames, stageW, i18n.language],
+    () => buildRows(safeReqs, safeProjects, safeAgentNames, stageW),
+    [safeReqs, safeProjects, safeAgentNames, stageW, i18n.language],
   );
   const [heights, setHeights] = useState<Record<string, number>>({});
   const [cardYs, setCardYs] = useState<
