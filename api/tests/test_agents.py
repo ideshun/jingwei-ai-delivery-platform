@@ -5,7 +5,7 @@ from __future__ import annotations
 import httpx
 from sqlalchemy import func, select
 
-from conftest import login_as
+from conftest import login_as, seed_passed_review
 
 from vega.main import app
 from vega.models import RunnerNode, RunnerTask
@@ -27,6 +27,7 @@ async def _mk_running_task(client, admin_client, db, seeded) -> tuple[int, int, 
     db.add(PlanVersion(requirement_id=req_id, version=nxt, content="1. 干活"))
     await db.commit()
     vid = (await db.scalar(select(PlanVersion.id).where(PlanVersion.requirement_id == req_id)))  # type: ignore[assignment]
+    await seed_passed_review(db, vid)
     await client.post(f"/api/requirements/{req_id}/plan-versions/{vid}/finalize")
     dev_id = (await db.scalar(select(DevTask.id).where(DevTask.requirement_id == req_id)))  # type: ignore[assignment]
 

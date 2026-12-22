@@ -222,7 +222,7 @@ async def test_mr_review_modify_third_time_stops_at_round_cap(db, seeded, mr_ctx
     await db.commit()
 
     assert req.rework_round == 2
-    assert req.rework_state is None
+    assert req.rework_state == "blocked"
     assert len(await _plan_turns(db, req.id)) == 2
     logs = (
         await db.scalars(

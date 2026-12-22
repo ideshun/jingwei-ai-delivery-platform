@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from sqlalchemy import select
 
-from conftest import login_as
+from conftest import login_as, seed_passed_review
 
 from vega.models import DevTask, PlanMessage, PlanVersion, Requirement, RequirementDoc, RunnerTask
 from vega.routers.runner_api import _finish_plan_turn
@@ -135,6 +135,7 @@ async def test_plan_versions_adopt_per_turn_and_confirm(client, db, seeded):
     assert dup.status_code == 200 and dup.json()["created"] is False
     assert (dup.json()["id"], dup.json()["version"]) == (r1.json()["id"], 1)
 
+    await seed_passed_review(db, r1.json()["id"])
     r = await client.post(f"/api/requirements/{rid}/plan-versions/{r1.json()['id']}/finalize")
     assert r.status_code == 200
     rows = (
@@ -152,6 +153,7 @@ async def test_plan_versions_adopt_per_turn_and_confirm(client, db, seeded):
     a = await client.post(f"/api/requirements/{rid2}/plan-versions", json={"content": "# 版 A"})
     b = await client.post(f"/api/requirements/{rid2}/plan-versions", json={"content": "# 版 B"})
     assert (a.json()["version"], b.json()["version"]) == (1, 2)
+    await seed_passed_review(db, a.json()["id"])
     r2 = await client.post(f"/api/requirements/{rid2}/plan-versions/{a.json()['id']}/finalize")
     assert r2.status_code == 200
     rows2 = (
@@ -196,6 +198,7 @@ async def test_plan_version_adopt_guards(client, db, seeded):
         headers={"Authorization": f"Bearer {owner}"},
     )
     vid = r.json()["id"]
+    await seed_passed_review(db, vid)
     r = await client.post(
         f"/api/requirements/{rid}/plan-versions/{vid}/finalize",
         headers={"Authorization": f"Bearer {owner}"},

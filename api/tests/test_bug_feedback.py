@@ -5,7 +5,7 @@ from __future__ import annotations
 import uuid
 
 import pytest_asyncio
-from conftest import login_as
+from conftest import login_as, seed_passed_review
 from sqlalchemy import delete, select
 
 from vega.autoflow import try_autoflow
@@ -136,6 +136,7 @@ async def test_dev_task_base_branch_uses_system_config(client, db, seeded, fb_cl
         f"/api/requirements/{req_id}/plan-versions", json={"content": "# 基准分支方案\n正文"}
     )
     assert v.status_code == 200, v.text
+    await seed_passed_review(db, v.json()["id"])
     r = await client.post(f"/api/requirements/{req_id}/plan-versions/{v.json()['id']}/finalize")
     assert r.status_code == 200, r.text
     dev = await db.scalar(
@@ -208,6 +209,7 @@ async def test_bug_feedback_snapshots_branch_and_overrides_task_base(
         f"/api/requirements/{child_id}/plan-versions", json={"content": "# 登录 500 修复方案\n正文"}
     )
     assert v.status_code == 200, v.text
+    await seed_passed_review(db, v.json()["id"])
     r = await client.post(f"/api/requirements/{child_id}/plan-versions/{v.json()['id']}/finalize")
     assert r.status_code == 200, r.text
     assert r.json()["status"] == "confirmed"

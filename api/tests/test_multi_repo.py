@@ -5,7 +5,7 @@ from __future__ import annotations
 import uuid
 from datetime import timedelta
 
-from conftest import login_as
+from conftest import login_as, seed_passed_review
 from sqlalchemy import select
 
 from vega import deploy
@@ -288,6 +288,7 @@ async def _finalize(client, db, req_id: int, content: str) -> dict:
     version = PlanVersion(requirement_id=req_id, version=nxt, content=content)
     db.add(version)
     await db.commit()
+    await seed_passed_review(db, version.id)
     r = await client.post(f"/api/requirements/{req_id}/plan-versions/{version.id}/finalize")
     assert r.status_code == 200, r.text
     return r.json()
@@ -623,6 +624,7 @@ async def test_finalize_all_no_change_returns_400_without_side_effects(client, d
     db.add(version)
     await db.commit()
     await db.refresh(version)
+    await seed_passed_review(db, version.id)
 
     r = await client.post(f"/api/requirements/{req_id}/plan-versions/{version.id}/finalize")
     assert r.status_code == 400 and "无改动" in r.text

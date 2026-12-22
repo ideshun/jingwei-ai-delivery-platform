@@ -114,6 +114,10 @@ LIGHT_REVIEW_PROMPT = """你是资深架构评审，只做一轮设计评审（�
 
 ## 建议
 - …
+
+6. 同时必须把结构化结论写到 {art}/findings.json（无阻塞也要写文件），格式：
+{{"verdict":"pass|blockers","blockers":[{{"title":"","location":"","problem":"","why":"","fix":""}}],"suggestions":[{{"title":"","location":""}}]}}
+   - blockers 为空数组表示通过；有阻塞项时逐条填 blockers；verdict 取 "pass" 或 "blockers"。
 """
 
 EGM_REVIEW_RULES = """[经纬AI研发交付平台无头运行适配]
@@ -1415,6 +1419,23 @@ class Runner:
         files = sorted(art.glob(pattern), key=lambda p: p.stat().st_mtime, reverse=True)
         return Runner._read_artifact(files[0]) if files else ""
 
+    @staticmethod
+    def _read_light_findings(path: Path) -> list[dict] | None:
+        """读取轻量评审的 findings.json，返回 blockers 列表；缺失/损坏返回 None 交后端解析 Markdown。"""
+        raw = Runner._read_artifact(path)
+        if not raw.strip():
+            return None
+        try:
+            data = json.loads(raw)
+        except (ValueError, TypeError):
+            log.warning("findings.json 解析失败：%s", path)
+            return None
+        if isinstance(data, dict):
+            data = data.get("blockers")
+        if not isinstance(data, list) or any(not isinstance(item, dict) for item in data):
+            return None
+        return data
+
     async def _exec_egm_review(self, task_id: int, payload: dict) -> None:
         """Goldfish 方案评审：独立 worktree 里只读代码，报告落产物目录。
 
@@ -1489,14 +1510,16 @@ class Runner:
                 await self._emit(task_id, evt)
 
         report = self._read_artifact(art / "consolidated_review_report.md")
-        await self._result(
-            task_id,
-            "done",
-            data={
-                "status": "reviewed" if report else "incomplete",
-                "report_md": report or final or "".join(chunks),
-            },
-        )
+        data: dict = {
+            "status": "reviewed" if report else "incomplete",
+            "report_md": report or final or "".join(chunks),
+        }
+        if light:
+            findings = self._read_light_findings(art / "findings.json")
+            data["findings"] = findings
+            if findings is not None:
+                data["status"] = "reviewed"
+        await self._result(task_id, "done", data=data)
 
     async def _exec_egm_job(self, task_id: int, payload: dict) -> None:
         kind = payload.get("kind")

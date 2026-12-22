@@ -425,6 +425,8 @@ class PlanReviewOut(BaseModel):
     blockers: int = 0
     # 结构化条目：title / severity / scope / description / recommendation
     findings: list[dict] = Field(default_factory=list)
+    # 评审模式：light 单评委直评 / egm 完整多评委；从 runner_task.payload.review_mode 来
+    mode: str | None = None
     created_at: str | None = None
 
 

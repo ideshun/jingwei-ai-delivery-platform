@@ -217,3 +217,23 @@ async def login_as(client: httpx.AsyncClient, db, username: str, password: str =
     r = await client.post("/api/auth/login", json={"username": username, "password": password})
     assert r.status_code == 200, r.text
     return r.json()["token"], p
+
+
+async def seed_passed_review(db, version_id: int, *, requirement_id: int | None = None):
+    """测试辅助：给方案版本落一条已通过评审（done、0 阻塞项），满足定稿硬门禁。"""
+    from vega.models import PlanReview, PlanVersion
+
+    if requirement_id is None:
+        version = await db.get(PlanVersion, version_id)
+        assert version is not None
+        requirement_id = version.requirement_id
+    review = PlanReview(
+        requirement_id=requirement_id,
+        plan_version_id=version_id,
+        status="done",
+        findings=[],
+    )
+    db.add(review)
+    await db.commit()
+    await db.refresh(review)
+    return review

@@ -363,7 +363,11 @@ class PlanReview(Base):
 
     @property
     def blocker_count(self) -> int:
-        return sum(1 for f in (self.findings or []) if (f or {}).get("severity") == "Blocker")
+        return sum(
+            1
+            for f in (self.findings or [])
+            if str((f or {}).get("severity") or "").lower() == "blocker"
+        )
 
 
 class DevTask(Base):

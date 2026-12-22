@@ -42,7 +42,7 @@ async def test_start_rework_stops_at_round_cap(db, req):
     await db.commit()
 
     assert await rework.start_rework(db, req.id, "findings") is False
-    assert req.rework_state is None
+    assert req.rework_state == "blocked"
 
 
 async def test_start_rework_is_idempotent_while_running(db, req):

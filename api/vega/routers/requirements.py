@@ -39,6 +39,7 @@ from ..models import (
     utcnow,
 )
 from ..numbering import gen_session_id, next_requirement_code, next_task_code
+from ..notify import merge_mentions, notify, project_owners
 from ..queue import enqueue
 from ..bug_feedback import snapshot_iteration_branches
 from ..plan_scope import NO_CHANGE, UNKNOWN, parse_plan_scope
@@ -1527,7 +1528,12 @@ async def post_plan_message(
     return {"task_id": task.id, "session_id": session_id, "mode": mode}
 
 
-def _review_out(r: PlanReview) -> dict:
+async def _review_out(db: AsyncSession, r: PlanReview) -> dict:
+    mode = "light"
+    if r.runner_task_id:
+        task = await db.get(RunnerTask, r.runner_task_id)
+        if task and (task.payload or {}).get("review_mode"):
+            mode = (task.payload or {})["review_mode"]
     return {
         "id": r.id,
         "requirement_id": r.requirement_id,
@@ -1536,6 +1542,7 @@ def _review_out(r: PlanReview) -> dict:
         "report_md": r.report_md,
         "blockers": r.blocker_count,
         "findings": r.findings or [],
+        "mode": mode,
         "created_at": str(r.created_at) if r.created_at else None,
     }
 
@@ -1647,7 +1654,7 @@ async def create_plan_review(
         db, req, version, trigger="manual", mode=("egm" if body.mode == "egm" else "light")
     )
     await db.commit()
-    return _review_out(review)
+    return await _review_out(db, review)
 
 
 @router.get("/{req_id}/plan/reviews", response_model=list[PlanReviewOut])
@@ -1665,7 +1672,7 @@ async def list_plan_reviews(
             .limit(20)
         )
     ).all()
-    return [_review_out(r) for r in rows]
+    return [await _review_out(db, r) for r in rows]
 
 
 @router.post("/{req_id}/plan/stop")
@@ -1979,23 +1986,45 @@ async def plan_stream(
     )
 
 
-@router.post("/{req_id}/plan-versions/{version_id}/finalize", response_model=RequirementOut)
-async def finalize_plan_version(
-    req_id: int,
-    version_id: int,
-    db: AsyncSession = Depends(get_db),
-    me: Person = Depends(current_person),
-) -> RequirementOut:
-    """方案定稿：人在预览区挑一版定稿即触发入池。与文档定稿同款交互，唯一 final。"""
-    req = await _get_req(db, req_id)
-    if req.claimant_id != me.id and not me.is_admin:
-        raise HTTPException(403, "只有认领人可定稿")
-    if req.status not in ("pool", "claimed"):
-        raise HTTPException(400, f"状态 {req.status} 不可定稿")
-    version = await db.get(PlanVersion, version_id)
-    if not version or version.requirement_id != req.id:
-        raise HTTPException(404, "方案版本不存在")
+async def latest_review_for_version(db: AsyncSession, version_id: int) -> PlanReview | None:
+    """该方案版本最新一条评审（按 id 倒序）。"""
+    return await db.scalar(
+        select(PlanReview)
+        .where(PlanReview.plan_version_id == version_id)
+        .order_by(PlanReview.id.desc())
+        .limit(1)
+    )
 
+
+async def assert_version_review_passed(
+    db: AsyncSession, req: Requirement, version: PlanVersion
+) -> tuple[bool, str, PlanReview | None]:
+    """定稿硬门禁：该版本最新评审必须 done、0 阻塞项，且没有更新的评审在跑。"""
+    review = await latest_review_for_version(db, version.id)
+    if review is None:
+        return False, "该方案版本尚未完成评审", None
+    if review.status != "done":
+        return False, "方案评审进行中/未完成", review
+    if review.blocker_count > 0:
+        return False, f"方案评审有 {review.blocker_count} 个阻塞项，需先修订", review
+    newer_running = await db.scalar(
+        select(PlanReview.id)
+        .where(
+            PlanReview.requirement_id == req.id,
+            PlanReview.status == "running",
+            PlanReview.id > review.id,
+        )
+        .limit(1)
+    )
+    if newer_running:
+        return False, "有更新的评审进行中", review
+    return True, "", review
+
+
+async def dispatch_plan_version(
+    db: AsyncSession, req: Requirement, version: PlanVersion, *, actor_id: int | None = None
+) -> list[DevTask]:
+    """唯一「定稿 + 按改动点建任务 + 入队」入口（人工定稿与返工复审通过共用）。"""
     systems = await _linked_systems(db, req)
     if not systems:
         raise HTTPException(400, "需求未关联系统")
@@ -2032,7 +2061,7 @@ async def finalize_plan_version(
             system_id=project.id,
             code=await next_task_code(db, req),
             status="pending",
-            creator_id=req.claimant_id or me.id,
+            creator_id=req.claimant_id or actor_id,
             title=req.title,
         )
         db.add(task)
@@ -2043,8 +2072,59 @@ async def finalize_plan_version(
     for task, project in created:
         await enqueue_dev_task(db, task, req, project, group)
     await db.commit()
+    return [task for task, _ in created]
+
+
+@router.post("/{req_id}/plan-versions/{version_id}/finalize", response_model=RequirementOut)
+async def finalize_plan_version(
+    req_id: int,
+    version_id: int,
+    force: bool = False,
+    db: AsyncSession = Depends(get_db),
+    me: Person = Depends(current_person),
+) -> RequirementOut:
+    """方案定稿：最新评审通过（0 阻塞项）才建任务入池；管理员可 force 跳过并留审计。"""
+    req = await _get_req(db, req_id)
+    if req.claimant_id != me.id and not me.is_admin:
+        raise HTTPException(403, "只有认领人可定稿")
+    if req.status not in ("pool", "claimed"):
+        raise HTTPException(400, f"状态 {req.status} 不可定稿")
+    version = await db.get(PlanVersion, version_id)
+    if not version or version.requirement_id != req.id:
+        raise HTTPException(404, "方案版本不存在")
+    if force:
+        if not me.is_admin:
+            raise HTTPException(403, "只有管理员可强制跳过方案评审")
+        # 现无独立审计表：用 warning 级别日志留痕（含操作人/需求/版本）
+        log.warning(
+            "审计：管理员强制跳过方案评审定稿 req=%s version=%s admin=%s",
+            req.id,
+            version.id,
+            me.id,
+        )
+    else:
+        passed, reason, _review = await assert_version_review_passed(db, req, version)
+        if not passed:
+            raise HTTPException(409, reason)
+
+    await dispatch_plan_version(db, req, version, actor_id=me.id)
+    if force:
+        project = await db.get(System, req.system_id)
+        group = await db.get(DevGroup, project.group_id) if project else None
+        if group:
+            claimant = await db.get(Person, req.claimant_id) if req.claimant_id else None
+            owners = await project_owners(db, project.id)
+            await notify(
+                db,
+                group,
+                f"⚠️ 管理员强制跳过方案评审定稿：{req.code}《{req.title}》\n"
+                f"管理员 {me.name} 跳过了方案评审门禁，强制定稿版本 v{version.version} 并派发开发任务。",
+                reason="plan_force_finalize",
+                mention=merge_mentions(claimant, *owners),
+            )
+    systems = await _linked_systems(db, req)
     claimant = await db.get(Person, req.claimant_id) if req.claimant_id else None
-    primary = systems[0]
+    primary = systems[0] if systems else await db.get(System, req.system_id)
     return req_to_out(req, claimant, primary, systems=systems)
 
 
