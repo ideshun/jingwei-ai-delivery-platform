@@ -349,8 +349,9 @@ async def _fail_orphan_tasks(db: AsyncSession, node_id: int, boot_id: str) -> in
     重复调用幂等，也不会误伤本进程刚认领、正在执行的任务。
     非开发任务选 failed 而不是重新入队：被打断的轮次没有结果，plan_turn 还可能已经
     半写了会话，自动重跑会重复烧模型；明确失败让用户决定是否重试更可控。
-    dev_task 可重入：标 failed 后按重试上限与次数走 _dispatch_dev_task 自动重新入队
-    （runner 端重建 worktree 会清掉上次未提交的残留）。
+    dev_task 可重入：标 failed 后按重试上限走 _dispatch_dev_task 自动重新入队；
+    重新入队带 resume=True 且不消耗 retry_count（进程重启属于平台中断，不是任务自身失败），
+    runner 端保留现有 worktree/进度继续执行。
     """
     rows = (
         await db.scalars(
@@ -381,7 +382,12 @@ async def _fail_orphan_tasks(db: AsyncSession, node_id: int, boot_id: str) -> in
         dev = await db.get(DevTask, dev_id)
         if not dev or dev.status != "failed" or dev.retry_count >= FAILED_RETRY_MAX:
             continue
-        if await _dispatch_dev_task(db, dev.id, from_status="failed", inc_retry=True) == "succeeded":
+        if (
+            await _dispatch_dev_task(
+                db, dev.id, from_status="failed", inc_retry=False, resume=True
+            )
+            == "succeeded"
+        ):
             retried += 1
     log.warning(
         "runner %s boot %s: failed %d orphan task(s), requeued %d dev task(s)",

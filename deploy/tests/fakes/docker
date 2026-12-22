@@ -54,6 +54,13 @@ case $sub in
         shift # 服务名
         case "$*" in
           *urllib*|*openapi*) echo 200 ;;
+          *RunnerTask*)
+            if [[ -n ${FAKE_ACTIVE_TASKS:-} ]]; then
+              printf '%s\n' "$FAKE_ACTIVE_TASKS"
+            else
+              echo '{"active_runner_tasks": 0, "runner_tasks": [], "dev_tasks": []}'
+            fi
+            ;;
           *) echo "" ;;
         esac
         ;;

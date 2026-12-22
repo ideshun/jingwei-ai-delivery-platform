@@ -56,6 +56,8 @@ bash deploy/remote.sh --yes --services web # 只重建/重启指定服务（api,
 
 - **提交号注入与校验**：构建时把本次提交号通过 `GIT_SHA` build arg 写进镜像（api/web/runner 的 Dockerfile 落成环境变量 `VEGA_BUILD_SHA`），`up` 之后 `deploy/verify-build-sha.sh` 逐个 `docker exec` 读出来和本地比对；不一致、容器没起来或 `exec` 失败都会打印 expected/actual 并以 1 退出——**api 更新了但 runner 还是旧镜像这种半吊子部署会当场失败**。提交号取本机 `git rev-parse --short=12 HEAD`，也可用 `DEPLOY_GIT_SHA` 显式指定（目标机上直接跑、目录不是 git 仓库时必须给，否则跳过校验并提示）。
 - **互斥**：只有 `--yes` 加锁。本机一把（`${TMPDIR}` 下按目标机+目录命名的 `mkdir` 原子锁，同机重复触发立即失败），目标机一把（`$DEPLOY_DIR/.deploy.lock` 上的 `flock -w 10`，由后台进程持有到部署结束，退出时写 `.deploy.lock.release` 并释放）。拿不到锁直接报错退出，不排队。`--check` 与 dry-run 不加锁。
+- **部署前排空**：重启 runner 前（构建完成后、`up` 之前）通过 `docker compose exec -T api python -c …` 只读查询 `runner_task` 中 `claimed/running` 的任务；有活跃任务时默认每 `DEPLOY_DRAIN_INTERVAL=10`s 轮询等待，最长 `DEPLOY_DRAIN_TIMEOUT=600`s，超时打印任务清单并以 1 退出且不重启服务；`FORCE_DEPLOY=1` 跳过等待并打印警告。`--services web` 等不重启 runner 的子集自动跳过等待；`--check` 只读输出活跃任务不阻塞。查询失败（api 未运行/数据库不可达）只告警不阻塞，避免故障恢复被卡死。
+- **runner 优雅退出与续跑**：compose 给 runner 配 `stop_grace_period: 45s`，runner 收到 SIGTERM/SIGINT 后停止认领，等待执行中任务至 `RUNNER_DRAIN_SECONDS`（默认 30s）后退出；重启后 `_fail_orphan_tasks` 把被中断的开发任务带 `resume=true` 重新入队（不消耗重试次数），runner 保留已有 worktree 进度继续跑。
 - 回归测试：`bash deploy/tests/sandbox-test.sh`，用假 docker/flock/curl 在临时目录跑完整部署流程，不碰真实 Docker 与网络。
 
 ## 首次部署

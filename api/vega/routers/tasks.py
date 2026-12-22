@@ -439,11 +439,14 @@ async def enqueue_dev_task(
     project: System,
     group: DevGroup,
     base_baseline: dict | None = None,
+    *,
+    resume: bool = False,
 ) -> tuple[str | None, str | None]:
     """构造每任务独立的 prompt/分支并入队（confirm 自动入池与手工派发共用）。
 
     返回 (branch, error)：没有可用的 GitLab 身份或分支配置非法时 branch 为空、error 写明原因，
     任务留 pending 并把原因写到 task.dispatch_error，界面上能直接看到为什么没动。
+    resume=True 时 payload 带 resume，runner 会保留中断前的 worktree 进度继续执行。
     """
     # 任务所属仓优先：多仓需求下调用方可能仍按需求主仓传 project
     if task.system_id and project.id != task.system_id:
@@ -553,6 +556,8 @@ async def enqueue_dev_task(
         # 文档只传清单：runner 下载原始文件到节点，模型按路径用 document skills 读取
         "docs": [{"id": d.id, "filename": d.filename} for d in docs],
     }
+    if resume:
+        payload["resume"] = True
     task.branch = branch
     task.status = "queued"
     task.dispatch_error = None

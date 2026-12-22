@@ -13,7 +13,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from ..auth import current_person
 from ..db import get_db
-from ..models import Person, RunnerNode, RunnerTask, utcnow
+from ..models import DevTask, Person, RunnerNode, RunnerTask, utcnow
 from .am import am_enabled
 from .nodes import HEARTBEAT_OFFLINE_S
 
@@ -32,6 +32,22 @@ async def status(
             )
         ).all()
     )
+    active_runner_tasks = list(
+        (
+            await db.scalars(
+                select(RunnerTask)
+                .where(RunnerTask.status.in_(("claimed", "running")))
+                .order_by(RunnerTask.id)
+            )
+        ).all()
+    )
+    running_dev_tasks = list(
+        (
+            await db.scalars(
+                select(DevTask).where(DevTask.status == "running").order_by(DevTask.id)
+            )
+        ).all()
+    )
     return {
         "runners": {
             "online": await db.scalar(
@@ -47,4 +63,29 @@ async def status(
             "queued": counts.get("queued", 0),
         },
         "am": await am_enabled(db),
+        # 部署排空与运维巡检用：当前真正在跑的 runner 任务与开发任务编号
+        "active_tasks": {
+            "count": len(active_runner_tasks),
+            "runner_tasks": [
+                {
+                    "id": t.id,
+                    "type": t.type,
+                    "status": t.status,
+                    "dev_task_id": t.dev_task_id,
+                    "requirement_id": t.requirement_id,
+                    "runner_id": t.runner_id,
+                }
+                for t in active_runner_tasks
+            ],
+            "dev_tasks": [
+                {
+                    "id": d.id,
+                    "code": d.code,
+                    "status": d.status,
+                    "title": d.title,
+                }
+                for d in running_dev_tasks
+            ],
+            "dev_task_codes": [d.code for d in running_dev_tasks],
+        },
     }

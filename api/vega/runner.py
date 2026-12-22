@@ -15,6 +15,7 @@ import logging
 import os
 import re
 import shutil
+import signal
 import tempfile
 import time
 import socket
@@ -47,6 +48,22 @@ log = logging.getLogger("vega.runner")
 HEARTBEAT_S = 30
 EVENT_FLUSH_S = 0.3
 EVENT_FLUSH_MAX = 20
+# SIGTERM/SIGINT 优雅退出：停止认领新任务后最多等待执行中任务这么久（秒）
+RUNNER_DRAIN_SECONDS_DEFAULT = 30
+_RESUME_PROMPT_NOTE = (
+    "\n\n## 续跑说明\n"
+    "上一轮执行被中断，工作区已有已提交/未提交进度，请在此基础上继续完成，"
+    "不要从头重做；遵守相同 Git 门禁。\n"
+)
+
+
+def _runner_drain_seconds() -> float:
+    raw = os.environ.get("RUNNER_DRAIN_SECONDS", "").strip()
+    try:
+        value = float(raw)
+    except ValueError:
+        return float(RUNNER_DRAIN_SECONDS_DEFAULT)
+    return value if value >= 0 else float(RUNNER_DRAIN_SECONDS_DEFAULT)
 
 # EGM 产物回传上限：design_draft.md 会整份塞进 assistant 消息，太大会把 PlanMessage 撑爆
 _EGM_ARTIFACT_CAP = 200_000
@@ -282,6 +299,32 @@ class Runner:
         self._repo_synced: dict[str, float] = {}
         # 对话轮的常驻 CRG HTTP server（按仓复用，进程随 runner 退出清理）
         self._crg_http = CrgHttpPool(env=_crg_env())
+        # 优雅退出：收到 SIGTERM/SIGINT 后停止认领新任务，等待执行中任务结束
+        self.draining = False
+        self._drain_event = asyncio.Event()
+
+    def request_drain(self) -> None:
+        """请求排空：不再认领新任务（长轮询立即中断），已领任务继续跑。"""
+        if self.draining:
+            return
+        self.draining = True
+        log.info("runner draining: stop claiming new tasks")
+        self._drain_event.set()
+
+    async def drain(self, timeout: float | None = None) -> None:
+        """等待执行中的任务结束；超过 timeout（默认 RUNNER_DRAIN_SECONDS）则取消残留。"""
+        self.request_drain()
+        if timeout is None:
+            timeout = _runner_drain_seconds()
+        if not self._running:
+            return
+        log.info("draining %d running task(s), timeout=%ss", len(self._running), timeout)
+        _done, pending = await asyncio.wait(list(self._running), timeout=timeout)
+        if pending:
+            log.warning("drain timeout: cancelling %d running task(s)", len(pending))
+            for t in pending:
+                t.cancel()
+            await asyncio.gather(*pending, return_exceptions=True)
 
     def _repo_lock(self, url: str) -> asyncio.Lock:
         """同一仓库的 git 操作串行（不同仓库互不影响）。"""
@@ -311,9 +354,27 @@ class Runner:
     async def worker_loop(self) -> None:
         # 并发数不设上限：一个任务就是一个 claude 子进程，能同时跑几个由上游模型
         # 的并发决定，这里只管领。领取后立刻开后台协程，自己继续长轮询下一个
-        while True:
+        while not self.draining:
+            req: asyncio.Future | None = None
+            wake: asyncio.Future | None = None
             try:
-                r = await self.client.get("/api/runner/next", params={"wait": 25})
+                req = asyncio.ensure_future(
+                    self.client.get("/api/runner/next", params={"wait": 25})
+                )
+                wake = asyncio.ensure_future(self._drain_event.wait())
+                done, _pending = await asyncio.wait(
+                    {req, wake}, return_when=asyncio.FIRST_COMPLETED
+                )
+                if wake in done or self.draining:
+                    # 排空信号先到：中断长轮询，不再认领新任务
+                    req.cancel()
+                    with contextlib.suppress(asyncio.CancelledError, Exception):
+                        await req
+                    return
+                wake.cancel()
+                with contextlib.suppress(asyncio.CancelledError):
+                    await wake
+                r = req.result()
                 r.raise_for_status()
                 task = r.json().get("task")
                 if task:
@@ -321,9 +382,15 @@ class Runner:
                     t = asyncio.create_task(self.execute(task))
                     self._running.add(t)
                     t.add_done_callback(self._task_done)
+            except asyncio.CancelledError:
+                for fut in (req, wake):
+                    if fut is not None and not fut.done():
+                        fut.cancel()
+                raise
             except Exception:  # noqa: BLE001
                 log.exception("worker loop error")
-                await asyncio.sleep(3)
+                if not self.draining:
+                    await asyncio.sleep(3)
 
     def _task_done(self, t: asyncio.Task) -> None:
         self._running.discard(t)
@@ -1096,8 +1163,22 @@ class Runner:
         self._repo_synced[url] = time.monotonic()
         return repo
 
+    @staticmethod
+    def _worktree_has_progress(wt: Path, base_ref: str) -> bool:
+        """续跑判定：worktree 存在且已有进度（未提交/未跟踪改动或领先基线的提交）。"""
+        if not (wt / ".git").exists():
+            return False
+        if _git("status", "--porcelain", cwd=str(wt), check=False).strip():
+            return True
+        ahead = _git("rev-list", "--count", f"{base_ref}..HEAD", cwd=str(wt), check=False).strip()
+        try:
+            return int(ahead) > 0
+        except ValueError:
+            return False
+
     async def _exec_dev_task(self, task_id: int, payload: dict) -> None:
         payload["prompt"] = self._with_docs(payload["prompt"], await self._docs_paths(payload))
+        prompt = payload["prompt"]
 
         wd = self.workdir or _workdir()
         if self.workdir:
@@ -1106,23 +1187,29 @@ class Runner:
         branch = payload["branch"]
         base = payload.get("base_branch") or payload["default_branch"]
         base_sha = (payload.get("base_sha") or "").strip()
+        resume_requested = payload.get("resume") is True
+        resuming = False
 
         # 同一仓库的 clone/fetch/worktree 串行（git 自己会抢 ref/index 锁）；
         # claude 在各自 worktree 里跑，不受这把锁约束
         async with self._repo_lock(payload["git_http_url"]):
             repo_dir = self._repo_dir(payload["git_http_url"])
             git_dir = str(repo_dir / ".git")
-            # ① 先清上次失败残留的 worktree：它检出的分支会让常驻仓库 fetch 拒更 ref；
-            #    --force 会连未提交改动与未跟踪文件一起删掉，新 worktree 从干净基线开始
-            if (repo_dir / ".git").exists():
-                if wt.exists():
-                    _git("--git-dir", git_dir, "worktree", "remove", "--force", str(wt), check=False)
+            repo_exists = (repo_dir / ".git").exists()
+            if not resume_requested:
+                # ① 先清上次失败残留的 worktree：它检出的分支会让常驻仓库 fetch 拒更 ref；
+                #    --force 会连未提交改动与未跟踪文件一起删掉，新 worktree 从干净基线开始
+                if repo_exists:
                     if wt.exists():
-                        shutil.rmtree(wt)
-                # 目录被外部删掉但 git 登记还在时，worktree add 会报 already registered
-                _git("--git-dir", git_dir, "worktree", "prune", check=False)
-            elif wt.exists():
-                shutil.rmtree(wt)  # 旧布局（per-task mirror 时代）残留，无主直接删
+                        _git("--git-dir", git_dir, "worktree", "remove", "--force", str(wt), check=False)
+                        if wt.exists():
+                            shutil.rmtree(wt)
+                    # 目录被外部删掉但 git 登记还在时，worktree add 会报 already registered
+                    _git("--git-dir", git_dir, "worktree", "prune", check=False)
+                elif wt.exists():
+                    shutil.rmtree(wt)  # 旧布局（per-task mirror 时代）残留，无主直接删
+            elif not repo_exists and wt.exists():
+                shutil.rmtree(wt)  # 常驻仓都没有，无法续跑：按全新流程重来
 
             # ② 常驻仓库 clone/fetch + detach 默认分支
             await self._ensure_project_repo(payload)
@@ -1136,21 +1223,43 @@ class Runner:
                 base_is_tag = False
             else:
                 base_ref, base_is_tag = _resolve_base_ref(git_dir, base)
-            _git("--git-dir", git_dir, "worktree", "add", "--detach", str(wt), base_ref)
-            # preflight：worktree 必须真的落在期望的基线上，不匹配直接失败（绝不降级 master）
-            try:
-                expected_sha = base_sha or _git(
-                    "--git-dir", git_dir, "rev-parse", f"{base_ref}^{{commit}}"
-                ).strip()
-            except RuntimeError:
-                expected_sha = base_sha
-            actual_sha = _git("rev-parse", "HEAD", cwd=str(wt)).strip()
-            if expected_sha and actual_sha != expected_sha:
-                _git("--git-dir", git_dir, "worktree", "remove", "--force", str(wt), check=False)
-                raise RuntimeError(
-                    f"worktree 基线 preflight 失败：期望 {expected_sha}，实际 {actual_sha}"
-                )
+            if resume_requested:
+                resuming = self._worktree_has_progress(wt, base_ref)
+                # base_sha 固定基线语义：续跑的 worktree 必须基于该 commit（否则重建到精确基线）
+                if resuming and base_sha:
+                    try:
+                        _git("merge-base", "--is-ancestor", base_ref, "HEAD", cwd=str(wt))
+                    except RuntimeError:
+                        resuming = False
+                if resuming:
+                    log.info("resuming dev task %s with existing worktree %s", task_id, wt)
+            if not resuming:
+                # 正常/无法续跑：清残留后从干净基线新建 worktree
+                if repo_exists:
+                    if wt.exists():
+                        _git("--git-dir", git_dir, "worktree", "remove", "--force", str(wt), check=False)
+                        if wt.exists():
+                            shutil.rmtree(wt)
+                    _git("--git-dir", git_dir, "worktree", "prune", check=False)
+                elif wt.exists():
+                    shutil.rmtree(wt)
+                _git("--git-dir", git_dir, "worktree", "add", "--detach", str(wt), base_ref)
+                # preflight：worktree 必须真的落在期望的基线上，不匹配直接失败（绝不降级 master）
+                try:
+                    expected_sha = base_sha or _git(
+                        "--git-dir", git_dir, "rev-parse", f"{base_ref}^{{commit}}"
+                    ).strip()
+                except RuntimeError:
+                    expected_sha = base_sha
+                actual_sha = _git("rev-parse", "HEAD", cwd=str(wt)).strip()
+                if expected_sha and actual_sha != expected_sha:
+                    _git("--git-dir", git_dir, "worktree", "remove", "--force", str(wt), check=False)
+                    raise RuntimeError(
+                        f"worktree 基线 preflight 失败：期望 {expected_sha}，实际 {actual_sha}"
+                    )
 
+        if resuming:
+            prompt = f"{prompt}{_RESUME_PROMPT_NOTE}"
         _git("config", "user.name", "经纬AI研发交付平台 Agent", cwd=str(wt))
         _git("config", "user.email", "vega@runner.local", cwd=str(wt))
         cache_env = self._dev_cache_env(wd)
@@ -1177,7 +1286,7 @@ class Runner:
         await self._crg_ready(repo_dir, timeout=30)
         try:
             async for evt in run_claude(
-                dev_args(payload["session_id"]), env, cwd=str(wt), prompt=payload["prompt"]
+                dev_args(payload["session_id"]), env, cwd=str(wt), prompt=prompt
             ):
                 await self._emit(task_id, evt)
         finally:
@@ -1881,8 +1990,34 @@ async def _worker_main() -> None:
         log.warning("MCP 配置合并失败，claude 将没有 code-review-graph/serena", exc_info=True)
     runner = Runner()
     log.info("runner %s 启动，api=%s", name, s.api_url)
+    loop = asyncio.get_running_loop()
+    stop = asyncio.Event()
+
+    def _request_stop(sig: signal.Signals) -> None:
+        log.info("received %s: stop claiming and drain running tasks", sig.name)
+        runner.request_drain()
+        stop.set()
+
+    for sig in (signal.SIGTERM, signal.SIGINT):
+        try:
+            loop.add_signal_handler(sig, _request_stop, sig)
+        except (NotImplementedError, RuntimeError):
+            signal.signal(sig, lambda *_a, _sig=sig: _request_stop(_sig))
     # 一个领取循环 + 一条节点心跳；执行不阻塞领取，并发由上游模型决定
-    await asyncio.gather(runner.heartbeat_loop(), runner.worker_loop())
+    worker = asyncio.create_task(runner.worker_loop())
+    heartbeat = asyncio.create_task(runner.heartbeat_loop())
+    await stop.wait()
+    try:
+        await asyncio.wait_for(asyncio.shield(worker), timeout=2)
+    except (asyncio.TimeoutError, asyncio.CancelledError):
+        worker.cancel()
+        with contextlib.suppress(asyncio.CancelledError):
+            await worker
+    await runner.drain(_runner_drain_seconds())
+    heartbeat.cancel()
+    with contextlib.suppress(asyncio.CancelledError):
+        await heartbeat
+    log.info("runner drained and stopped")
 
 
 def main() -> None:

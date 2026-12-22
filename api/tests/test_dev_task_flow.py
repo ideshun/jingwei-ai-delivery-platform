@@ -205,6 +205,121 @@ class _StubClient:
         raise AssertionError("本测试不应有 API 下载")
 
 
+async def test_dev_task_resume_keeps_worktree_progress(claude_stub, monkeypatch):
+    """resume=True 且 worktree 已有进度：不删除/重置，prompt 追加续跑说明，已有提交保留。"""
+    import vega.runner as runner_mod
+
+    _bare_repo()
+    monkeypatch.setattr(Runner, "_daemon_register", lambda self, repo: None)
+    prompts: list[str] = []
+    orig_run_claude = runner_mod.run_claude
+
+    async def capture_run_claude(args, env, **kwargs):
+        prompts.append(kwargs.get("prompt") or "")
+        async for evt in orig_run_claude(args, env, **kwargs):
+            yield evt
+
+    monkeypatch.setattr(runner_mod, "run_claude", capture_run_claude)
+
+    home = TMP / "runner-home-resume"
+    runner = Runner(workdir=home)
+    runner.client = _StubClient()
+    payload = {
+        "dev_task_id": 3101,
+        "requirement_id": 1,
+        "prompt": "实现续跑需求",
+        "docs": [],
+        "session_id": "s-resume-test",
+        "git_http_url": f"file://{TMP}/gitroot/team/repo.git",
+        "git_token": "gl-token",
+        "default_branch": "master",
+        "branch": "feature/test/resume/dev",
+        "claude_env": {},
+        "resume": True,
+    }
+    # 准备常驻仓与一个已有进度的残留 worktree：一个已提交改动 + 一个未提交文件
+    await runner._ensure_project_repo(payload)
+    wt = home / "worktrees" / "task-3101"
+    repo = home / "vega-workspace" / "repo"
+    subprocess.run(
+        ["git", "--git-dir", str(repo / ".git"), "worktree", "add", "-q", "--detach", str(wt), "master"],
+        check=True, capture_output=True, text=True,
+    )
+    git = ["git", "-c", "user.name=t", "-c", "user.email=t@t"]
+    (wt / "PROGRESS.txt").write_text("committed before interruption\n", encoding="utf-8")
+    subprocess.run([*git, "add", "-A"], cwd=wt, check=True)
+    subprocess.run([*git, "commit", "-qm", "wip: 中断前进度"], cwd=wt, check=True)
+    (wt / "UNCOMMITTED.txt").write_text("uncommitted before interruption\n", encoding="utf-8")
+
+    await runner._exec_dev_task(1, payload)
+
+    assert prompts and "续跑说明" in prompts[-1]
+    assert "上一轮执行被中断，工作区已有已提交/未提交进度，请在此基础上继续完成，不要从头重做；遵守相同 Git 门禁" in prompts[-1]
+    bare = TMP / "gitroot" / "team" / "repo.git"
+    tree = subprocess.run(
+        ["git", "--git-dir", str(bare), "ls-tree", "-r", "--name-only", payload["branch"]],
+        check=True, capture_output=True, text=True,
+    ).stdout.splitlines()
+    # 中断前的已提交/未提交进度与 stub 本次提交都在：证明 worktree 没有被清掉重来
+    assert "PROGRESS.txt" in tree
+    assert "UNCOMMITTED.txt" in tree
+    assert "IMPLEMENTED.txt" in tree
+    log_out = subprocess.run(
+        ["git", "--git-dir", str(bare), "log", "--oneline", f"master..{payload['branch']}"],
+        check=True, capture_output=True, text=True,
+    ).stdout
+    assert "wip: 中断前进度" in log_out
+    assert "stub" in log_out
+    # 成功后仍按原流程清理 worktree
+    assert not wt.exists()
+
+
+async def test_dev_task_resume_without_progress_falls_back_to_fresh(claude_stub, monkeypatch):
+    """resume=True 但 worktree 无进度：走正常全新流程，不追加续跑说明。"""
+    import vega.runner as runner_mod
+
+    _bare_repo()
+    monkeypatch.setattr(Runner, "_daemon_register", lambda self, repo: None)
+    prompts: list[str] = []
+    orig_run_claude = runner_mod.run_claude
+
+    async def capture_run_claude(args, env, **kwargs):
+        prompts.append(kwargs.get("prompt") or "")
+        async for evt in orig_run_claude(args, env, **kwargs):
+            yield evt
+
+    monkeypatch.setattr(runner_mod, "run_claude", capture_run_claude)
+
+    home = TMP / "runner-home-resume-empty"
+    runner = Runner(workdir=home)
+    runner.client = _StubClient()
+    payload = {
+        "dev_task_id": 3102,
+        "requirement_id": 1,
+        "prompt": "实现需求",
+        "docs": [],
+        "session_id": "s-resume-empty-test",
+        "git_http_url": f"file://{TMP}/gitroot/team/repo.git",
+        "git_token": "gl-token",
+        "default_branch": "master",
+        "branch": "feature/test/resume-empty/dev",
+        "claude_env": {},
+        "resume": True,
+    }
+    await runner._ensure_project_repo(payload)
+    wt = home / "worktrees" / "task-3102"
+    repo = home / "vega-workspace" / "repo"
+    subprocess.run(
+        ["git", "--git-dir", str(repo / ".git"), "worktree", "add", "-q", "--detach", str(wt), "master"],
+        check=True, capture_output=True, text=True,
+    )
+
+    await runner._exec_dev_task(1, payload)
+
+    assert prompts and "续跑说明" not in prompts[-1]
+    assert not wt.exists()
+
+
 async def test_dev_task_rerun_with_leftover_worktree(claude_stub, monkeypatch):
     """崩溃残留：worktree 检出在任务分支上时重跑，必须先清残留再 fetch（否则拒更 ref 死循环）。"""
     _bare_repo()

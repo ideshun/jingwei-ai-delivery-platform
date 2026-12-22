@@ -29,6 +29,9 @@
 #   镜像（环境变量 VEGA_BUILD_SHA）；up 后逐个容器校验，不一致立即失败退出，不留半新半旧部署。
 # - 真部署/回滚（--yes）有两级互斥锁：本机 mkdir 锁目录 + 目标机 flock .deploy.lock，
 #   拿不到锁立即报错退出，避免两次部署交叉执行。
+# - 重启 runner 前默认等待活跃 runner_task 排空（每 DEPLOY_DRAIN_INTERVAL=10s 查询，
+#   最长 DEPLOY_DRAIN_TIMEOUT=600s），超时列出任务并退出（不重启服务）；FORCE_DEPLOY=1
+#   跳过等待强制部署。只部署 api/web 等不重启 runner 的子集时无需排空。
 
 set -Eeuo pipefail
 
@@ -134,6 +137,11 @@ GIT_SHA="${GIT_SHA:-${DEPLOY_GIT_SHA:-}}"
 if [[ -z $GIT_SHA ]]; then
   GIT_SHA="$(git -C "$ROOT" rev-parse --short=12 HEAD 2>/dev/null || true)"
 fi
+# 部署排空：活跃 runner_task 等待上限/轮询间隔（秒）
+DEPLOY_DRAIN_TIMEOUT="${DEPLOY_DRAIN_TIMEOUT:-600}"
+DEPLOY_DRAIN_INTERVAL="${DEPLOY_DRAIN_INTERVAL:-10}"
+[[ $DEPLOY_DRAIN_TIMEOUT =~ ^[0-9]+$ ]] || DEPLOY_DRAIN_TIMEOUT=600
+[[ $DEPLOY_DRAIN_INTERVAL =~ ^[0-9]+$ && $DEPLOY_DRAIN_INTERVAL -gt 0 ]] || DEPLOY_DRAIN_INTERVAL=10
 
 missing=()
 if [[ $MODE == ssh && -z $SSH_TARGET ]]; then missing+=(DEPLOY_SSH); fi
@@ -196,6 +204,103 @@ is_selected() {
     [[ $s == "$svc" ]] && return 0
   done
   return 1
+}
+
+# 直接复用 vega.db / models 查询活跃任务（只读）：不依赖 API 内部 token，
+# 旧版 api 容器也具备这些模块，部署前即可执行。
+# shellcheck disable=SC2016
+ACTIVE_TASKS_PY='
+import asyncio, json
+from sqlalchemy import select
+from vega.db import sessionmaker
+from vega.models import RunnerTask, DevTask
+
+async def main():
+    async with sessionmaker()() as db:
+        rts = list((await db.scalars(
+            select(RunnerTask).where(RunnerTask.status.in_(("claimed", "running"))).order_by(RunnerTask.id)
+        )).all())
+        devs = list((await db.scalars(
+            select(DevTask).where(DevTask.status == "running").order_by(DevTask.id)
+        )).all())
+        print(json.dumps({
+            "active_runner_tasks": len(rts),
+            "runner_tasks": [
+                {"id": t.id, "type": t.type, "status": t.status,
+                 "dev_task_id": t.dev_task_id, "requirement_id": t.requirement_id,
+                 "runner_id": t.runner_id}
+                for t in rts
+            ],
+            "dev_tasks": [{"id": d.id, "code": d.code, "status": d.status} for d in devs],
+        }, ensure_ascii=False))
+
+asyncio.run(main())
+'
+
+active_tasks_json() {
+  capture_server "$DC exec -T api python -c '$ACTIVE_TASKS_PY'" 2>/dev/null || true
+}
+
+active_task_count() {
+  printf '%s\n' "$1" \
+    | sed -n 's/.*"active_runner_tasks"[[:space:]]*:[[:space:]]*\([0-9][0-9]*\).*/\1/p' \
+    | head -n1
+}
+
+# 重启 runner 前默认等待运行中任务排空；只部署不重启 runner 的服务时跳过。
+# 查询失败（api 容器未运行/数据库不可达）只告警不阻塞，避免故障恢复部署被卡死。
+drain_runner_tasks() {
+  if ! is_selected runner; then
+    note "本次不重启 runner（服务：${SELECTED[*]}），跳过活跃任务排空检查"
+    return 0
+  fi
+  step "活跃任务检查（部署将重启 runner）"
+  local json count deadline remaining
+  json=$(active_tasks_json)
+  count=$(active_task_count "$json")
+  if [[ -z $count ]]; then
+    note "无法查询活跃任务（api 容器未运行或数据库不可达）；跳过排空等待"
+    return 0
+  fi
+  if (( count == 0 )); then
+    note "当前无活跃 runner_task"
+    return 0
+  fi
+  note "当前有 ${count} 个活跃 runner_task："
+  note "$json"
+  if [[ "${FORCE_DEPLOY:-0}" == "1" ]]; then
+    note "警告：FORCE_DEPLOY=1，跳过排空等待强制重启；活跃任务会被中断，runner 重启后自动续跑"
+    return 0
+  fi
+  if [[ $DRY_RUN -eq 1 ]]; then
+    note "[dry-run] 真实部署会等待活跃任务排空（每 ${DEPLOY_DRAIN_INTERVAL}s 查询，最长 ${DEPLOY_DRAIN_TIMEOUT}s）；FORCE_DEPLOY=1 可强制跳过"
+    return 0
+  fi
+  note "等待活跃任务排空（每 ${DEPLOY_DRAIN_INTERVAL}s 查询，最长 ${DEPLOY_DRAIN_TIMEOUT}s）；FORCE_DEPLOY=1 可强制跳过"
+  deadline=$((SECONDS + DEPLOY_DRAIN_TIMEOUT))
+  while (( SECONDS < deadline )); do
+    remaining=$((deadline - SECONDS))
+    if (( remaining < DEPLOY_DRAIN_INTERVAL )); then
+      sleep "$remaining"
+    else
+      sleep "$DEPLOY_DRAIN_INTERVAL"
+    fi
+    json=$(active_tasks_json)
+    count=$(active_task_count "$json")
+    if [[ -z $count ]]; then
+      note "警告：等待期间无法查询活跃任务，继续等待"
+      count=1
+    fi
+    if (( count == 0 )); then
+      note "活跃任务已排空"
+      return 0
+    fi
+    note "仍有 ${count} 个活跃任务，继续等待（剩余 $((deadline - SECONDS))s）"
+  done
+  note "等待超时（${DEPLOY_DRAIN_TIMEOUT}s），仍有 ${count} 个活跃 runner_task："
+  note "$json"
+  note "未重启任何服务。等待任务结束后重试，或设 FORCE_DEPLOY=1 强制部署（中断任务将在 runner 重启后自动续跑）"
+  exit 1
 }
 
 # ---- 部署互斥锁 ----
@@ -408,6 +513,9 @@ deploy() {
   step "3/7 构建镜像（${SELECTED[*]}，不含 qa/db；GIT_SHA 经 compose build args 注入镜像）"
   on_server "GIT_SHA='$GIT_SHA' $DC build ${SELECTED[*]}"
 
+  # 构建完成后、重启前再查一次：构建期间 runner 仍可能认领新任务
+  drain_runner_tasks
+
   step "4/7 启动（--no-deps：不启动 db 等依赖，避免与外部数据库冲突）"
   on_server "$DC up -d --no-deps ${SELECTED[*]}"
 
@@ -440,11 +548,20 @@ deploy() {
 }
 
 check() {
-  local web api openapi runner rc=0
+  local web api openapi runner rc=0 active_json active_count
   step "容器状态"
   on_server "$DC ps"
   step "镜像"
   on_server "docker images --format '{{.Repository}}:{{.Tag}}  {{.CreatedSince}}  {{.ID}}' | grep -E '^vega-(api|web|runner):' || true"
+  step "活跃任务"
+  active_json=$(active_tasks_json)
+  active_count=$(active_task_count "$active_json")
+  if [[ -z $active_count ]]; then
+    note "无法查询活跃任务（api 容器未运行或查询失败）"
+  else
+    note "活跃 runner_task: ${active_count}"
+    note "$active_json"
+  fi
 
   web=$(web_code)
   api=$(api_health_state)
@@ -496,6 +613,7 @@ rollback() {
 
   step "回滚到 api:$api_tag web:$web_tag runner:$runner_tag"
   note "把这三个 rollback tag 重新打成 :latest，再 --no-deps 重建 api/runner/web（不启动 db）"
+  drain_runner_tasks
   on_server "docker tag vega-api:$api_tag vega-api:latest && docker tag vega-web:$web_tag vega-web:latest && docker tag vega-runner:$runner_tag vega-runner:latest"
   on_server "$DC up -d --no-deps --force-recreate api runner web"
 

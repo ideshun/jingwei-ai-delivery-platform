@@ -17,6 +17,7 @@ from .jobs import (
     blocked_mr_digest,
     daily_commit_stats,
     deploy_poll,
+    dev_pending_timeout_alert,
     dispatch_pending_tasks,
     merge_poll,
     mr_review_backfill,
@@ -159,6 +160,14 @@ async def _job_dispatch_pending() -> None:
             log.exception("dispatch_pending failed")
 
 
+async def _job_dev_pending_timeout() -> None:
+    async with sessionmaker()() as s:
+        try:
+            log.info("dev_pending_timeout_alert %s", await dev_pending_timeout_alert(s))
+        except Exception:  # noqa: BLE001
+            log.exception("dev_pending_timeout_alert failed")
+
+
 async def _job_mr_review_backfill() -> None:
     async with sessionmaker()() as s:
         try:
@@ -236,6 +245,13 @@ def start_scheduler() -> None:
     scheduler.add_job(_job_requeue_dead, "interval", minutes=1, id="requeue_dead", max_instances=1)
     scheduler.add_job(
         _job_dispatch_pending, "interval", minutes=2, id="dispatch_pending", max_instances=1
+    )
+    scheduler.add_job(
+        _job_dev_pending_timeout,
+        "interval",
+        minutes=5,
+        id="dev_pending_timeout",
+        max_instances=1,
     )
     scheduler.start()
     log.info("scheduler started")
