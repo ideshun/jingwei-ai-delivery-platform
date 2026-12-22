@@ -50,6 +50,8 @@ export interface Sys {
   deploy_on: boolean;
   owners?: string[];
   deploy: SysDeploy | null;
+  // 方案定稿时按仓库改动点解析：no_change 的仓未建任务；缺省视为 unknown
+  scope?: "change" | "no_change" | "unknown" | null;
 }
 export interface Req {
   id: number;
@@ -155,12 +157,23 @@ export function isMultiRepo(r: Req): boolean {
   return reqSystems(r).length > 1;
 }
 
+/** 工作台实际展示的关联仓：定稿后或已有任务时，只留有任务或方案标为 change 的仓；
+ *  定稿前且无任务保持全部关联仓（返工行 tasksOnly 只留本轮有任务的仓）。 */
+export function visibleSystems(r: Req, tasks: Task[] = r.tasks, tasksOnly = false): Sys[] {
+  const systems = reqSystems(r);
+  if (tasksOnly) return systems.filter((sys) => tasks.some((t) => taskSysId(t, r) === sys.id));
+  if (!r.plan_final && !r.tasks.length) return systems;
+  return systems.filter(
+    (sys) => sys.scope === "change" || tasks.some((t) => taskSysId(t, r) === sys.id),
+  );
+}
+
 export function taskSysId(task: Task, r: Req): number {
   return task.system_id ?? r.system_id;
 }
 
 export function taskSys(task: Task, r: Req): Sys {
-  const systems = reqSystems(r);
+  const systems = visibleSystems(r);
   return systems.find((s) => s.id === taskSysId(task, r)) || systems[0];
 }
 
@@ -179,9 +192,9 @@ export function sysForkKeys(sys: Sys): NodeKey[] {
   return keys;
 }
 
-/** 多仓需求分叉阶段的并集（任一仓启用就画该列）。 */
+/** 多仓需求分叉阶段的并集（任一可见仓启用就画该列）。 */
 export function forkKeys(r: Req): NodeKey[] {
-  const systems = reqSystems(r);
+  const systems = visibleSystems(r);
   const keys: NodeKey[] = ["dev"];
   if (systems.some((s) => s.review_on)) keys.push("review", "ci");
   if (systems.some((s) => s.review_on && s.merge_on)) keys.push("merge");
@@ -284,7 +297,7 @@ export function sysStages(r: Req, sys: Sys, tasks: Task[]): { key: NodeKey; stat
 
 /** 多仓需求的阶段状态：分叉列取各仓聚合，测试/通知/文档/方案仍是共享节点。 */
 export function multiStages(r: Req, tasks: Task[]): { key: NodeKey; state: St }[] {
-  const systems = reqSystems(r);
+  const systems = visibleSystems(r, tasks);
   const keys = nodeKeys(r);
   const state: Record<string, St> = { plan: r.plan_final ? "ok" : "live" };
   if (r.req_type !== "bug") state.doc = "ok";

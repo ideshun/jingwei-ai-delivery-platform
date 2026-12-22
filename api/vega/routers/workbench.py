@@ -31,6 +31,7 @@ from ..models import (
     RequirementDoc,
     RequirementSystem,
 )
+from ..plan_scope import UNKNOWN, parse_plan_scope
 from .requirements import _can_open
 from .tasks import _runner_names
 
@@ -453,6 +454,10 @@ async def workbench(
         ]:
             if sid not in ordered_system_ids and sid in projects:
                 ordered_system_ids.append(sid)
+        # 方案定稿时无改动的仓不建任务；前端据此隐藏占位子行
+        scope = parse_plan_scope(
+            r.plan_md, [projects[sid] for sid in ordered_system_ids]
+        )
         systems_out = []
         for sid in ordered_system_ids:
             sp = projects[sid]
@@ -463,6 +468,7 @@ async def workbench(
                     "name": sp.name,
                     "path": sp.path,
                     "role": "primary" if sp.id == r.system_id else "related",
+                    "scope": scope.statuses.get(sp.id, UNKNOWN),
                     "review_on": bool(sp.audit_prefixes),
                     "merge_on": bool(sp.auto_approve_prefixes),
                     "deploy_on": bool(sp.deploy_env_map),
