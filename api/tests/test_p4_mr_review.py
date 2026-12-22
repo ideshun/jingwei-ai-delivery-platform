@@ -204,6 +204,51 @@ async def test_enqueue_no_hit_no_task(client, db, seeded, monkeypatch):
     assert (await db.scalars(select(RunnerTask).where(RunnerTask.type == "mr_review"))).all() == []
 
 
+async def test_enqueue_empty_changes_marks_failed_and_notifies_once(
+    client, db, seeded, monkeypatch
+):
+    """MR changes 为空：不再静默 return，落 failed 记录并只通知一次负责人。"""
+    notes: list[str] = []
+    await _patch_gl(monkeypatch, changes=[], pipelines=[], notes=notes)
+    seeded["project"].audit_prefixes = ["api/"]
+    await db.commit()
+    payload = _mr_payload()
+    payload["object_attributes"]["iid"] = 77
+
+    reason = await _enqueue_mr_review_if_needed(
+        seeded["group"].id, seeded["project"].gitlab_project_id, payload
+    )
+    assert reason == "no_reviewable_changes"
+    review = await db.scalar(select(MrReview).where(MrReview.mr_iid == 77))
+    assert review and review.verdict == "failed"
+    assert review.error == "MR 无可审变更（0 文件差异或目标分支异常），跳过 AI 初审"
+    assert (
+        await db.scalars(select(RunnerTask).where(RunnerTask.type == "mr_review"))
+    ).all() == []
+    logs = [
+        l
+        for l in (
+            await db.scalars(select(NotifyLog).where(NotifyLog.reason == "mr_review_skipped"))
+        ).all()
+        if "!77" in l.content
+    ]
+    assert len(logs) == 1
+
+    # 同 sha 再来一次：只记录，不重发通知
+    reason2 = await _enqueue_mr_review_if_needed(
+        seeded["group"].id, seeded["project"].gitlab_project_id, payload
+    )
+    assert reason2 == "no_reviewable_changes"
+    logs = [
+        l
+        for l in (
+            await db.scalars(select(NotifyLog).where(NotifyLog.reason == "mr_review_skipped"))
+        ).all()
+        if "!77" in l.content
+    ]
+    assert len(logs) == 1
+
+
 async def test_webhook_mr_update_triggers_review(client, db, seeded, monkeypatch):
     """端到端：merge_request update 事件 → 后台入队 + 占位行。"""
     notes: list[str] = []

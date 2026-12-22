@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import logging
+import os
 import re
 from datetime import datetime, timedelta, timezone
 
@@ -137,6 +138,60 @@ async def list_projects(
     return out
 
 
+def _allow_base_target_diverge() -> bool:
+    """显式放行 AI 开发基准分支与 MR 目标分支不一致（主要用于 tag 基准）。"""
+    return os.environ.get("VEGA_ALLOW_BASE_TARGET_DIVERGE") == "1"
+
+
+async def _gitlab_refs(
+    db: AsyncSession, group_id: int, gitlab_project_id: int
+) -> tuple[set[str], set[str]]:
+    """用研发组 GitLab 凭据拉取项目的分支与 tag；不可用时返回 400（不静默放行）。"""
+    group = await db.get(DevGroup, group_id)
+    token = (
+        decrypt(get_settings().secret_key, group.gitlab_token_enc)
+        if group and group.gitlab_token_enc
+        else None
+    )
+    if not group or not group.gitlab_base_url or not token:
+        raise HTTPException(400, "研发组未配置 GitLab，无法校验分支/tag 是否存在")
+    gl = GitlabClient(group.gitlab_base_url, token)
+    try:
+        async with client_ctx() as client:
+            branches = await gl.list_branches(client, gitlab_project_id)
+            tags = await gl.list_tags(client, gitlab_project_id)
+    except Exception as e:  # noqa: BLE001 外部 GitLab 不可用 → 400 明确说明无法校验
+        raise HTTPException(400, f"GitLab 不可用，无法校验分支/tag：{e}") from e
+    return (
+        {b["name"] for b in branches if b.get("name")},
+        {t["name"] for t in tags if t.get("name")},
+    )
+
+
+async def _validate_branch_config(
+    db: AsyncSession,
+    *,
+    group_id: int,
+    gitlab_project_id: int,
+    default_branch: str,
+    mr_target_branch: str,
+    dev_base_branch: str | None,
+) -> None:
+    """保存系统前的分支防呆：分支真实存在，且开发基准与 MR 目标同源。"""
+    branches, tags = await _gitlab_refs(db, group_id, gitlab_project_id)
+    if default_branch not in branches:
+        raise HTTPException(400, f"默认分支 {default_branch} 不存在")
+    if mr_target_branch not in branches:
+        raise HTTPException(400, f"MR 目标分支 {mr_target_branch} 不存在")
+    dev = (dev_base_branch or "").strip()
+    if not dev:
+        return
+    if dev != mr_target_branch and not _allow_base_target_diverge():
+        raise HTTPException(400, "AI 开发基准分支必须与 MR 目标分支一致（或留空）")
+    if dev not in branches and dev not in tags:
+        raise HTTPException(400, f"AI 开发基准分支 {dev} 不存在（分支或 tag）")
+
+
 @router.post("", response_model=SystemOut)
 async def create_project(
     body: SystemIn, db: AsyncSession = Depends(get_db), admin: Person = Depends(require_admin)
@@ -154,6 +209,14 @@ async def create_project(
             group.gitlab_base_url and decrypt(get_settings().secret_key, group.gitlab_token_enc)
         ):
             raise HTTPException(400, "研发组未配置 GitLab，无法自动生成 EGM 文档树")
+    await _validate_branch_config(
+        db,
+        group_id=body.group_id,
+        gitlab_project_id=body.gitlab_project_id,
+        default_branch=body.default_branch,
+        mr_target_branch=body.mr_target_branch,
+        dev_base_branch=body.dev_base_branch,
+    )
     project = System(
         group_id=body.group_id,
         gitlab_project_id=body.gitlab_project_id,
@@ -210,6 +273,22 @@ async def update_project(
     if not project:
         raise HTTPException(404, "系统不存在")
     data = body.model_dump(exclude_unset=True)
+    if {"default_branch", "mr_target_branch", "dev_base_branch"} & set(data):
+        effective_default = data.get("default_branch") or project.default_branch
+        effective_target = data.get("mr_target_branch") or project.mr_target_branch
+        effective_dev = (
+            (data["dev_base_branch"] or "").strip() or None
+            if "dev_base_branch" in data
+            else project.dev_base_branch
+        )
+        await _validate_branch_config(
+            db,
+            group_id=project.group_id,
+            gitlab_project_id=project.gitlab_project_id,
+            default_branch=effective_default,
+            mr_target_branch=effective_target,
+            dev_base_branch=effective_dev,
+        )
     for k in ("path", "name", "default_branch", "mr_target_branch"):
         if data.get(k):
             setattr(project, k, data[k])

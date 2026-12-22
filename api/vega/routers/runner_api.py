@@ -666,6 +666,13 @@ async def _finish_dev_task(db: AsyncSession, task: RunnerTask, body: TaskResultI
         if uname:
             reviewers = [uname]
 
+    if body.status == "done" and body.data.get("status") == "no_change":
+        # 方案明确本仓无改动：runner 未推送分支，直接收尾，不建 MR、不发失败告警
+        dev.status = "done"
+        dev.error = None
+        log.info("dev task %s finished with no_change (project %s)", dev.code, project.path)
+        return
+
     if body.status != "done" or body.data.get("status") != "pushed":
         dev.status = "failed"
         err_text = scrub_token(body.error or body.data.get("error") or "执行失败")
@@ -687,13 +694,41 @@ async def _finish_dev_task(db: AsyncSession, task: RunnerTask, body: TaskResultI
         dev.status = "failed"
         dev.error = "研发组 GitLab 配置缺失，无法建 MR（分支已推送）"
         return
+    source = dev.branch or body.data.get("branch", "")
+    target = mr_target_branch(req, project)
     try:
         async with client_ctx() as client:
+            if not await gl.branch_exists(client, project.gitlab_project_id, target):
+                dev.status = "failed"
+                dev.error = f"MR 目标分支 {target} 不存在，无法创建 MR"
+                await notify(
+                    db,
+                    group,
+                    f"❌ 任务 {dev.code} 无法创建 MR：{dev.error}\n需求 {req.code}《{req.title}》",
+                    reason="mr_failed",
+                    mention=merge_mentions(creator, *owners),
+                )
+                return
+            try:
+                diff = await gl.compare_refs(client, project.gitlab_project_id, target, source)
+            except Exception:  # noqa: BLE001 compare 失败按无可合入改动处理
+                diff = None
+            if not diff or not diff.get("commits") or not diff.get("diffs"):
+                dev.status = "failed"
+                dev.error = "MR 无可合入改动（0 提交或 0 文件差异）"
+                await notify(
+                    db,
+                    group,
+                    f"❌ 任务 {dev.code} 无法创建 MR：{dev.error}\n需求 {req.code}《{req.title}》",
+                    reason="mr_failed",
+                    mention=merge_mentions(creator, *owners),
+                )
+                return
             mr = await gl.create_mr(
                 client,
                 project.gitlab_project_id,
-                source=dev.branch or body.data.get("branch", ""),
-                target=mr_target_branch(req, project),
+                source=source,
+                target=target,
                 title=f"{dev.code}：{req.title}",
                 description=(
                     f"任务 {dev.code}（需求 {req.code}）由 AI 完成。\n\n"

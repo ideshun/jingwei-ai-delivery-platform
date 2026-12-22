@@ -106,6 +106,8 @@ _PLAN_MODE_PROMPT = (
     "query_graph_tool / get_impact_radius_tool 或 LSP 定位相关实现，先取最小上下文，不做无目的全仓扫描；"
     "CRG 不可用才降级 Grep/Read 并说明原因；"
     "然后给出方案：改动点（文件:行）、实施步骤、风险与验证方式，最后用「## 计划」小节收尾。\n"
+    "- 「## 3. 改动点（按仓库）」下每个关联仓必须单独一个 `### <仓库 path>` 小节，"
+    "小节第一行必须写 `**是否有改动**：是` 或 `**是否有改动**：否`；写“否”的仓不列改动点。\n"
     "- 遇到需求文档等 Office/PDF 原始文件，先按 document skills（docx/xlsx/pptx/pdf）"
     "加载对应技能，再用只读入口 `python -m vega.office_read <docx|xlsx|pptx|pdf> <路径>` 解析"
     "（内部走 pandoc/markitdown/slide_text.py/pdftotext，docx 会附带 Word 批注），不要绕开技能自己猜格式。\n"

@@ -4,8 +4,27 @@ from __future__ import annotations
 
 import io
 
+import pytest
 from conftest import login_as
 from vega.config import get_settings
+
+
+@pytest.fixture(autouse=True)
+def _fake_gitlab_refs(monkeypatch):
+    """系统保存会校验分支/tag 是否存在：本文件单测默认给固定 refs，gitlab-refs 用例自己覆盖。"""
+    from vega.gitlab import GitlabClient
+
+    async def fake_branches(self, client, project_id):
+        return [
+            {"name": n}
+            for n in ("master", "main", "develop", "release", "nightly", "hotfix", "release/2026", "v1.0")
+        ]
+
+    async def fake_tags(self, client, project_id):
+        return [{"name": "v1.0"}, {"name": "v2.0"}]
+
+    monkeypatch.setattr(GitlabClient, "list_branches", fake_branches)
+    monkeypatch.setattr(GitlabClient, "list_tags", fake_tags)
 
 
 async def test_full_crud_flow(admin_client, client, db, seeded):
@@ -132,19 +151,26 @@ async def test_system_dev_base_branch_create_update_clear(admin_client, seeded):
         "name": f"dev-base-{uuid.uuid4().hex[:6]}",
         "code_prefix": "dbb",
     }
-    r = await c.post("/api/systems", json={**base, "dev_base_branch": "  develop  "})
+    r = await c.post(
+        "/api/systems",
+        json={**base, "dev_base_branch": "  develop  ", "mr_target_branch": "develop"},
+    )
     assert r.status_code == 200, r.text
     system = r.json()
     assert system["dev_base_branch"] == "develop"
     assert system["default_branch"] == "master"
+    assert system["mr_target_branch"] == "develop"
 
     # 省略该字段：保持现值
     r = await c.put(f"/api/systems/{system['id']}", json={"name": "dev-base-renamed"})
     assert r.status_code == 200, r.text
     assert r.json()["dev_base_branch"] == "develop"
 
-    # 改值
-    r = await c.put(f"/api/systems/{system['id']}", json={"dev_base_branch": "release/2026"})
+    # 改值（开发基准与 MR 目标保持一致）
+    r = await c.put(
+        f"/api/systems/{system['id']}",
+        json={"dev_base_branch": "release/2026", "mr_target_branch": "release/2026"},
+    )
     assert r.status_code == 200, r.text
     assert r.json()["dev_base_branch"] == "release/2026"
 
@@ -154,11 +180,15 @@ async def test_system_dev_base_branch_create_update_clear(admin_client, seeded):
     assert r.json()["dev_base_branch"] is None
 
     # 纯空白同样清空；null 同样清空
-    r = await c.put(f"/api/systems/{system['id']}", json={"dev_base_branch": "hotfix"})
+    r = await c.put(
+        f"/api/systems/{system['id']}",
+        json={"dev_base_branch": "hotfix", "mr_target_branch": "hotfix"},
+    )
     assert r.json()["dev_base_branch"] == "hotfix"
     r = await c.put(f"/api/systems/{system['id']}", json={"dev_base_branch": "   "})
     assert r.json()["dev_base_branch"] is None
     r = await c.put(f"/api/systems/{system['id']}", json={"dev_base_branch": "hotfix"})
+    assert r.status_code == 200, r.text
     r = await c.put(f"/api/systems/{system['id']}", json={"dev_base_branch": None})
     assert r.status_code == 200, r.text
     assert r.json()["dev_base_branch"] is None
@@ -290,7 +320,10 @@ async def test_list_filters_group_project_status_keyword(admin_client, db, seede
     c = admin_client
 
     g1, p1 = seeded["group"].id, seeded["project"].id
-    r = await c.post("/api/groups", json={"name": "筛选组", "gitlab_base_url": "http://gitlab.test"})
+    r = await c.post(
+        "/api/groups",
+        json={"name": "筛选组", "gitlab_base_url": "http://gitlab.test", "gitlab_token": "tok"},
+    )
     assert r.status_code == 200, r.text
     g2 = r.json()["id"]
     r = await c.post(

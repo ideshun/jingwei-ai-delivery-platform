@@ -477,10 +477,10 @@ async def test_finalize_only_creates_tasks_for_changed_systems(client, db, seede
     await client.post(f"/api/requirements/{req_id}/claim")
     plan = (
         "## 3. 改动点（按仓库）\n"
-        "### team/repo（主仓）\n- 是否有改动：是\n"
+        "### team/repo（主仓）\n**是否有改动**：是\n"
         "**1) a.java** — 新增接口\n**2) b.java** — **无改动**（入参透传）\n"
-        "### team/svc2（关联仓）\n- 是否有改动：否（无改动）\n本仓复用既有接口，无需修改。\n"
-        "### team/svc3（关联仓）\n- 是否有改动：是\n**1) c.ts** — 新增组件\n"
+        "### team/svc2（关联仓）\n**是否有改动**：否\n本仓复用既有接口，无需修改。\n"
+        "### team/svc3（关联仓）\n**是否有改动**：是\n**1) c.ts** — 新增组件\n"
         "\n## 接口契约\n- 无\n"
     )
     # 定稿前 plan_coverage 已与解析结果一致

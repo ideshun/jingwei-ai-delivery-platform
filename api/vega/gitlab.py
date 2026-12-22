@@ -10,6 +10,7 @@ import asyncio
 import logging
 from dataclasses import dataclass
 from datetime import datetime
+from urllib.parse import quote
 
 import httpx
 
@@ -210,6 +211,33 @@ class GitlabClient:
         return await self._list_paged(
             client, f"{self.api}/projects/{project_id}/repository/tags"
         )
+
+    async def branch_exists(
+        self, client: httpx.AsyncClient, project_id: int, branch: str
+    ) -> bool:
+        """项目分支是否存在（MR 目标分支防线；404 = 不存在）。"""
+        r = await self._get(
+            client,
+            f"{self.api}/projects/{project_id}/repository/branches/{quote(branch, safe='')}",
+            headers=self._headers(),
+        )
+        if r.status_code == 404:
+            return False
+        r.raise_for_status()
+        return True
+
+    async def compare_refs(
+        self, client: httpx.AsyncClient, project_id: int, from_ref: str, to_ref: str
+    ) -> dict:
+        """比较 from..to（GitLab compare 接口）：返回 commits / diffs 等。"""
+        r = await self._get(
+            client,
+            f"{self.api}/projects/{project_id}/repository/compare",
+            params={"from": from_ref, "to": to_ref},
+            headers=self._headers(),
+        )
+        r.raise_for_status()
+        return r.json()
 
     async def create_mr(
         self,
