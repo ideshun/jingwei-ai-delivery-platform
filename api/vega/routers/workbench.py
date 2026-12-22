@@ -24,7 +24,9 @@ from ..models import (
     MrReview,
     Person,
     PlanMessage,
+    PlanReview,
     PlanVersion,
+    RunnerTask,
     System,
     SystemOwner,
     Requirement,
@@ -231,6 +233,76 @@ async def workbench(
             )
         ).scalars().all()
         egm_reqs = set(rows)
+
+    # 方案轻量评审里程碑：每个需求按 id desc 最多取最近 3 条；批量补任务 mode 与方案版本号，避免 N+1
+    plan_reviews: dict[int, list[dict]] = {}
+    if reqs:
+        rid_list = [r.id for r in reqs]
+        review_rows = (
+            await db.scalars(
+                select(PlanReview)
+                .where(PlanReview.requirement_id.in_(rid_list))
+                .order_by(PlanReview.id.desc())
+            )
+        ).all()
+        picked_reviews: dict[int, list[PlanReview]] = {}
+        for review in review_rows:
+            bucket = picked_reviews.setdefault(review.requirement_id, [])
+            if len(bucket) < 3:
+                bucket.append(review)
+        runner_ids = {
+            review.runner_task_id
+            for bucket in picked_reviews.values()
+            for review in bucket
+            if review.runner_task_id
+        }
+        plan_version_ids = {
+            review.plan_version_id
+            for bucket in picked_reviews.values()
+            for review in bucket
+            if review.plan_version_id
+        }
+        review_modes: dict[int, str] = {}
+        if runner_ids:
+            mode_rows = (
+                await db.execute(
+                    select(RunnerTask.id, RunnerTask.payload).where(RunnerTask.id.in_(runner_ids))
+                )
+            ).all()
+            for task_id, payload in mode_rows:
+                review_modes[task_id] = (payload or {}).get("review_mode") or "light"
+        plan_version_numbers: dict[int, int] = {}
+        if plan_version_ids:
+            version_rows = (
+                await db.execute(
+                    select(PlanVersion.id, PlanVersion.version).where(
+                        PlanVersion.id.in_(plan_version_ids)
+                    )
+                )
+            ).all()
+            for version_id, version_number in version_rows:
+                plan_version_numbers[version_id] = version_number
+        for rid, bucket in picked_reviews.items():
+            plan_reviews[rid] = [
+                {
+                    "id": review.id,
+                    "plan_version_id": review.plan_version_id,
+                    "version": (
+                        plan_version_numbers.get(review.plan_version_id)
+                        if review.plan_version_id
+                        else None
+                    ),
+                    "status": review.status,
+                    "blockers": review.blocker_count,
+                    "mode": (
+                        review_modes.get(review.runner_task_id, "light")
+                        if review.runner_task_id
+                        else "light"
+                    ),
+                    "created_at": _iso(review.created_at),
+                }
+                for review in bucket
+            ]
 
     tasks = (
         await db.scalars(
@@ -506,6 +578,7 @@ async def workbench(
                 "doc": docs.get(r.id),  # 定稿文档版本/文件名/定稿时间（需求定稿卡片的核心信息）
                 "plan": plan_versions.get(r.id),  # 定稿方案版本号 + 定稿时间
                 "plan_egm": r.id in egm_reqs,  # 方案讨论中用过 EGM 设计技能
+                "plan_reviews": plan_reviews.get(r.id, []),  # 最近方案评审（最多 3 条，id desc）
                 # 轨道按项目配置裁剪：没配就没有这两段，终点改为 octo 通知负责人
                 "review_on": bool(p.audit_prefixes),
                 "merge_on": bool(p.auto_approve_prefixes),

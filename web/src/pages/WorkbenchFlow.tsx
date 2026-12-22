@@ -3,6 +3,7 @@ import type { Graph as G6Graph, GraphData } from "@antv/g6";
 import { useTranslation } from "react-i18next";
 import {
   Bell,
+  ClipboardCheck,
   Code2,
   FileCheck2,
   FileText,
@@ -22,6 +23,7 @@ import { toast } from "../ui/toast";
 import {
   flowCls,
   isMultiRepo,
+  latestPlanReview,
   multiStageCut,
   multiStages,
   reqStages,
@@ -36,6 +38,7 @@ import {
   taskSysId,
   visibleSystems,
   type NodeKey,
+  type PlanReviewSummary,
   type Req,
   type StageLink,
   type St,
@@ -114,6 +117,7 @@ function taskPhase(task: Task, r: Req, sys?: Sys): [BadgeTone, MsgKey] {
 const NODE_LABEL: Record<NodeKey, MsgKey> = {
   doc: "workbench.node.doc",
   plan: "workbench.node.plan",
+  plan_review: "workbench.node.plan_review",
   dev: "workbench.node.dev",
   review: "workbench.node.review",
   ci: "workbench.node.ci",
@@ -146,6 +150,23 @@ const EXPERT_ROLE: Record<string, MsgKey> = {
   dev: "workbench.expert.dev",
 };
 
+/** 方案评审的展示文案：状态 + 模式（旧数据缺省轻量评审）。 */
+function reviewResultText(review: PlanReviewSummary | null): string {
+  if (!review) return i18n.t("workbench.planReview.none");
+  if (review.status === "running") return i18n.t("workbench.planReview.running");
+  if (review.status === "done")
+    return (review.blockers || 0) > 0
+      ? i18n.t("workbench.planReview.blockers", { n: review.blockers })
+      : i18n.t("workbench.planReview.passed");
+  if (review.status === "failed") return i18n.t("workbench.planReview.failed");
+  return i18n.t("workbench.planReview.incomplete");
+}
+function reviewModeText(review: PlanReviewSummary | null): string {
+  return i18n.t(
+    review?.mode === "egm" ? "workbench.planReview.modeEgm" : "workbench.planReview.modeLight",
+  );
+}
+
 /** 阶段卡上的核心信息：没挂任务卡时，这一格也要看出「做了什么、什么时候」 */
 function nodeInfo(r: Req, key: NodeKey, state: St): { main: string; sub?: string | null; at?: string | null } {
   const first = r.tasks[0];
@@ -165,6 +186,17 @@ function nodeInfo(r: Req, key: NodeKey, state: St): { main: string; sub?: string
           at: stamped("workbench.stampedDoc", r.plan?.time),
         }
       : { main: i18n.t("workbench.discussing") };
+  if (key === "plan_review") {
+    const review = latestPlanReview(r);
+    if (!review) return { main: i18n.t("workbench.planReview.none") };
+    const meta = [reviewModeText(review)];
+    if (review.version != null) meta.push(`v${review.version}`);
+    return {
+      main: reviewResultText(review),
+      sub: meta.join(" · "),
+      at: stamped("workbench.stampedReview", review.created_at),
+    };
+  }
   if (key === "dev")
     return {
       main: r.tasks.length ? i18n.t("workbench.tasksN", { n: r.tasks.length }) : step,
@@ -466,10 +498,18 @@ function NodeBody({ datum, ctx }: { datum: FlowDatum; ctx: FlowCtx }) {
     else if (phase === "reviewing") text = t("workbench.reworkReviewing");
     else if (phase === "developing") text = t("workbench.reworkDeveloping", { n: round });
     else if (phase === "done") text = t("workbench.reworkDone", { n: round });
+    const review = latestPlanReview(datum.req);
+    const reviewNote = [
+      reviewResultText(review),
+      ...(review?.version != null ? [`v${review.version}`] : []),
+    ].join(" · ");
     return (
       <div className="wb-rework" title={t("workbench.rework")}>
         <b>{t("workbench.reworkCard", { n: round })}</b>
         <small>{text}</small>
+        <small className="wb-rework-review">
+          {t("workbench.reworkReviewLine", { result: reviewNote })}
+        </small>
       </div>
     );
   }
@@ -572,7 +612,34 @@ function NodeBody({ datum, ctx }: { datum: FlowDatum; ctx: FlowCtx }) {
       {cards.length ? (
         <div className="wb-cards">{cardSlots(taskSlots, cards)}</div>
       ) : (
-        <div className={`wb-step ${state}`}>
+        <div
+          className={`wb-step ${state}${datum.key === "plan_review" ? " clickable" : ""}`}
+          role={datum.key === "plan_review" ? "button" : undefined}
+          tabIndex={datum.key === "plan_review" ? 0 : undefined}
+          title={
+            datum.key === "plan_review"
+              ? req.can_open
+                ? t("workbench.planReview.openReq")
+                : t("errors.denied")
+              : undefined
+          }
+          onClick={
+            datum.key === "plan_review"
+              ? () => (req.can_open ? ctx.onOpenReq(req) : toast.info(t("errors.denied")))
+              : undefined
+          }
+          onKeyDown={
+            datum.key === "plan_review"
+              ? (e) => {
+                  if (e.key === "Enter" || e.key === " ") {
+                    e.preventDefault();
+                    if (req.can_open) ctx.onOpenReq(req);
+                    else toast.info(t("errors.denied"));
+                  }
+                }
+              : undefined
+          }
+        >
           <b>
             {t(label)}
             {datum.key === "plan" && req.plan_egm && (
@@ -671,8 +738,8 @@ function buildRows(
         const cut = multiStageCut(view, tasks, nodes);
         const out: Draft[] = [];
         nodes.forEach((n, i) => {
-          // 返工行不画文档节点，方案列由返工卡代替
-          if (reworkRound !== null && n.key === "doc") return;
+          // 返工行不画文档节点，方案列由返工卡代替（评审结论标在返工卡上）
+          if (reworkRound !== null && (n.key === "doc" || n.key === "plan_review")) return;
           const keepReworkPlan = reworkRound !== null && n.key === "plan";
           if (i > cut && !keepReworkPlan) return;
           if (n.key === "plan" && reworkRound !== null) {
@@ -767,8 +834,8 @@ function buildRows(
       const cut = stageCut(view, tasks, nodes);
       const out: Draft[] = [];
       nodes.forEach((n, i) => {
-        // 返工行不画文档节点，方案列由返工卡代替
-        if (reworkRound !== null && n.key === "doc") return;
+        // 返工行不画文档节点，方案列由返工卡代替（评审结论标在返工卡上）
+        if (reworkRound !== null && (n.key === "doc" || n.key === "plan_review")) return;
         // 返工件本身可能在还没派发新任务时就该显示，不跟随后面的空阶段一起裁掉
         const keepReworkPlan = reworkRound !== null && n.key === "plan";
         if (i > cut && !keepReworkPlan) return;
@@ -815,6 +882,7 @@ function buildRows(
 const LANE_ORDER: NodeKey[] = [
   "doc",
   "plan",
+  "plan_review",
   "dev",
   "review",
   "ci",
@@ -828,6 +896,7 @@ const LANE_HEAD_H = 30;
 const LANE_ICON: Record<NodeKey, LucideIcon> = {
   doc: FileCheck2,
   plan: Lightbulb,
+  plan_review: ClipboardCheck,
   dev: Code2,
   review: GitPullRequest,
   ci: FlaskConical,
@@ -875,7 +944,7 @@ function multiRowEdges(row: Draft[]): any[] {
   if (reqDraft && reqDraft.datum.kind === "req" && reqDraft.id !== first.id) {
     push(reqDraft, first, first.datum.state, "out", "in", "stage");
   }
-  const shared = new Set<NodeKey>(["doc", "plan", "test", "notify"]);
+  const shared = new Set<NodeKey>(["doc", "plan", "plan_review", "test", "notify"]);
   for (let i = 0; i < drafts.length - 1; i++) {
     const a = drafts[i];
     const b = drafts[i + 1];
@@ -884,8 +953,11 @@ function multiRowEdges(row: Draft[]): any[] {
     }
   }
 
-  // 返工行的方案列是返工卡（不是 stage），同样要扇出到各仓开发子行
-  const planD = byKey.get("plan") || row.find((d) => d.datum.kind === "rework");
+  // 方案评审列（有则从它扇出）；返工行的方案列是返工卡（不是 stage），直接扇出到开发子行
+  const planD =
+    byKey.get("plan_review") ||
+    byKey.get("plan") ||
+    row.find((d) => d.datum.kind === "rework");
   const devD = byKey.get("dev");
   if (planD && devD?.datum.lanes) {
     for (const lane of devD.datum.lanes) {
