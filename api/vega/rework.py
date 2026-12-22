@@ -157,6 +157,7 @@ def _prompt(req: Requirement, findings: str) -> str:
 3. 每条阻塞项必须逐条回应怎么改+涉及文件+验证方式。
 4. 修订后的完整方案必须放在 `<!-- vega:plan:begin -->` 与 `<!-- vega:plan:end -->` 之间，
    平台会用它自动成版并送 Goldfish 复审。
+5. 声称已落地/保留的改动必须指出所在分支/commit 或文件证据；不得假设。
 """
 
 

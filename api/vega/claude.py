@@ -111,7 +111,8 @@ _PLAN_MODE_PROMPT = (
     "- 遇到需求文档等 Office/PDF 原始文件，先按 document skills（docx/xlsx/pptx/pdf）"
     "加载对应技能，再用只读入口 `python -m vega.office_read <docx|xlsx|pptx|pdf> <路径>` 解析"
     "（内部走 pandoc/markitdown/slide_text.py/pdftotext，docx 会附带 Word 批注），不要绕开技能自己猜格式。\n"
-    "- 你只有只读工具：读文件、检索、只读 git 子命令；需要写操作时把命令写进方案交给开发任务执行。"
+    "- 你只有只读工具：读文件、检索、只读 git 子命令；需要写操作时把命令写进方案交给开发任务执行。\n"
+    "- 声称已落地/保留的改动必须指出所在分支/commit 或文件证据；不得假设。"
 )
 
 # 无头会话里 Bash 只自动放行少量简单命令；循环/cd/拼接/非白名单 git 会被权限审批拦下，
@@ -129,6 +130,7 @@ _DIALOG_TOOLS_PROMPT = (
     "无头会话里这些会被权限审批拒绝并白耗轮次。Bash 仅用于上面的文档解析命令、"
     "调用 <knowledge_tools>/<skill_tools> 的 curl，或单条只读 git 命令"
     "（git log/show/diff/status；跨仓用 git -C <仓路径> log ...）。"
+    "\n声称已落地/保留的改动必须指出所在分支/commit 或文件证据；不得假设。"
 )
 
 

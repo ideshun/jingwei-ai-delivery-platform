@@ -6,10 +6,17 @@ Bug 反馈子需求（req_type="bug"）复用现有 bug 链路，但开发基准
 
 from __future__ import annotations
 
+import logging
+
 from sqlalchemy import func, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from .models import DevTask, Requirement, RequirementSystem, System
+from .config import get_settings
+from .crypto import decrypt
+from .gitlab import GitlabClient, client_ctx
+from .models import DevGroup, DevTask, Requirement, RequirementSystem, System
+
+log = logging.getLogger(__name__)
 
 
 def iteration_branch(req: Requirement, system_id: int | None) -> str | None:
@@ -46,6 +53,86 @@ def mr_target_branch(req: Requirement | None, project: System) -> str:
         if branch:
             return branch
     return project.mr_target_branch or project.default_branch
+
+
+async def previous_mr_baseline(
+    db: AsyncSession, req: Requirement, project: System, group: DevGroup | None
+) -> dict | None:
+    """返工接续基线：该需求该仓最近一个带 MR 的 DevTask 决定本轮开发基线。
+
+    - 上轮 MR 仍 opened → 复用其 source_branch @ sha（增量改在上一轮分支之上）；
+    - 上轮 MR 已 merged → 用 MR 目标分支当前 head；
+    - 已 closed / 无历史 MR / 无 GitLab 配置或查询失败 → 返回 None，调用方回落 task_base_branch。
+    不阻塞派发：任何查询异常只记日志。
+    """
+    cond = DevTask.system_id == project.id
+    if project.id == req.system_id:
+        # 老任务的 system_id 为空时归属需求主仓
+        cond = or_(DevTask.system_id == project.id, DevTask.system_id.is_(None))
+    task = await db.scalar(
+        select(DevTask)
+        .where(
+            DevTask.requirement_id == req.id,
+            cond,
+            DevTask.mr_iid.is_not(None),
+        )
+        .order_by(DevTask.id.desc())
+        .limit(1)
+    )
+    if task is None or not task.mr_iid:
+        return None
+    if not group or not group.gitlab_base_url or not group.gitlab_token_enc:
+        return None
+    token = decrypt(get_settings().secret_key, group.gitlab_token_enc)
+    if not token:
+        return None
+    gl = GitlabClient(group.gitlab_base_url, token)
+    try:
+        async with client_ctx() as client:
+            mr = await gl.mr_detail(client, project.gitlab_project_id, task.mr_iid)
+            state = (mr or {}).get("state")
+            if state == "opened":
+                source = (mr.get("source_branch") or "").strip()
+                sha = (mr.get("sha") or "").strip()
+                if not source or not sha:
+                    log.warning(
+                        "上一轮 MR !%s 信息不完整（source_branch/sha 缺失），回落到基准分支",
+                        task.mr_iid,
+                    )
+                    return None
+                return {
+                    "mr_iid": task.mr_iid,
+                    "base_branch": source,
+                    "base_sha": sha,
+                    "task_id": task.id,
+                }
+            if state == "merged":
+                target = mr_target_branch(req, project)
+                sha = await gl.branch_head_sha(client, project.gitlab_project_id, target)
+                if not sha:
+                    log.warning(
+                        "上一轮 MR !%s 已合并但取不到目标分支 %s 的 head，回落到基准分支",
+                        task.mr_iid,
+                        target,
+                    )
+                    return None
+                return {
+                    "merged_mr_iid": task.mr_iid,
+                    "base_branch": target,
+                    "base_sha": sha,
+                    "task_id": task.id,
+                }
+            # closed 或其他状态：忽略，调用方回落 task_base_branch
+            return None
+    except Exception:  # noqa: BLE001 GitLab 不可达不阻塞派发
+        log.warning(
+            "查询上一轮 MR 基线失败（req=%s project=%s mr=!%s），回落到基准分支",
+            req.id,
+            project.path,
+            task.mr_iid,
+            exc_info=True,
+        )
+        return None
 
 
 async def snapshot_iteration_branches(

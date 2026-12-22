@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import asyncio
+import contextlib
 import json
 import logging
 import re
@@ -18,6 +19,7 @@ from ..bus import bus
 from ..config import get_settings
 from ..crypto import decrypt
 from ..db import get_db, sessionmaker
+from ..gitlab import GitlabClient, client_ctx
 from ..llm import am_user_key, build_claude_env, resolve_llm
 from ..models import (
     DevGroup,
@@ -41,7 +43,11 @@ from ..models import (
 from ..numbering import gen_session_id, next_requirement_code, next_task_code
 from ..notify import merge_mentions, notify, project_owners
 from ..queue import enqueue
-from ..bug_feedback import snapshot_iteration_branches
+from ..bug_feedback import (
+    previous_mr_baseline,
+    snapshot_iteration_branches,
+    task_base_branch,
+)
 from ..plan_scope import NO_CHANGE, UNKNOWN, parse_plan_scope
 from ..schemas import (
     BugFeedbackIn,
@@ -1117,6 +1123,7 @@ _PLAN_RULE = """[先判断意图] 只有纯问候、致谢、确认（如「你�
 - 方案必须包含「## 改动点（按仓库）」一节：每个仓库一个 ### 小节，标题写仓库 path（可附简短说明）；每个 ### 小节的第一行必须显式写「**是否有改动**：是」或「**是否有改动**：否」。标记为「是」的小节列出该仓要改的文件/符号与原因（仓内个别文件无需改动不影响整仓标记为「是」）；标记为「否」的小节写清无改动及原因，不要列出改动项。平台按该标记决定定稿时给哪些仓建开发任务。
 - 方案必须包含「## 接口契约」一节：跨仓接口/消息/数据结构的字段、方向、兼容策略；没有跨仓契约写「无」。
 - 只依据一个仓的代码下结论时，必须显式标注「未核实（仅看了 <仓 path>）」，不要当成已确认结论。
+- 声称已落地/保留的改动必须指出所在分支/commit 或文件证据；不得假设。
 [输出约定]
 1) 给出方案时，把方案正文（完整、可独立阅读的 Markdown）放在下面两行标记之间，标记各占一行：
 <!-- vega:plan:begin -->
@@ -1137,6 +1144,7 @@ _EGM_RULE = """[EGM 设计模式]
 {"question": "要问的问题", "options": [{"label": "选项名", "desc": "一句说明"}]}
 <!-- vega:ask:end -->
 不要再输出 vega:plan 标记块——平台会直接把 design_draft.md 作为可采用的方案卡片。
+声称已落地/保留的改动必须指出所在分支/commit 或文件证据；不得假设。
 本轮只讨论技术方案，不涉及需求文档。"""
 
 
@@ -1198,21 +1206,93 @@ async def _plan_context(db: AsyncSession, req: Requirement) -> str:
     return "\n".join(parts)
 
 
-async def _repo_payloads(db: AsyncSession, req: Requirement, group: DevGroup) -> list[dict]:
-    """下发给 runner 的仓库清单；顶层 git_http_url/default_branch 仍取主仓（旧 runner 兼容）。"""
+async def _repo_payloads(
+    db: AsyncSession, req: Requirement, group: DevGroup, *, resolve_baseline: bool = True
+) -> list[dict]:
+    """下发给 runner 的仓库清单；顶层 git_http_url/default_branch 仍取主仓（旧 runner 兼容）。
+
+    resolve_baseline=True（方案评审等）时为每仓固定 base_ref/base_sha，并在返工时附上
+    上一轮 MR 摘要（改动文件清单），避免评审按默认分支 HEAD 误判「已落地」。
+    """
     base = (group.gitlab_base_url or "").rstrip("/")
     systems = await _linked_systems(db, req)
-    return [
-        {
-            "system_id": s.id,
-            "name": s.name,
-            "path": s.path,
-            "role": "primary" if s.id == req.system_id else "related",
-            "git_http_url": f"{base}/{s.path}.git",
-            "default_branch": s.default_branch,
-        }
-        for s in systems
-    ]
+    token = (
+        decrypt(get_settings().secret_key, group.gitlab_token_enc)
+        if group.gitlab_token_enc
+        else None
+    )
+    gl = (
+        GitlabClient(group.gitlab_base_url, token)
+        if resolve_baseline and token and group.gitlab_base_url
+        else None
+    )
+    out: list[dict] = []
+    async with contextlib.AsyncExitStack() as stack:
+        client = await stack.enter_async_context(client_ctx()) if gl else None
+        for s in systems:
+            item = {
+                "system_id": s.id,
+                "name": s.name,
+                "path": s.path,
+                "role": "primary" if s.id == req.system_id else "related",
+                "git_http_url": f"{base}/{s.path}.git",
+                "default_branch": s.default_branch,
+            }
+            if not resolve_baseline:
+                item["base_ref"] = task_base_branch(req, s)
+                item["base_sha"] = None
+                out.append(item)
+                continue
+            baseline = await previous_mr_baseline(db, req, s, group)
+            if baseline:
+                base_ref = baseline.get("base_branch") or task_base_branch(req, s)
+                base_sha = baseline.get("base_sha")
+                mr_iid = baseline.get("mr_iid") or baseline.get("merged_mr_iid")
+                changed_files: list[str] = []
+                if gl and client and mr_iid:
+                    try:
+                        changes = await gl.mr_changes(client, s.gitlab_project_id, mr_iid)
+                        for c in changes or []:
+                            path = c.get("new_path") or c.get("old_path")
+                            if path and path not in changed_files:
+                                changed_files.append(path)
+                    except Exception:  # noqa: BLE001 改动清单取不到不阻塞评审
+                        log.warning(
+                            "查询上一轮 MR !%s 改动文件失败（req=%s project=%s）",
+                            mr_iid,
+                            req.id,
+                            s.path,
+                            exc_info=True,
+                        )
+                item["base_ref"] = base_ref
+                item["base_sha"] = base_sha
+                item["previous_mr"] = {
+                    "mr_iid": mr_iid,
+                    "branch": base_ref,
+                    "sha": base_sha,
+                    "changed_files": changed_files[:50],
+                }
+            else:
+                base_ref = task_base_branch(req, s)
+                base_sha = None
+                if gl and client:
+                    try:
+                        base_sha = await gl.branch_head_sha(
+                            client, s.gitlab_project_id, base_ref
+                        )
+                    except Exception:  # noqa: BLE001 查询失败退回 runner 默认分支
+                        log.warning(
+                            "查询基线分支 %s@%s head 失败（req=%s）",
+                            s.path,
+                            base_ref,
+                            req.id,
+                            exc_info=True,
+                        )
+                        base_sha = None
+                item["base_ref"] = base_ref
+                item["base_sha"] = base_sha
+            out.append(item)
+    return out
 
 
 @router.post("/{req_id}/plan/attachments")
@@ -1510,7 +1590,7 @@ async def post_plan_message(
     secrets = {"claude_env": env}
     token = decrypt(get_settings().secret_key, group.gitlab_token_enc)
     if group.gitlab_base_url and token:
-        payload["repos"] = await _repo_payloads(db, req, group)
+        payload["repos"] = await _repo_payloads(db, req, group, resolve_baseline=False)
         # 顶层仍给主仓：旧 runner 只认这两个字段，新 runner 优先读 repos
         payload["git_http_url"] = payload["repos"][0]["git_http_url"]
         payload["default_branch"] = payload["repos"][0]["default_branch"]
@@ -2070,7 +2150,11 @@ async def dispatch_plan_version(
     await db.commit()
     # 没有可派发的 GitLab 身份时留在 pending，原因写进 task.dispatch_error（界面可见）
     for task, project in created:
-        await enqueue_dev_task(db, task, req, project, group)
+        pg = group if group and project.group_id == group.id else await db.get(
+            DevGroup, project.group_id
+        )
+        baseline = await previous_mr_baseline(db, req, project, pg)
+        await enqueue_dev_task(db, task, req, project, group, base_baseline=baseline)
     await db.commit()
     return [task for task, _ in created]
 

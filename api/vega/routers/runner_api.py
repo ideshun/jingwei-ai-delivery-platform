@@ -1058,6 +1058,64 @@ async def _finish_egm_job(db: AsyncSession, task: RunnerTask, body: TaskResultIn
         )
 
 
+async def _close_superseded_mrs(
+    db: AsyncSession,
+    gl: GitlabClient,
+    client,
+    req: Requirement,
+    project: System,
+    dev: DevTask,
+    new_iid: int,
+) -> None:
+    """返工新 MR 建好后关闭同需求同仓旧 open MR（已 merged 不动；失败不推翻新 MR）。"""
+    if not new_iid:
+        return
+    try:
+        cond = DevTask.system_id == project.id
+        if project.id == req.system_id:
+            cond = or_(DevTask.system_id == project.id, DevTask.system_id.is_(None))
+        old_tasks = (
+            await db.scalars(
+                select(DevTask).where(
+                    DevTask.requirement_id == req.id,
+                    cond,
+                    DevTask.id != dev.id,
+                    DevTask.mr_iid.is_not(None),
+                    DevTask.mr_iid != new_iid,
+                )
+            )
+        ).all()
+        by_iid: dict[int, list[DevTask]] = {}
+        for t in old_tasks:
+            by_iid.setdefault(t.mr_iid, []).append(t)
+        round_no = req.rework_round or 1
+        for old_iid, tasks in by_iid.items():
+            try:
+                detail = await gl.mr_detail(client, project.gitlab_project_id, old_iid)
+            except Exception:  # noqa: BLE001 查不到旧 MR 状态就跳过，不误关
+                log.warning("查询旧 MR !%s 状态失败", old_iid, exc_info=True)
+                continue
+            if (detail or {}).get("state") != "opened":
+                continue
+            note = (
+                f"⚠️ 已被返工新 MR !{new_iid} 取代（第 {round_no} 轮），本 MR 自动关闭。"
+                f"superseded by !{new_iid}"
+            )
+            try:
+                await gl.close_mr(client, project.gitlab_project_id, old_iid)
+            except Exception:  # noqa: BLE001 关闭失败只告警，不推翻新 MR
+                log.warning("关闭旧 MR !%s 失败（已被 !%s 取代）", old_iid, new_iid, exc_info=True)
+                continue
+            try:
+                await gl.add_mr_note(client, project.gitlab_project_id, old_iid, note)
+            except Exception:  # noqa: BLE001 note 失败不影响关闭结果
+                log.warning("旧 MR !%s 写入取代说明失败", old_iid, exc_info=True)
+            for t in tasks:
+                t.error = f"已被 MR !{new_iid} 取代（返工）"
+    except Exception:  # noqa: BLE001 旧 MR 清理是收尾增强，绝不影响新 MR 落库
+        log.warning("关闭被取代的旧 MR 失败（新 MR !%s）", new_iid, exc_info=True)
+
+
 async def _finish_dev_task(db: AsyncSession, task: RunnerTask, body: TaskResultIn) -> None:
     dev = await db.get(DevTask, task.dev_task_id) if task.dev_task_id else None
     req = await db.get(Requirement, dev.requirement_id) if dev else None
@@ -1147,6 +1205,10 @@ async def _finish_dev_task(db: AsyncSession, task: RunnerTask, body: TaskResultI
                     "🤖 Generated with 经纬AI研发交付平台"
                 ),
                 assignee_usernames=reviewers,
+            )
+            # 新 MR 已创建成功 → 才关闭被它取代的同需求同仓旧 open MR
+            await _close_superseded_mrs(
+                db, gl, client, req, project, dev, mr.get("iid")
             )
     except Exception as e:  # noqa: BLE001
         dev.status = "failed"
