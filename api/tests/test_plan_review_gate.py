@@ -660,12 +660,12 @@ async def test_non_final_version_blocker_review_does_not_rollback(db, seeded, ga
     assert logs and "未自动回退" in logs[-1].content
 
 
-async def test_pre_finalize_review_same_version_does_not_rollback(
+async def test_pre_finalize_latest_review_same_version_still_rolls_back(
     client, admin_client, db, seeded, gate_cleanup
 ):
-    """同一版本的阻塞评审早于 force 定稿时间：只通知人工，不回退新派发任务。"""
+    """真实 force 流程：评审先创建（created_at 早于定稿）但仍是该版本最新评审 → 仍应回退。"""
     await _as_person(client, db, seeded)
-    req = await _mk_claimed_req(client, db, seeded, gate_cleanup, title="早于定稿的评审")
+    req = await _mk_claimed_req(client, db, seeded, gate_cleanup, title="评审先于定稿")
     req_id = req.id
     version_id = (await _add_version(db, req_id, PLAN_PASS)).id
     old_review = PlanReview(
@@ -682,7 +682,7 @@ async def test_pre_finalize_review_same_version_does_not_rollback(
     assert (await admin_client.post(url, params={"force": "true"})).status_code == 200
     req = await db.get(Requirement, req_id)
     await db.refresh(req)
-    # 模拟旧评审确实早于最后一次定稿
+    # 评审创建早于最后一次定稿，但它仍是该版本最新（且唯一）评审
     old_review.created_at = req.updated_at - timedelta(seconds=5)
     await db.commit()
     devs = list(
@@ -703,12 +703,89 @@ async def test_pre_finalize_review_same_version_does_not_rollback(
     await rework.on_review_done(db, old_review)
     await db.commit()
     await db.refresh(req)
+    version = await db.get(PlanVersion, version_id)
+    await db.refresh(version)
     await db.refresh(devs[0])
     for rt in rts:
         await db.refresh(rt)
+    assert req.status == "claimed"
+    assert version.is_final is False
+    assert devs[0].status == "failed"
+    assert devs[0].error == "方案评审有阻塞（3 项），已回退定稿，请修订后重新定稿"
+    assert all(rt.status == "cancelled" for rt in rts)
+    logs = list(
+        (
+            await db.scalars(
+                select(NotifyLog)
+                .where(
+                    NotifyLog.group_id == seeded["group"].id,
+                    NotifyLog.reason == "plan_rework",
+                )
+                .order_by(NotifyLog.id)
+            )
+        ).all()
+    )
+    assert logs and "方案评审未通过，已自动回退定稿" in logs[-1].content
+
+
+async def test_same_version_non_latest_review_does_not_rollback(db, seeded, gate_cleanup):
+    """同一版本更早的迟到评审不是该版本最新评审：只通知人工，不回退。"""
+    req = await _rework_req(db, seeded, gate_cleanup, status="confirmed", rework_state=None)
+    await db.flush()
+    version = PlanVersion(requirement_id=req.id, version=1, content=PLAN_PASS, is_final=True)
+    db.add(version)
+    await db.flush()
+    dev = DevTask(
+        requirement_id=req.id,
+        system_id=seeded["project"].id,
+        code=f"TASK-GATE-{uuid.uuid4().hex[:8]}",
+        status="queued",
+        creator_id=seeded["person"].id,
+        title=req.title,
+    )
+    db.add(dev)
+    await db.flush()
+    rt = RunnerTask(
+        type="dev_task",
+        payload={},
+        status="queued",
+        dev_task_id=dev.id,
+        requirement_id=req.id,
+    )
+    db.add(rt)
+    old_review = PlanReview(
+        requirement_id=req.id,
+        plan_version_id=version.id,
+        status="done",
+        findings=BLOCKERS,
+    )
+    db.add(old_review)
+    await db.flush()
+    # 同版本更新的评审（最新评审）
+    latest_review = PlanReview(
+        requirement_id=req.id,
+        plan_version_id=version.id,
+        status="running",
+    )
+    db.add(latest_review)
+    await db.commit()
+    await db.refresh(req)
+    await db.refresh(version)
+    await db.refresh(dev)
+    await db.refresh(rt)
+    await db.refresh(old_review)
+
+    await rework.on_review_done(db, old_review)
+    await db.commit()
+    await db.refresh(req)
+    await db.refresh(version)
+    await db.refresh(dev)
+    await db.refresh(rt)
+
     assert req.status == "confirmed"
-    assert devs[0].status in ("pending", "queued") and devs[0].error is None
-    assert all(rt.status == "queued" for rt in rts)
+    assert version.is_final is True
+    assert dev.status == "queued" and dev.error is None
+    assert rt.status == "queued"
     logs = list(
         (
             await db.scalars(

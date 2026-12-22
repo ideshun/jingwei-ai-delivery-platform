@@ -11,7 +11,6 @@ from __future__ import annotations
 
 import logging
 import re
-from datetime import datetime, timezone
 
 from fastapi import HTTPException
 from sqlalchemy import func, select
@@ -246,17 +245,6 @@ async def _finalize_and_dispatch(
         return []
 
 
-def _as_utc(dt: datetime) -> datetime:
-    return dt.replace(tzinfo=timezone.utc) if dt.tzinfo is None else dt.astimezone(timezone.utc)
-
-
-def _review_after_finalize(req: Requirement, review: PlanReview) -> bool:
-    """评审是否不早于最后一次定稿（定稿会更新 requirement.updated_at）。"""
-    if review.created_at is None or req.updated_at is None:
-        return False
-    return _as_utc(review.created_at) >= _as_utc(req.updated_at)
-
-
 def _review_findings_text(review: PlanReview) -> str:
     if review.report_md and review.report_md.strip():
         return review.report_md.strip()[:12000]
@@ -331,8 +319,8 @@ async def on_review_done(db: AsyncSession, review: PlanReview) -> None:
     if req is None:
         return
     if req.rework_state != "reviewing":
-        # 非返工链路（例如管理员 force 定稿后才返回的评审）：有阻塞且确属当前定稿版本的
-        # 新评审才异常回退；旧版本评审/早于定稿的迟到回调只通知人工，避免误伤已派发任务。
+        # 非返工链路（例如管理员 force 定稿后才返回的评审）：只有当前定稿版本的最新一条
+        # 评审返回阻塞才异常回退；旧版本或同版本更早的迟到回调只通知人工，避免误伤已派发任务。
         if (
             req.status == "confirmed"
             and req.rework_state not in ("planning", "reviewing")
@@ -348,10 +336,19 @@ async def on_review_done(db: AsyncSession, review: PlanReview) -> None:
                 .order_by(PlanVersion.id.desc())
                 .limit(1)
             )
+            latest_review = None
+            if final_version is not None:
+                latest_review = await db.scalar(
+                    select(PlanReview)
+                    .where(PlanReview.plan_version_id == final_version.id)
+                    .order_by(PlanReview.id.desc())
+                    .limit(1)
+                )
             if (
                 final_version is not None
                 and review.plan_version_id == final_version.id
-                and _review_after_finalize(req, review)
+                and latest_review is not None
+                and latest_review.id == review.id
             ):
                 await _rollback_forced_finalize(db, req, review)
             else:
@@ -360,9 +357,9 @@ async def on_review_done(db: AsyncSession, review: PlanReview) -> None:
                     req,
                     "⚠️ 方案评审有阻塞，未自动回退，请人工确认",
                     (
-                        f"该评审（版本 id={review.plan_version_id}）不是当前定稿版本"
-                        f"（版本 id={final_version.id if final_version else '无'}）"
-                        "或早于定稿时间，未执行自动回退。"
+                        f"该评审（id={review.id}，版本 id={review.plan_version_id}）不是当前定稿版本"
+                        f"（版本 id={final_version.id if final_version else '无'}）的最新评审，"
+                        "未执行自动回退。"
                     ),
                 )
                 await db.commit()
