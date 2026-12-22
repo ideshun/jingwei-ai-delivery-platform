@@ -28,10 +28,12 @@ from .models import (
     PlanVersion,
     Requirement,
     RequirementDoc,
+    RunnerTask,
     System,
+    utcnow,
 )
 from .notify import merge_mentions, notify, project_owners
-from .numbering import gen_session_id, next_task_code
+from .numbering import gen_session_id
 from .queue import enqueue
 
 log = logging.getLogger(__name__)
@@ -164,9 +166,10 @@ async def start_rework(
     if req is None or req.rework_state:
         return False
     if req.rework_round >= MAX_ROUNDS:
+        req.rework_state = "blocked"
         await _notify(
             db, req, "⚠️ 返工次数已用尽",
-            f"CRG 再次判定不可通过，已到 {MAX_ROUNDS} 轮上限，转人工处理。",
+            f"CRG 再次判定不可通过，已到 {MAX_ROUNDS} 轮上限，已停止自动派发，请人工处理。",
         )
         await db.commit()
         return False
@@ -215,66 +218,145 @@ async def on_plan_turn_done(
     return True
 
 
-async def _finalize_and_dispatch(db: AsyncSession, req: Requirement, version: PlanVersion) -> None:
-    """复审通过：定稿 + 建任务 + 派发（与人工「定稿」同一条下游）。"""
-    req.plan_md = version.content
-    req.status = "confirmed"
-    for item in (
-        await db.scalars(
-            select(PlanVersion).where(PlanVersion.requirement_id == req.id)
-        )
-    ).all():
-        item.is_final = item.id == version.id
-    task = DevTask(
-        requirement_id=req.id,
-        code=await next_task_code(db, req),
-        status="pending",
-        creator_id=req.claimant_id,
-        title=req.title,
-        rework_round=req.rework_round,
-    )
-    db.add(task)
-    await db.flush()
-    project = await db.get(System, req.system_id)
-    group = await db.get(DevGroup, project.group_id)
-    from .routers.tasks import enqueue_dev_task
+async def _finalize_and_dispatch(
+    db: AsyncSession, req: Requirement, version: PlanVersion
+) -> list[DevTask]:
+    """复审通过：复用 requirements.dispatch_plan_version 统一派发入口（按改动点跳过 no-change 仓）。"""
+    # 延迟导入：requirements 依赖本模块调用的同一批服务，模块级导入会成环
+    from .routers.requirements import dispatch_plan_version
 
-    await enqueue_dev_task(db, task, req, project, group)  # 失败原因写在 task.dispatch_error
+    return await dispatch_plan_version(db, req, version, actor_id=req.claimant_id)
+
+
+def _review_findings_text(review: PlanReview) -> str:
+    if review.report_md and review.report_md.strip():
+        return review.report_md.strip()[:12000]
+    lines = []
+    for f in review.findings or []:
+        item = f or {}
+        line = "：".join(
+            x
+            for x in (
+                item.get("title") or "",
+                item.get("description") or "",
+                item.get("recommendation") or "",
+            )
+            if x
+        )
+        if line:
+            lines.append(f"- {line}")
+    return "\n".join(lines)[:12000]
+
+
+async def _rollback_forced_finalize(db: AsyncSession, req: Requirement, review: PlanReview) -> None:
+    """force 定稿后评审才返回阻塞：任务尚未被认领则自动回退，否则转人工。"""
+    n = review.blocker_count
+    tasks = list(
+        (await db.scalars(select(DevTask).where(DevTask.requirement_id == req.id))).all()
+    )
+    active = [t for t in tasks if t.status not in ("pending", "queued")]
+    if active:
+        await _notify(
+            db,
+            req,
+            "⚠️ 方案评审有阻塞，需人工处理",
+            f"方案评审发现 {n} 个阻塞项，但已有开发任务进入执行"
+            f"（{', '.join(t.code for t in active[:3])}），未自动回退定稿，请人工处理。",
+        )
+        await db.commit()
+        return
+    err = f"方案评审有阻塞（{n} 项），已回退定稿，请修订后重新定稿"
+    req.status = "claimed"
+    for v in (
+        await db.scalars(select(PlanVersion).where(PlanVersion.requirement_id == req.id))
+    ).all():
+        v.is_final = False
+    for t in tasks:
+        t.status = "failed"
+        t.error = err
+    rts = (
+        await db.scalars(
+            select(RunnerTask).where(
+                RunnerTask.requirement_id == req.id,
+                RunnerTask.status == "queued",
+            )
+        )
+    ).all()
+    for rt in rts:
+        rt.status = "cancelled"
+        rt.error = err
+        rt.finished_at = utcnow()
+    await _notify(
+        db,
+        req,
+        "⚠️ 方案评审未通过，已自动回退定稿",
+        f"方案评审发现 {n} 个阻塞项；已定稿的开发任务尚未被认领，已撤销任务并回退到已认领状态，"
+        "请修订方案后重新定稿。",
+    )
+    await db.commit()
 
 
 async def on_review_done(db: AsyncSession, review: PlanReview) -> None:
     """Goldfish 复审收尾：无阻塞项 → 定稿派发；仍有 → 再来一轮（受上限约束）。"""
     req = await db.get(Requirement, review.requirement_id)
-    if req is None or req.rework_state != "reviewing":
+    if req is None:
+        return
+    if req.rework_state != "reviewing":
+        # 非返工链路（例如管理员 force 定稿后才返回的评审）：有阻塞则异常回退
+        if (
+            req.status == "confirmed"
+            and req.rework_state not in ("planning", "reviewing")
+            and review.status == "done"
+            and review.blocker_count > 0
+        ):
+            await _rollback_forced_finalize(db, req, review)
         return
     if review.status != "done":
         req.rework_state = None
-        await _notify(db, req, "⚠️ 方案复审未完成", "自动链路已停止，请人工处理。")
+        reason_text = (
+            "评审执行失败"
+            if review.status == "failed"
+            else "评审未完成或结果无法解析"
+        )
+        detail = (review.report_md or "").strip()[:500]
+        await _notify(db, req, f"⚠️ 方案评审未完成：{reason_text}", detail)
+        await db.commit()
         return
-    if not review.blocker_count:
+    if review.blocker_count == 0:
         version = await db.get(PlanVersion, review.plan_version_id)
         if version is None:
             req.rework_state = None
+            await _notify(db, req, "⚠️ 方案评审未完成：方案版本不存在", "")
+            await db.commit()
             return
         await _finalize_and_dispatch(db, req, version)
         req.rework_state = None
         await _notify(
-            db, req, "✅ 方案返工完成",
-            f"第 {req.rework_round} 轮修订通过复审，已重新派发开发任务。",
+            db,
+            req,
+            "✅ 方案评审通过（0 阻塞项），已定稿并派发开发任务",
+            f"第 {req.rework_round} 轮修订通过评审。",
         )
+        await db.commit()
         return
-    if req.rework_round >= MAX_ROUNDS:
-        req.rework_state = None
+    n = review.blocker_count
+    if req.rework_round < MAX_ROUNDS:
+        req.rework_round += 1
+        req.rework_state = "planning"
+        await _enqueue_rework_turn(db, req, _prompt(req, _review_findings_text(review)))
         await _notify(
-            db, req, "⚠️ 返工次数已用尽",
-            f"复审仍有 {review.blocker_count} 个阻塞项，转人工处理。",
+            db,
+            req,
+            f"🔴 方案评审未通过：{n} 个阻塞项，进入第 {req.rework_round} 轮修订",
+            f"复审仍有 {n} 个阻塞项，已请方案专家继续修订。",
         )
+        await db.commit()
         return
-    req.rework_round += 1
-    req.rework_state = "planning"
-    findings = (review.report_md or "")[:12000]
-    await _enqueue_rework_turn(db, req, _prompt(req, findings))
+    req.rework_state = "blocked"
     await _notify(
-        db, req, "🔁 方案返工（复审仍有阻塞项）",
-        f"进入第 {req.rework_round} 轮修订。",
+        db,
+        req,
+        f"⚠️ 返工次数已用尽：仍有 {n} 个阻塞项，已停止自动派发，请人工处理",
+        f"已到 {MAX_ROUNDS} 轮修订上限，请人工处理阻塞项后再定稿。",
     )
+    await db.commit()

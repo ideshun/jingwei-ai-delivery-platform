@@ -8,7 +8,7 @@ import sys
 from pathlib import Path
 
 import pytest
-from conftest import TMP, login_as
+from conftest import TMP, login_as, seed_passed_review
 
 from vega.config import get_settings
 from vega.gitlab import GitlabClient
@@ -31,6 +31,7 @@ async def _finalize_plan(client, db, req_id: int, content: str) -> None:
     db.add(PlanVersion(requirement_id=req_id, version=nxt, content=content))
     await db.commit()
     vid = (await db.scalar(select(PlanVersion.id).where(PlanVersion.requirement_id == req_id)))
+    await seed_passed_review(db, vid)
     r = await client.post(f"/api/requirements/{req_id}/plan-versions/{vid}/finalize")
     assert r.status_code == 200, r.text
 
@@ -227,7 +228,7 @@ async def test_dev_task_rerun_with_leftover_worktree(claude_stub, monkeypatch):
 
     wt = home / "worktrees" / "task-999"
     repo = home / "vega-workspace" / "repo"
-    # 首次执行 push 到远端后本地常驻仓还没 fetch 该分支；取回来再构造残留 worktree
+# 首次执行 push 到远端后本地常驻仓还没 fetch 该分支；取回来再构造残留 worktree
     subprocess.run(
         [
             "git", "--git-dir", str(repo / ".git"), "fetch", "-q",

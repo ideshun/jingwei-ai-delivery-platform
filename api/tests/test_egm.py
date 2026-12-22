@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import json
 import subprocess
 from pathlib import Path
 
@@ -330,6 +331,7 @@ async def test_plan_review_requires_version_and_enqueues_task(client, db, seeded
     assert r.status_code == 200, r.text
     rev = r.json()
     assert rev["status"] == "running" and rev["plan_version_id"] == vid
+    assert rev["mode"] == "light"
     # 同一需求只允许一轮在跑
     r = await client.post(f"/api/requirements/{req_id}/plan/review", json={"plan_version_id": vid})
     assert r.status_code == 400 and "在跑" in r.json()["detail"]
@@ -380,6 +382,270 @@ def test_parse_findings_falls_back_to_severity_marks():
 
     rows = parse_findings("- 🔴 Blocker：没有回滚\n- 🟡 Major：命名\n- 🟢 Nit：错别字")
     assert [r["severity"] for r in rows] == ["Blocker", "Major", "Nit"]
+
+
+def test_parse_findings_light_markdown_blockers():
+    """轻量评审报告 `## 阻塞项` 下的 4 条阻塞项必须全部解析出来（本轮返工真实样式）。"""
+    from vega.routers.runner_api import parse_findings
+
+    report = """# 方案评审报告
+
+## 阻塞项
+- **位置**：方案 3.2 数据迁移
+  - **问题**：缺少历史数据回填方案
+  - **为什么**：老数据缺字段会导致查询报错
+  - **怎么改**：补充一次性回填脚本与幂等校验
+- **位置**：api/vega/queue.py
+  - **问题**：认领 SQL 未同步 SQLite 分支
+  - **为什么**：本地测试行为不一致
+  - **怎么改**：同步两套 SQL
+- **位置**：方案 4 接口契约
+  - **问题**：前端字段名与后端不一致
+  - **为什么**：联调会失败
+  - **怎么改**：统一字段名
+- **位置**：方案 5 回滚
+  - **问题**：没有回滚路径
+  - **为什么**：上线失败无法恢复
+  - **怎么改**：补充回滚步骤
+
+## 建议
+- 命名可以更清晰
+"""
+    rows = parse_findings(report)
+    assert rows is not None and len(rows) == 4
+    assert [r["severity"] for r in rows] == ["Blocker"] * 4
+    assert rows[0]["scope"] == "方案 3.2 数据迁移"
+    assert "缺少历史数据回填方案" in rows[0]["description"]
+    assert "补充一次性回填脚本" in rows[0]["recommendation"]
+    assert rows[3]["scope"] == "方案 5 回滚"
+
+
+def test_parse_findings_explicit_no_blockers_and_parse_failure():
+    from vega.routers.runner_api import parse_findings
+
+    # 明确写「无」或空章节 = 通过（返回 []，不是 None）
+    assert parse_findings("## 阻塞项\n- 无\n\n## 建议\n- 略") == []
+    assert parse_findings("## 阻塞项\n\n## 建议\n- 略") == []
+    # 结构化空 blockers 同样是通过
+    assert parse_findings("", {"verdict": "pass", "blockers": []}) == []
+    # 空报告 / 无法识别格式 = 解析失败（None），绝不能当通过
+    assert parse_findings("") is None
+    assert parse_findings("# 评审结论\n只有一段无法归类的话。") is None
+
+
+def test_parse_findings_structured_blockers_normalized():
+    from vega.routers.runner_api import parse_findings
+
+    rows = parse_findings(
+        "",
+        [
+            {
+                "title": f"阻塞项 {i}",
+                "location": "第 3 章",
+                "problem": "问题",
+                "why": "原因",
+                "fix": "修复",
+            }
+            for i in range(4)
+        ],
+    )
+    assert rows is not None and len(rows) == 4
+    assert rows[0] == {
+        "title": "阻塞项 0",
+        "severity": "Blocker",
+        "scope": "第 3 章",
+        "description": "问题\n原因：原因",
+        "recommendation": "修复",
+    }
+
+
+async def test_light_review_reads_findings_json_artifact(tmp_path, monkeypatch):
+    """light 评审读取 findings.json（4 个 blockers）随 data.findings 传回，report_md 保持不变。"""
+    runner = Runner(workdir=tmp_path / "home")
+    seen: dict = {}
+    payload = {
+        "requirement_id": 9110,
+        "egm_review_id": 4,
+        "design_md": "# 方案\n",
+        "review_mode": "light",
+        "claude_env": {},
+    }
+    blockers = [
+        {"title": f"阻塞 {i}", "location": "章节", "problem": "问题", "why": "原因", "fix": "改法"}
+        for i in range(4)
+    ]
+
+    def on_run(cwd: Path):
+        (cwd / "consolidated_review_report.md").write_text(
+            "# 评审报告\n\n## 阻塞项\n- 详见 findings.json\n", encoding="utf-8"
+        )
+        (cwd / "findings.json").write_text(
+            json.dumps({"verdict": "blockers", "blockers": blockers, "suggestions": []}, ensure_ascii=False),
+            encoding="utf-8",
+        )
+
+    await _fake_claude(monkeypatch, runner, seen, on_run)
+    await runner._exec_egm_review(5, payload)
+
+    status, _error, data = seen["result"]
+    assert status == "done"
+    assert data["status"] == "reviewed"
+    assert len(data["findings"]) == 4
+    assert data["findings"][0]["title"] == "阻塞 0"
+    assert data["report_md"] == "# 评审报告\n\n## 阻塞项\n- 详见 findings.json\n"
+    assert "findings.json" in seen["prompt"]
+
+
+async def test_light_review_without_findings_json_returns_none_for_markdown_fallback(
+    tmp_path, monkeypatch
+):
+    """light 评审没有 findings.json 时 data.findings=None，交给后端解析 Markdown 兜底。"""
+    runner = Runner(workdir=tmp_path / "home")
+    seen: dict = {}
+    payload = {
+        "requirement_id": 9111,
+        "egm_review_id": 5,
+        "design_md": "# 方案\n",
+        "review_mode": "light",
+        "claude_env": {},
+    }
+
+    def on_run(cwd: Path):
+        (cwd / "consolidated_review_report.md").write_text(
+            "# 评审\n\n## 阻塞项\n- 无\n", encoding="utf-8"
+        )
+
+    await _fake_claude(monkeypatch, runner, seen, on_run)
+    await runner._exec_egm_review(6, payload)
+
+    _status, _error, data = seen["result"]
+    assert data["status"] == "reviewed"
+    assert data["findings"] is None
+    assert "## 阻塞项" in data["report_md"]
+
+
+async def test_finish_review_structured_blockers_counts_four(db, seeded, monkeypatch):
+    from types import SimpleNamespace
+
+    from vega.models import PlanReview, Requirement
+    from vega.routers import runner_api
+
+    async def fake_notify(_db, _group, content, *, reason, mention=None):
+        return True
+
+    monkeypatch.setattr(runner_api, "notify", fake_notify)
+    req = Requirement(
+        system_id=seeded["project"].id,
+        code=f"TEST-S{seeded['person'].id}",
+        title="结构化评审",
+        claimant_id=seeded["person"].id,
+        status="claimed",
+    )
+    db.add(req)
+    await db.flush()
+    review = PlanReview(requirement_id=req.id, status="running")
+    db.add(review)
+    await db.flush()
+    task = SimpleNamespace(requirement_id=req.id, payload={"egm_review_id": review.id})
+    blockers = [
+        {"title": f"阻塞 {i}", "location": "章节", "problem": "问题", "why": "原因", "fix": "改法"}
+        for i in range(4)
+    ]
+    await runner_api._finish_egm_review(
+        db,
+        task,
+        SimpleNamespace(
+            status="done",
+            data={"status": "reviewed", "report_md": "", "findings": blockers},
+            error=None,
+        ),
+    )
+    assert review.status == "done"
+    assert review.findings and len(review.findings) == 4
+    assert review.blocker_count == 4
+
+
+async def test_finish_review_explicit_pass_and_unparseable_incomplete(db, seeded, monkeypatch):
+    from types import SimpleNamespace
+
+    from vega.models import PlanReview, Requirement
+    from vega.routers import runner_api
+
+    sent: list[dict] = []
+
+    async def fake_notify(_db, _group, content, *, reason, mention=None):
+        sent.append({"content": content, "reason": reason})
+        return True
+
+    monkeypatch.setattr(runner_api, "notify", fake_notify)
+    req = Requirement(
+        system_id=seeded["project"].id,
+        code=f"TEST-P{seeded['person'].id}",
+        title="明确通过",
+        claimant_id=seeded["person"].id,
+        status="claimed",
+    )
+    db.add(req)
+    await db.flush()
+
+    # 结构化空 blockers = 通过
+    pass_review = PlanReview(requirement_id=req.id, status="running")
+    db.add(pass_review)
+    await db.flush()
+    task = SimpleNamespace(requirement_id=req.id, payload={"egm_review_id": pass_review.id})
+    await runner_api._finish_egm_review(
+        db,
+        task,
+        SimpleNamespace(
+            status="done",
+            data={"status": "reviewed", "report_md": "", "findings": []},
+            error=None,
+        ),
+    )
+    assert pass_review.status == "done" and pass_review.blocker_count == 0
+    assert not any(x["reason"] == "egm_review_blockers" for x in sent)
+
+    # Markdown「无」= 通过
+    md_review = PlanReview(requirement_id=req.id, status="running")
+    db.add(md_review)
+    await db.flush()
+    task2 = SimpleNamespace(requirement_id=req.id, payload={"egm_review_id": md_review.id})
+    await runner_api._finish_egm_review(
+        db,
+        task2,
+        SimpleNamespace(
+            status="done",
+            data={"status": "reviewed", "report_md": "## 阻塞项\n- 无\n\n## 建议\n- 无", "findings": None},
+            error=None,
+        ),
+    )
+    assert md_review.status == "done" and md_review.blocker_count == 0
+
+    # 报告为空/损坏 => incomplete，不能当通过
+    bad_review = PlanReview(requirement_id=req.id, status="running")
+    db.add(bad_review)
+    await db.flush()
+    task3 = SimpleNamespace(requirement_id=req.id, payload={"egm_review_id": bad_review.id})
+    sent.clear()
+    await runner_api._finish_egm_review(
+        db,
+        task3,
+        SimpleNamespace(
+            status="done",
+            data={"status": "reviewed", "report_md": "# 报告\n无法识别的自由文本", "findings": None},
+            error=None,
+        ),
+    )
+    assert bad_review.status == "incomplete"
+    assert "解析失败" in (bad_review.report_md or "")
+    assert sent and sent[-1]["reason"] == "egm_review_incomplete"
+
+
+def test_blocker_count_severity_is_case_insensitive():
+    from vega.models import PlanReview
+
+    r = PlanReview(requirement_id=1, status="done", findings=[{"severity": "blocker"}, {"severity": "Blocker"}, {"severity": "Major"}])
+    assert r.blocker_count == 2
 
 
 async def test_review_with_blockers_notifies_and_counts(db, seeded, monkeypatch):

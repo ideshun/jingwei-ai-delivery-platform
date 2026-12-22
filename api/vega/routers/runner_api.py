@@ -512,9 +512,207 @@ def _field(block: str, label: str) -> str:
     return " ".join(hit.group("v").split()) if hit else ""
 
 
-def parse_findings(report: str | None) -> list[dict]:
-    """从 Goldfish 报告里抽条目：标题/严重度/影响范围/描述/建议；没有标题时按严重度标记兜底。"""
+# 轻量评审报告：`## 阻塞项` 一节，条目一般以 `- **位置**：…` 开头，
+# 后续字段（问题 / 为什么 / 怎么改）可能换行、缩进或用分号写在同一行。
+_LIGHT_BLOCKER_HEADING_RE = re.compile(
+    r"^(?P<hashes>#{1,6})[ \t]*阻塞项[ \t]*[:：]?[ \t]*$", re.MULTILINE
+)
+_ANY_HEADING_RE = re.compile(r"^(?P<hashes>#{1,6})[ \t]+\S", re.MULTILINE)
+_LIGHT_BULLET_RE = re.compile(r"^(\s*)(?:[-*+]\s+|\d+[.、)]\s+)(.*)$")
+_LIGHT_FIELD_DEFS: dict[str, tuple[str, ...]] = {
+    "title": ("标题", "title"),
+    "location": ("位置", "location"),
+    "problem": ("问题", "problem", "描述"),
+    "why": ("为什么", "原因", "why"),
+    "fix": ("怎么改", "修复建议", "建议修复", "建议", "fix", "recommendation"),
+}
+_LIGHT_LABEL_TO_KEY = {
+    label.lower(): key for key, labels in _LIGHT_FIELD_DEFS.items() for label in labels
+}
+_LIGHT_ALL_LABELS = sorted(_LIGHT_LABEL_TO_KEY, key=len, reverse=True)
+_LIGHT_LABEL_RE = re.compile(
+    r"(?:^|[\n;；|｜]|\s{2,}|\s+[-*+]\s+)\s*(?:[-*+]\s*)?(?:\*\*|__)?\s*(?P<label>"
+    + "|".join(re.escape(x) for x in _LIGHT_ALL_LABELS)
+    + r")\s*(?:\*\*|__)?\s*[:：]",
+    re.IGNORECASE,
+)
+_LIGHT_EMPTY_VALUES = {
+    "无",
+    "无阻塞项",
+    "无阻塞",
+    "无问题",
+    "没有",
+    "没有阻塞项",
+    "没有阻塞",
+    "none",
+    "n/a",
+    "na",
+    "nil",
+}
+
+
+def _normalize_structured_findings(raw: object) -> list[dict] | None:
+    """校验 findings.json / data.findings 并补齐标准字段；无条件视为 Blocker。"""
+    if isinstance(raw, dict):
+        raw = raw.get("blockers")
+    if not isinstance(raw, list) or any(not isinstance(item, dict) for item in raw):
+        return None
+    rows: list[dict] = []
+    for item in raw:
+        title = str(item.get("title") or "").strip()
+        scope = str(item.get("location") or item.get("scope") or "").strip()
+        problem = str(item.get("problem") or item.get("description") or "").strip()
+        why = str(item.get("why") or "").strip()
+        fix = str(item.get("fix") or item.get("recommendation") or "").strip()
+        description = problem
+        if why and why not in problem:
+            description = f"{problem}\n原因：{why}" if problem else why
+        rows.append(
+            {
+                "title": title,
+                "severity": "Blocker",
+                "scope": scope,
+                "description": description,
+                "recommendation": fix,
+            }
+        )
+    return rows
+
+
+def _light_blockers_body(text: str) -> str | None:
+    """取 `## 阻塞项` 一节正文；没有该标题返回 None（区别于「明确无阻塞」）。"""
+    m = _LIGHT_BLOCKER_HEADING_RE.search(text)
+    if not m:
+        return None
+    level = len(m.group("hashes"))
+    end = len(text)
+    for h in _ANY_HEADING_RE.finditer(text, m.end()):
+        if len(h.group("hashes")) <= level:
+            end = h.start()
+            break
+    return text[m.end() : end]
+
+
+def _light_section_is_empty(body: str) -> bool:
+    lines: list[str] = []
+    for raw in body.splitlines():
+        s = re.sub(r"^(?:[-*+]|\d+[.、)])\s*", "", raw.strip()).strip().strip("*_` ")
+        if s:
+            lines.append(s)
+    if not lines:
+        return True
+    return all(
+        s.strip("。.：:；;()（）[]【】 ").lower() in _LIGHT_EMPTY_VALUES for s in lines
+    )
+
+
+def _split_light_entries(body: str) -> list[str]:
+    raw_lines = body.splitlines()
+    if not any(_LIGHT_BULLET_RE.match(ln) for ln in raw_lines):
+        return [b.strip() for b in re.split(r"\n\s*\n", body) if b.strip()]
+    entries: list[str] = []
+    cur: list[str] = []
+    top_indent: int | None = None
+
+    def flush() -> None:
+        nonlocal cur
+        if cur and any(x.strip() for x in cur):
+            entries.append("\n".join(cur).strip())
+        cur = []
+
+    for raw in raw_lines:
+        if not raw.strip():
+            if cur:
+                cur.append("")
+            continue
+        hm = re.match(r"^\s*#{3,6}\s+(.+)$", raw)
+        if hm:
+            flush()
+            cur = [hm.group(1).strip()]
+            top_indent = 0
+            continue
+        bm = _LIGHT_BULLET_RE.match(raw)
+        if bm:
+            indent = len(bm.group(1).expandtabs(4))
+            content = bm.group(2).strip()
+            starts_loc = bool(
+                re.match(
+                    r"^(?:\*\*|__)?\s*(?:位置|location)\s*(?:\*\*|__)?\s*[:：]",
+                    content,
+                    re.IGNORECASE,
+                )
+            )
+            starts_field = bool(_LIGHT_LABEL_RE.match(content))
+            if not cur:
+                cur, top_indent = [content], indent
+            elif starts_loc or (
+                not starts_field and (top_indent is None or indent <= top_indent)
+            ):
+                flush()
+                cur, top_indent = [content], indent
+            else:
+                cur.append(content)
+            continue
+        if cur:
+            cur.append(raw.strip())
+        else:
+            cur, top_indent = [raw.strip()], 0
+    flush()
+    return entries
+
+
+def _parse_light_entry(entry: str) -> dict:
+    matches = list(_LIGHT_LABEL_RE.finditer(entry))
+    fields: dict[str, str] = {}
+    for i, m in enumerate(matches):
+        key = _LIGHT_LABEL_TO_KEY.get(m.group("label").lower())
+        if not key or key in fields:
+            continue
+        end = matches[i + 1].start() if i + 1 < len(matches) else len(entry)
+        val = entry[m.end() : end].strip().strip(";；|｜ ")
+        fields[key] = " ".join(val.split())
+    problem = fields.get("problem", "")
+    location = fields.get("location", "")
+    why = fields.get("why", "")
+    fix = fields.get("fix", "")
+    title = fields.get("title", "")
+    if not title:
+        if problem:
+            title = re.split(r"[。.！!？?\n]", problem, maxsplit=1)[0].strip()[:80]
+        elif location:
+            title = location[:80]
+        else:
+            cleaned = re.sub(r"^(?:[-*+]|\d+[.、)])\s*", "", entry.strip())
+            title = " ".join(cleaned.split())[:80] or "阻塞项"
+    description = problem
+    if why and why not in problem:
+        description = f"{problem}\n原因：{why}" if problem else why
+    if not description:
+        description = " ".join(entry.split())
+    return {
+        "title": title,
+        "severity": "Blocker",
+        "scope": location,
+        "description": description,
+        "recommendation": fix,
+    }
+
+
+def parse_findings(report: str | None, structured: object = None) -> list[dict] | None:
+    """解析评审结论；返回 None 表示报告无法识别（解析失败，绝不当通过）。
+
+    优先级：结构化 findings（data.findings / findings.json 的 blockers）→
+    轻量报告 `## 阻塞项` 一节（空/「无」= 明确无阻塞 []）→ EGM 标题格式 → emoji 标记兜底。
+    """
+    rows = _normalize_structured_findings(structured) if structured is not None else None
+    if rows is not None:
+        return rows
     text = report or ""
+    light_body = _light_blockers_body(text)
+    if light_body is not None:
+        if _light_section_is_empty(light_body):
+            return []
+        return [_parse_light_entry(e) for e in _split_light_entries(light_body)]
     matches = list(_FINDING_RE.finditer(text))
     rows = []
     for i, m in enumerate(matches):
@@ -528,30 +726,58 @@ def parse_findings(report: str | None) -> list[dict]:
                 "recommendation": _field(block, "Rationale & Recommendation"),
             }
         )
-    if not rows:
-        rows = [{"title": "", "severity": m.group(1).capitalize()} for m in _MARK_RE.finditer(text)]
-    return rows
+    if rows:
+        return rows
+    rows = [{"title": "", "severity": m.group(1).capitalize()} for m in _MARK_RE.finditer(text)]
+    return rows or None
 
 
 async def _finish_egm_review(db: AsyncSession, task: RunnerTask, body: TaskResultIn) -> None:
-    """Goldfish 评审收尾：report 在 = done；不在 = incomplete（EGM 自报未完成），绝不算通过。"""
+    """Goldfish 评审收尾：report 在 = done；不在/解析不出 = incomplete，绝不算通过。"""
     review_id = (task.payload or {}).get("egm_review_id")
     review = await db.get(PlanReview, review_id) if review_id else None
     if not review:
         return
+    parse_error = ""
     if body.status == "done":
-        review.status = "done" if body.data.get("status") == "reviewed" else "incomplete"
-        review.report_md = body.data.get("report_md") or ""
-        review.findings = parse_findings(review.report_md) or None
+        data = body.data or {}
+        if data.get("status") == "reviewed":
+            report = data.get("report_md") or ""
+            parsed = parse_findings(report, data.get("findings"))
+            if parsed is None:
+                parse_error = (
+                    "评审结果解析失败：既没有可用的结构化 findings，"
+                    "报告中也找不到「## 阻塞项」章节或 EGM 评审条目"
+                )
+                review.status = "incomplete"
+                review.report_md = (
+                    f"{report}\n\n[{parse_error}]" if report.strip() else f"[{parse_error}]"
+                )
+                review.findings = None
+            else:
+                review.status = "done"
+                review.report_md = report
+                review.findings = parsed or None
+        else:
+            review.status = "incomplete"
+            review.report_md = data.get("report_md") or ""
+            review.findings = None
     else:
         review.status = "failed"
         review.report_md = scrub_token(body.error or "执行失败")
     if review.status in ("incomplete", "failed"):
         head = "⚠️ Goldfish 评审未完成" if review.status == "incomplete" else "❌ Goldfish 评审失败"
-        detail = ((review.report_md or "").strip()[:200] or "（无输出）") + "\n可重新发起评审。"
+        if parse_error:
+            detail = parse_error + "\n可重新发起评审。"
+        else:
+            detail = ((review.report_md or "").strip()[:200] or "（无输出）") + "\n可重新发起评审。"
         await _notify_review(db, task, reason=f"egm_review_{review.status}", head=head, detail=detail)
     elif review.blocker_count:
-        blockers = [f for f in (review.findings or []) if f.get("severity") == "Blocker"]
+        blockers = [
+            f
+            for f in (review.findings or [])
+            if str((f or {}).get("severity") or "").lower() == "blocker"
+        ]
         titles = "\n".join(f"- {f['title']}" for f in blockers[:3] if f.get("title"))
         await _notify_review(
             db,

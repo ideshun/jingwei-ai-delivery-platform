@@ -103,6 +103,9 @@ async def test_bug_skips_doc_stage(admin_client, client, db, seeded, req_cleanup
     # 方案成版 + 定稿 → confirmed，并生成开发任务
     v = await client.post(f"/api/requirements/{req_id}/plan-versions", json={"content": "修复方案正文"})
     assert v.status_code == 200, v.text
+    from conftest import seed_passed_review
+
+    await seed_passed_review(db, v.json()["id"])
     r = await client.post(f"/api/requirements/{req_id}/plan-versions/{v.json()['id']}/finalize")
     assert r.status_code == 200, r.text
     assert r.json()["status"] == "confirmed"

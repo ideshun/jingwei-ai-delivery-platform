@@ -129,6 +129,9 @@ async def test_plan_turn_loop(admin_client, client, db, seeded, claude_stub):
         f"/api/requirements/{req_id}/plan-versions", json={"content": "最终执行计划全文"}
     )
     assert adopted.status_code == 200 and adopted.json()["created"] is True
+    from conftest import seed_passed_review
+
+    await seed_passed_review(db, adopted.json()["id"])
     r = await client.post(f"/api/requirements/{req_id}/plan-versions/{adopted.json()['id']}/finalize")
     assert r.status_code == 200
     assert r.json()["status"] == "confirmed"

@@ -5,7 +5,7 @@ from __future__ import annotations
 import httpx
 from sqlalchemy import func, select
 
-from conftest import login_as
+from conftest import login_as, seed_passed_review
 
 from vega.main import app
 from vega.models import DevTask, Person, PlanVersion, RunnerTask
@@ -48,6 +48,7 @@ async def _mk_confirmed_req(client, db, person_id: int, system_id: int, plan_md:
     ).json()["id"]
     await client.post(f"/api/requirements/{req_id}/claim")
     vid = await _add_version(db, req_id, plan_md if plan_md is not None else PLAN_MD)
+    await seed_passed_review(db, vid)
     r = await client.post(f"/api/requirements/{req_id}/plan-versions/{vid}/finalize")
     assert r.status_code == 200, r.text
     return req_id
@@ -98,6 +99,7 @@ async def test_finalize_picks_chosen_version(client, db, seeded):
     await client.post(f"/api/requirements/{req2}/claim")
     v1 = await _add_version(db, req2, "旧方案")
     v2 = await _add_version(db, req2, "新方案")
+    await seed_passed_review(db, v2)
     r = await client.post(f"/api/requirements/{req2}/plan-versions/{v2}/finalize")
     assert r.status_code == 200
     rows = {v.id: v for v in (await db.scalars(select(PlanVersion).where(PlanVersion.requirement_id == req2))).all()}
