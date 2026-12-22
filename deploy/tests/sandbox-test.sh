@@ -198,6 +198,48 @@ check_grep "$sb/log" "verify-build-sha.sh 'deadbeefcafe' --expect 'api=<当前�
 check_grep "$sb/log" "期望 VEGA_BUILD_SHA（按服务）：api=<当前值> web=deadbeefcafe runner=<当前值>" "dry-run 按服务期望列表"
 check_no_grep "$sb/log" "目标机锁已获取" "部分 dry-run 不获取锁"
 
+ACTIVE_ONE='{"active_runner_tasks": 1, "runner_tasks": [{"id": 7, "type": "dev_task", "status": "running", "dev_task_id": 3, "requirement_id": 2, "runner_id": 1}], "dev_tasks": [{"id": 3, "code": "TASK-REQ-TEST-1", "status": "running"}]}'
+
+echo "== 14. 活跃任务排空超时：打印任务清单、退出、不重启服务 =="
+sb=$(new_sandbox drain-timeout)
+rc=$(FAKE_ACTIVE_TASKS="$ACTIVE_ONE" DEPLOY_DRAIN_TIMEOUT=0 run_deploy "$sb" --yes)
+check_rc "$rc" 1 "排空超时失败退出"
+check_grep "$sb/log" "等待超时" "提示排空超时"
+check_grep "$sb/log" "TASK-REQ-TEST-1" "打印活跃任务清单"
+check_no_grep "$sb/log" "sandbox compose up" "超时不重启任何服务"
+[[ ! -e "$sb/state/containers/runner" ]] && ok "runner 未被重启" || bad "runner 未被重启"
+
+echo "== 15. FORCE_DEPLOY=1：跳过排空并警告 =="
+sb=$(new_sandbox drain-force)
+rc=$(FAKE_ACTIVE_TASKS="$ACTIVE_ONE" FORCE_DEPLOY=1 run_deploy "$sb" --yes)
+check_rc "$rc" 0 "强制部署成功"
+check_grep "$sb/log" "警告：FORCE_DEPLOY=1" "打印强制部署警告"
+check_grep "$sb/log" "sandbox compose up: -d --no-deps api web runner" "强制部署继续重启服务"
+
+echo "== 16. --services web 不重启 runner：跳过排空等待 =="
+sb=$(new_sandbox drain-partial-web)
+seed_running "$sb" 1111111111
+rc=$(FAKE_ACTIVE_TASKS="$ACTIVE_ONE" DEPLOY_DRAIN_TIMEOUT=0 run_deploy "$sb" --yes --services web)
+check_rc "$rc" 0 "只部署 web 不等待排空"
+check_grep "$sb/log" "本次不重启 runner" "提示跳过排空检查"
+check_no_grep "$sb/log" "等待超时" "不触发排空超时"
+
+echo "== 17. --check：只读输出活跃任务、不阻塞 =="
+sb=$(new_sandbox check-active)
+touch "$sb/state/containers/api" "$sb/state/containers/runner" "$sb/state/containers/web"
+rc=$(FAKE_ACTIVE_TASKS="$ACTIVE_ONE" run_deploy "$sb" --check)
+check_rc "$rc" 0 "--check 有活跃任务仍成功"
+check_grep "$sb/log" "活跃 runner_task: 1" "输出活跃任务数量"
+check_grep "$sb/log" "TASK-REQ-TEST-1" "输出活跃任务清单"
+check_no_grep "$sb/log" "目标机锁已获取" "--check 有活跃任务仍不加锁"
+
+echo "== 18. dry-run 遇活跃任务：提示排空计划但不阻塞 =="
+sb=$(new_sandbox drain-dry-run)
+rc=$(FAKE_ACTIVE_TASKS="$ACTIVE_ONE" DEPLOY_DRAIN_TIMEOUT=0 run_deploy "$sb")
+check_rc "$rc" 0 "dry-run 有活跃任务仍成功"
+check_grep "$sb/log" "[dry-run] 真实部署会等待活跃任务排空" "dry-run 打印排空计划"
+[[ ! -e "$sb/state/containers/runner" ]] && ok "dry-run 不启动容器" || bad "dry-run 不启动容器"
+
 echo
 printf '通过 %d，失败 %d\n' "$passed" "$failed"
 (( failed == 0 )) || exit 1

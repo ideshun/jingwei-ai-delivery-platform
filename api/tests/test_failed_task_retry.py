@@ -146,6 +146,7 @@ async def test_retryable_failure_retried_and_succeeds(db):
     assert len(rows) == 1
     assert rows[0].type == "dev_task"
     assert rows[0].payload["dev_task_id"] == task.id
+    assert rows[0].payload.get("resume") is not True
     assert result["retried"] == 1
 
     # 重复扫描不重复入队
@@ -303,7 +304,8 @@ async def test_orphan_dev_task_requeued(db):
 
     await db.refresh(task)
     assert task.status == "queued"
-    assert task.retry_count == 1
+    # 进程重启属于平台中断：不消耗重试次数，重新入队带 resume 让 runner 续跑现有 worktree
+    assert task.retry_count == 0
     assert task.error is None
     rows = await _runner_tasks(db, task.id)
     assert len(rows) == 2
@@ -314,6 +316,7 @@ async def test_orphan_dev_task_requeued(db):
     assert new_row.payload["dev_task_id"] == task.id
     assert new_row.payload["branch"].startswith("feature/rty/")
     assert new_row.payload["base_branch"] == "main"
+    assert new_row.payload.get("resume") is True
 
 
 async def test_orphan_dev_task_exhausted_not_requeued(db):

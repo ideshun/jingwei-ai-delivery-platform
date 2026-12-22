@@ -70,6 +70,7 @@ x-qa-playground: &qa-playground
   mem_limit: ${PLAYGROUND_MEM_LIMIT:-8g}
   cpus: ${PLAYGROUND_CPUS:-4}
   command: ["node", "/app/runner/scripts/playground-server.mjs"]
+  <<: *logging
 
 services:
   # 内置 PG：本地和单机部署默认用它。要复用现成 PG 时，把 .env 的
@@ -292,12 +293,16 @@ services:
         # apt 默认官方源（国内实测 14 KB/s），传到镜像站
         APT_MIRROR: ${APT_MIRROR:-deb.debian.org}
     restart: unless-stopped
+    # SIGTERM 后 runner 停止认领并等待执行中任务（RUNNER_DRAIN_SECONDS，默认 30s），
+    # 给 docker 留足优雅退出窗口；超时由 docker SIGKILL，重启后被中断任务自动续跑
+    stop_grace_period: 45s
     env_file: .env
     environment:
       <<: *no-proxy
       VEGA_API_URL: http://api:8000
       VEGA_RUNNER_TOKEN: ${VEGA_RUNNER_TOKEN:-}
       VEGA_RUNNER_NAME: ${VEGA_RUNNER_NAME:-vega-runner-1}
+      RUNNER_DRAIN_SECONDS: ${RUNNER_DRAIN_SECONDS:-30}
     volumes:
       # claude 会话文件（plan 粘性会话）与工作区都要持久化，容器重建不丢
       - claude-config:/root/.claude-vega

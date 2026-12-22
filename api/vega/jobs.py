@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import logging
+import os
 from collections import Counter
 from datetime import date, datetime, time, timedelta, timezone
 from zoneinfo import ZoneInfo
@@ -31,6 +32,7 @@ from .models import (
     GroupMember,
     GroupTechLead,
     MrReview,
+    NotifyLog,
     System,
     SystemOwner,
     SystemPM,
@@ -903,6 +905,9 @@ PENDING_DISPATCH_BATCH = 50
 FAILED_RETRY_MAX = 3
 FAILED_RETRY_BASE_MINUTES = 10
 FAILED_RETRY_BATCH = 50
+# 开发任务长时间 pending/queued 未派发告警：阈值（分钟）可用环境变量 PENDING_ALERT_MINUTES 覆盖
+PENDING_ALERT_MINUTES_DEFAULT = 30
+PENDING_ALERT_DEDUP_HOURS = 24
 
 _RETRYABLE_HINTS = (
     "git fetch",
@@ -990,9 +995,17 @@ async def _release_dev_task(
 
 
 async def _dispatch_dev_task(
-    db: AsyncSession, task_id: int, *, from_status: str, inc_retry: bool = False
+    db: AsyncSession,
+    task_id: int,
+    *,
+    from_status: str,
+    inc_retry: bool = False,
+    resume: bool = False,
 ) -> str:
-    """单任务派发：返回 succeeded / failed / skipped；单任务异常不拖垮整批。"""
+    """单任务派发：返回 succeeded / failed / skipped；单任务异常不拖垮整批。
+
+    resume=True 透传到 runner payload：保留现有 worktree 进度继续跑（runner 重启续跑）。
+    """
     from .routers.tasks import enqueue_dev_task
 
     task = await db.get(DevTask, task_id)
@@ -1011,7 +1024,7 @@ async def _dispatch_dev_task(
     try:
         if not await _claim_dev_task(db, task_id, from_status, inc_retry=inc_retry):
             return "skipped"
-        _branch, err = await enqueue_dev_task(db, task, req, project, group)
+        _branch, err = await enqueue_dev_task(db, task, req, project, group, resume=resume)
         if err:
             await _release_dev_task(db, task_id, from_status, dec_retry=inc_retry)
             task.dispatch_error = err
@@ -1133,6 +1146,101 @@ async def dispatch_pending_tasks(db: AsyncSession) -> dict:
         "retry_failed": retry_failed,
         "retry_skipped": retry_skipped,
     }
+
+
+def pending_alert_minutes() -> int:
+    raw = os.environ.get("PENDING_ALERT_MINUTES", "").strip()
+    try:
+        value = int(raw)
+    except ValueError:
+        return PENDING_ALERT_MINUTES_DEFAULT
+    return value if value > 0 else PENDING_ALERT_MINUTES_DEFAULT
+
+
+def _as_utc(dt: datetime) -> datetime:
+    return dt.replace(tzinfo=timezone.utc) if dt.tzinfo is None else dt
+
+
+async def dev_pending_timeout_alert(db: AsyncSession) -> dict:
+    """开发任务 pending/queued 超过阈值仍未派发时通知认领人 + 项目负责人（24h 去重）。
+
+    只读现有表与 notify_log（reason=task_pending_timeout 且内容含 task.code）去重，
+    不发新表/新列。需求已回池或归档的任务不告警。
+    """
+    threshold_min = pending_alert_minutes()
+    now = utcnow()
+    cutoff = now - timedelta(minutes=threshold_min)
+    rows = (
+        await db.execute(
+            select(DevTask, Requirement)
+            .join(Requirement, DevTask.requirement_id == Requirement.id)
+            .where(
+                DevTask.status.in_(("pending", "queued")),
+                DevTask.updated_at < cutoff,
+                Requirement.status.notin_(("pool", "archived")),
+            )
+            .order_by(DevTask.id)
+        )
+    ).all()
+    stats = {"checked": len(rows), "alerted": 0, "skipped": 0, "failed": 0}
+    if not rows:
+        return stats
+
+    dedup_since = now - timedelta(hours=PENDING_ALERT_DEDUP_HOURS)
+    web_base = (os.environ.get("VEGA_WEB_BASE_URL") or "").strip().rstrip("/")
+    for task, req in rows:
+        try:
+            already = await db.scalar(
+                select(NotifyLog.id)
+                .where(
+                    NotifyLog.reason == "task_pending_timeout",
+                    NotifyLog.created_at >= dedup_since,
+                    NotifyLog.content.contains(task.code),
+                )
+                .limit(1)
+            )
+            if already:
+                stats["skipped"] += 1
+                continue
+            project = await db.get(System, task.system_id or req.system_id)
+            group = await db.get(DevGroup, project.group_id) if project else None
+            if not project or not group:
+                stats["failed"] += 1
+                log.warning("pending timeout alert skipped: project/group missing for %s", task.code)
+                continue
+            creator = await db.get(Person, task.creator_id) if task.creator_id else None
+            claimant = await db.get(Person, req.claimant_id) if req.claimant_id else None
+            owners = await project_owners(db, project.id)
+            updated = _as_utc(task.updated_at or task.created_at or now)
+            minutes = max(1, int((now - updated).total_seconds() // 60))
+            req_path = f"/reqs/{req.id}"
+            req_link = f"{web_base}{req_path}" if web_base else req_path
+            lines = [
+                f"⏳ 开发任务 {task.code} 已 {minutes} 分钟未派发（状态：{task.status}）",
+                f"需求 {req.code}《{req.title}》 · 项目 {project.path} · {req_link}",
+            ]
+            if task.dispatch_error:
+                lines.append(f"未派发原因：{task.dispatch_error}")
+            await notify(
+                db,
+                group,
+                "\n".join(lines),
+                reason="task_pending_timeout",
+                mention=merge_mentions(creator, claimant, *owners),
+            )
+            stats["alerted"] += 1
+        except Exception:  # noqa: BLE001 单任务告警失败不影响其他任务
+            stats["failed"] += 1
+            log.exception("pending timeout alert failed for %s", task.code)
+    log.info(
+        "dev_pending_timeout_alert threshold=%sm checked=%s alerted=%s skipped=%s failed=%s",
+        threshold_min,
+        stats["checked"],
+        stats["alerted"],
+        stats["skipped"],
+        stats["failed"],
+    )
+    return stats
 
 
 async def merge_poll(db: AsyncSession) -> dict:
