@@ -44,7 +44,7 @@ export interface InputProps extends Omit<
   success?: boolean;
   leftIcon?: ReactNode;
   rightIcon?: ReactNode;
-  /** 紧凑规格：h-9 / 13px，用于列表页筛选栏（与 SearchSelect 对齐）。 */
+  /** 兼容保留：默认规格已统一为紧凑档（h-9 / 13px / rounded-lg，与 SearchSelect 对齐）。 */
   compact?: boolean;
   className?: string;
   classNames?: InputClassNames;
@@ -63,7 +63,7 @@ export const Input = forwardRef<HTMLInputElement, InputProps>(function Input(
     success,
     leftIcon,
     rightIcon,
-    compact = false,
+    compact: _compact = false,
     className,
     classNames,
     disabled,
@@ -73,6 +73,8 @@ export const Input = forwardRef<HTMLInputElement, InputProps>(function Input(
   },
   ref,
 ) {
+  // 默认即紧凑档；compact 仅作兼容入参，不再影响视觉规格。
+  void _compact;
   const reactId = useId();
   const id = idProp ?? reactId;
   const reduce = useReducedMotion();
@@ -134,8 +136,7 @@ export const Input = forwardRef<HTMLInputElement, InputProps>(function Input(
                 : "idle"
         }
         className={cn(
-          "relative overflow-hidden border transition-colors duration-200",
-          compact ? "h-9 rounded-lg" : "h-11 rounded-full",
+          "relative h-9 overflow-hidden rounded-lg border bg-card transition-colors duration-200",
           "border-border-strong",
           focused && !hasError && "border-primary ring-2 ring-primary ring-inset",
           hasError && "border-destructive ring-2 ring-destructive ring-inset",
@@ -146,8 +147,7 @@ export const Input = forwardRef<HTMLInputElement, InputProps>(function Input(
         {leftIcon ? (
           <span
             className={cn(
-              "pointer-events-none absolute top-1/2 flex -translate-y-1/2 items-center text-muted-foreground [&_svg]:h-4 [&_svg]:w-4",
-              compact ? "left-2.5" : "left-3",
+              "pointer-events-none absolute left-2.5 top-1/2 flex -translate-y-1/2 items-center text-muted-foreground [&_svg]:h-4 [&_svg]:w-4",
               classNames?.leftIcon,
             )}
           >
@@ -174,17 +174,10 @@ export const Input = forwardRef<HTMLInputElement, InputProps>(function Input(
             onBlur?.(event);
           }}
           className={cn(
-            "peer h-full w-full bg-transparent text-foreground caret-foreground outline-none",
-            compact ? "text-[0.8125rem] leading-5" : "text-base leading-6",
+            "peer h-full w-full bg-transparent text-[0.8125rem] leading-5 text-foreground caret-foreground outline-none",
             "placeholder:text-muted-foreground/60",
-            leftIcon ? (compact ? "pl-8" : "pl-10") : compact ? "pl-2.5" : "pl-3.5",
-            rightSlot || success
-              ? compact
-                ? "pr-9"
-                : "pr-10"
-              : compact
-                ? "pr-2.5"
-                : "pr-3.5",
+            leftIcon ? "pl-8" : "pl-2.5",
+            rightSlot || success ? "pr-9" : "pr-2.5",
             disabled && "cursor-not-allowed",
             classNames?.input,
           )}
@@ -195,8 +188,7 @@ export const Input = forwardRef<HTMLInputElement, InputProps>(function Input(
             viewBox="0 0 24 24"
             fill="none"
             className={cn(
-              "absolute top-1/2 -translate-y-1/2 text-(--color-success)",
-              compact ? "right-2.5 h-4 w-4" : "right-3.5 h-5 w-5",
+              "absolute right-2.5 top-1/2 h-4 w-4 -translate-y-1/2 text-(--color-success)",
               classNames?.successIcon,
             )}
           >
@@ -214,8 +206,7 @@ export const Input = forwardRef<HTMLInputElement, InputProps>(function Input(
         ) : rightSlot ? (
           <span
             className={cn(
-              "absolute right-0 top-0 flex h-full items-center text-muted-foreground [&_button]:grid [&_button]:place-items-center [&_svg]:h-4 [&_svg]:w-4",
-              compact ? "[&_button]:size-9" : "[&_button]:size-11",
+              "absolute right-0 top-0 flex h-full items-center text-muted-foreground [&_button]:grid [&_button]:place-items-center [&_button]:size-9 [&_svg]:h-4 [&_svg]:w-4",
               classNames?.rightIcon,
             )}
           >

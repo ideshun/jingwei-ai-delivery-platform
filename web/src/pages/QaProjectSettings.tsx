@@ -81,7 +81,7 @@ import { confirm } from "../ui/confirm";
 import { confirmDiscard, isDeepEqual } from "../lib/dirty";
 
 const selectCls =
-  "h-9 rounded-lg border border-border bg-card px-2 text-sm outline-none focus-visible:border-primary";
+  "h-9 rounded-lg border border-border bg-card px-2.5 text-[0.8125rem] outline-none focus-visible:border-primary";
 
 const text = (value: unknown) => (value == null ? "" : String(value));
 
@@ -810,7 +810,7 @@ function EnvTab({ projectId }: { projectId: number }) {
                   <Button
                     size="sm"
                     variant="ghost"
-                    className="text-destructive"
+                    className="h-9 w-9 rounded-lg p-0 text-destructive"
                     onClick={() => {
                       const originalKey = row.originalKey;
                       if (row.id && originalKey)

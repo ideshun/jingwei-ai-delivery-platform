@@ -556,7 +556,7 @@ export default function People() {
                       <Button
                         variant="outline"
                         size="sm"
-                        className="rounded-lg"
+                        className="h-9 rounded-lg px-4 text-[0.8125rem]"
                         onClick={addAccount}
                         disabled={accBusy || !canManageGitlab}
                       >

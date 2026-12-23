@@ -366,7 +366,7 @@ export default function QaPlayground() {
           <div className="rounded-xl border border-border bg-card p-4">
             <div className="grid gap-3 md:grid-cols-[220px_1fr_auto] md:items-end">
               <div className="flex flex-col gap-1.5">
-                <span className="px-1 text-[0.75rem] font-medium text-muted-foreground">
+                <span className="px-1 text-sm font-medium text-foreground">
                   {t("qa.playground.environment")}
                 </span>
                 <SearchSelect
@@ -387,7 +387,12 @@ export default function QaPlayground() {
                 onChange={setPageUrl}
                 placeholder={t("qa.playground.pageUrlPlaceholder")}
               />
-              <Button size="sm" disabled={starting || projectId == null} onClick={() => void start()}>
+              <Button
+                size="sm"
+                className="h-9 rounded-lg px-4 text-[0.8125rem]"
+                disabled={starting || projectId == null}
+                onClick={() => void start()}
+              >
                 <Play className="size-3.5" />
                 {session ? t("qa.playground.restart") : t("qa.playground.start")}
               </Button>

@@ -834,6 +834,7 @@ export default function Systems() {
                         <Button
                           variant="ghost"
                           size="sm"
+                          className="h-9 rounded-lg px-3 text-[0.8125rem]"
                           onClick={() =>
                             form.set(
                               "deploy_env_map",

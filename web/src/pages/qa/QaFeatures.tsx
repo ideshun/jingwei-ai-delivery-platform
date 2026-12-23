@@ -5,6 +5,7 @@ import { Plus } from "lucide-react";
 import Page from "../../ui/Page";
 import DataTable, { type DataTableColumn } from "../../ui/DataTable";
 import SearchSelect from "../../ui/SearchSelect";
+import { Field } from "../../ui/form";
 import { Button } from "../../components/motion/button/index";
 import { Input } from "../../components/motion/input";
 import Textarea from "../../ui/Textarea";
@@ -293,33 +294,26 @@ export default function QaFeatures() {
             }}
           >
             <h2 className="m-0 text-lg font-semibold text-foreground">{t("qa.feature.new")}</h2>
-            <div>
-              <div className="mb-1 text-[0.75rem] text-muted-foreground">
-                {t("qa.projects.colSystem")}
-              </div>
+            <Field label={t("qa.projects.colSystem")}>
               <SearchSelect
                 value={form.system_id}
                 onChange={(v) => setForm({ ...form, system_id: v == null ? null : Number(v) })}
                 options={systems.data.map((s) => ({ value: s.id, label: s.name }))}
                 placeholder={t("qa.projects.colSystem")}
               />
-            </div>
+            </Field>
             <Input
               label={t("qa.common.name")}
               value={form.name}
               onChange={(v) => setForm({ ...form, name: v })}
               autoFocus
             />
-            <div>
-              <div className="mb-1 text-[0.75rem] text-muted-foreground">
-                {t("qa.common.description")}
-              </div>
-              <Textarea
-                rows={3}
-                value={form.description}
-                onChange={(v) => setForm({ ...form, description: v })}
-              />
-            </div>
+            <Textarea
+              label={t("qa.common.description")}
+              rows={3}
+              value={form.description}
+              onChange={(v) => setForm({ ...form, description: v })}
+            />
             {createError ? <InlineError message={createError} /> : null}
             <div className="flex justify-end gap-2">
               <Button type="button" variant="outline" size="sm" className="rounded-lg" onClick={() => setCreating(false)}>

@@ -7,6 +7,7 @@ import { mergeSearchParams } from "../../lib/searchParams";
 import DataTable, { type DataTableColumn } from "../../ui/DataTable";
 import Badge from "../../ui/Badge";
 import SearchSelect from "../../ui/SearchSelect";
+import { Field } from "../../ui/form";
 import { Button } from "../../components/motion/button/index";
 import { Input } from "../../components/motion/input";
 import Textarea from "../../ui/Textarea";
@@ -1120,14 +1121,15 @@ function EditTaskModal({
           />
           <div className="grid grid-cols-2 gap-3">
             <div>
-              <div className="mb-1 text-[0.75rem] text-muted-foreground">{t("qa.tasks.envLabel")}</div>
-              <SearchSelect
-                value={form.environment_name || null}
-                onChange={(v) => setForm({ ...form, environment_name: v == null ? "" : String(v) })}
-                options={envNames.map((name) => ({ value: name, label: name }))}
-                placeholder={t("qa.env.default")}
-                clearable
-              />
+              <Field label={t("qa.tasks.envLabel")}>
+                <SearchSelect
+                  value={form.environment_name || null}
+                  onChange={(v) => setForm({ ...form, environment_name: v == null ? "" : String(v) })}
+                  options={envNames.map((name) => ({ value: name, label: name }))}
+                  placeholder={t("qa.env.default")}
+                  clearable
+                />
+              </Field>
               {envsError ? (
                 <InlineError className="mt-1" message={envsError} />
               ) : null}

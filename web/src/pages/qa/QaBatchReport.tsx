@@ -539,7 +539,7 @@ export default function QaBatchReport() {
               </div>
               <Button
                 size="sm"
-                className="rounded-lg"
+                className="h-9 rounded-lg px-4 text-[0.8125rem]"
                 disabled={signing || !(s?.can_sign ?? true)}
                 onClick={doSign}
               >

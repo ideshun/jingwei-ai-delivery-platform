@@ -773,7 +773,7 @@ export default function QaFlowEditor() {
                     options={OPS.map((item) => ({ value: item.value, label: item.label }))}
                     placeholder={t("qa.flows.conditionOp")}
                     searchPlaceholder={t("common.search")}
-                    className="h-9 rounded-lg border border-border bg-card px-2 text-sm"
+                    className="h-9 rounded-lg border border-border bg-card px-2.5 text-[0.8125rem]"
                   />
                 </div>
               </div>
