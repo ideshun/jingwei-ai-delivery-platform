@@ -2192,13 +2192,21 @@ export default function WorkbenchFlow({
         };
       });
       el.querySelectorAll<HTMLElement>("[data-lane-id]").forEach((laneEl) => {
-        const lr = laneEl.getBoundingClientRect();
         const rowKey = laneEl.dataset.rowKey;
         const sid = Number(laneEl.dataset.laneId);
-        if (rowKey && sid) {
-          const m = (nextSlots[rowKey] ||= {});
-          if (lr.height > (m[sid] || 0)) m[sid] = Math.ceil(lr.height);
-        }
+        // 占位槽高度由 laneSlots 反推，量它只会把上一轮高度再喂回来；只量真实仓库子行的内容
+        if (!rowKey || !sid || laneEl.classList.contains("wb-lane-spacer")) return;
+        const body = laneEl.querySelector<HTMLElement>(".wb-lane-body");
+        if (!body) return;
+        const br = body.getBoundingClientRect();
+        if (!br.height) return;
+        // 量内容高度而非 .wb-lane 自身：.wb-lane 带 minHeight=laneSlots，直接量它会形成
+        // 「量高 → minHeight 取整 → 再量更高」的正反馈（ceil 每轮 +1px，最终无限 setState）。
+        const cs = getComputedStyle(laneEl);
+        const extra = (parseFloat(cs.paddingTop) || 0) + (parseFloat(cs.borderTopWidth) || 0);
+        const m = (nextSlots[rowKey] ||= {});
+        const h = Math.ceil(br.height + extra);
+        if (h > (m[sid] || 0)) m[sid] = h;
       });
       el.querySelectorAll<HTMLElement>("[data-lane-anchor]").forEach((anchorEl) => {
         const ar = anchorEl.getBoundingClientRect();

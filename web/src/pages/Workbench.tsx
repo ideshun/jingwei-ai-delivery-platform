@@ -185,8 +185,13 @@ export default function Workbench() {
   ];
 
   return (
-    <Page title={t("nav.workbench")} desc={t("workbench.desc")} headerClassName="mb-2">
-      <Tabs defaultValue="flow" variant="segment">
+    <Page
+      title={t("nav.workbench")}
+      desc={t("workbench.desc")}
+      headerClassName="mb-2"
+      className="flex flex-1 flex-col"
+    >
+      <Tabs defaultValue="flow" variant="segment" className="flex flex-1 flex-col">
         <div className="flex flex-wrap items-center justify-between gap-2">
           <TabsList wrapperClassName="min-w-0 flex-1">
             <TabsTrigger value="flow">{t("workbench.tabFlow")}</TabsTrigger>
@@ -202,7 +207,7 @@ export default function Workbench() {
             className="w-[240px] max-sm:w-full"
           />
         </div>
-        <TabsContent value="flow" className="mt-2">
+        <TabsContent value="flow" className="mt-2 flex flex-1 flex-col">
         <div className="wb-bar mb-2">
         <div className="wb-legend">
           <span><i className="wb-dot live" /> {t("workbench.legendLive")}</span>

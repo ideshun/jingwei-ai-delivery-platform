@@ -8,6 +8,7 @@ export default function Page({
   desc,
   actions,
   headerClassName,
+  className,
   children,
 }: {
   title: ReactNode;
@@ -15,6 +16,8 @@ export default function Page({
   actions?: ReactNode;
   /** Override the header row spacing (default mb-4). */
   headerClassName?: string;
+  /** 追加到 section 上（例如让整页在壳层滚动区里撑满高度）。 */
+  className?: string;
   children?: ReactNode;
 }) {
   const { i18n } = useTranslation();
@@ -27,7 +30,7 @@ export default function Page({
   }, [titleText, i18n, i18n.language]);
 
   return (
-    <section className="px-4 py-4 sm:px-6 sm:py-5">
+    <section className={cn("px-4 py-4 sm:px-6 sm:py-5", className)}>
       <header
         className={cn(
           "mb-4 flex flex-wrap items-end justify-between gap-3",
