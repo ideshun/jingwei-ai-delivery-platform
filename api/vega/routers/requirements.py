@@ -1683,59 +1683,111 @@ async def _review_out(db: AsyncSession, r: PlanReview) -> dict:
     }
 
 
-async def _enqueue_plan_review(
-    db: AsyncSession, req: Requirement, version: PlanVersion, *, trigger: str, mode: str = "light"
-) -> PlanReview:
-    """建评审行并投 egm_review 任务；手动按钮与「采用即评审」共用同一条链路。"""
-    project = await db.get(System, req.system_id)
-    group = await db.get(DevGroup, project.group_id)
-    person = await db.get(Person, req.claimant_id) if req.claimant_id else None
-    # 评审沿用方案讨论最后一条用户消息的显式选择；未选则不使用 AM，不回退系统/研发组
-    team_id, agent_id = await _last_plan_pick(db, req.id)
-    env = build_claude_env(
-        resolve_llm(person, group),
-        team_id=team_id,
-        agent_id=agent_id,
-        user_key=am_user_key(person),
-        conversation_id=gen_session_id(),
-    )
-    review = PlanReview(requirement_id=req.id, plan_version_id=version.id, status="running")
-    db.add(review)
-    await db.flush()
-    docs = (
-        await db.scalars(
-            select(RequirementDoc)
-            .where(RequirementDoc.requirement_id == req.id, RequirementDoc.is_final.is_(True))
-            .order_by(RequirementDoc.version)
+# 同一需求的方案评审创建串行化：进程内 asyncio 锁挡住并发请求/自动+手动同时触发，
+# PG 下再加 requirement 行锁挡住多进程/多 worker；不新增表字段或索引。
+_plan_review_locks: dict[int, asyncio.Lock] = {}
+
+
+def _plan_review_lock(req_id: int) -> asyncio.Lock:
+    lock = _plan_review_locks.get(req_id)
+    if lock is None:
+        lock = asyncio.Lock()
+        _plan_review_locks[req_id] = lock
+    return lock
+
+
+async def _lock_requirement_row(db: AsyncSession, req_id: int) -> None:
+    if db.get_bind().dialect.name == "postgresql":
+        await db.execute(select(Requirement.id).where(Requirement.id == req_id).with_for_update())
+
+
+async def _active_plan_review(
+    db: AsyncSession, requirement_id: int, plan_version_id: int, mode: str
+) -> PlanReview | None:
+    """同需求 + 同方案版本 + 同模式，且评审 running、关联任务仍 queued/claimed/running。"""
+    rows = (
+        await db.execute(
+            select(PlanReview, RunnerTask)
+            .join(RunnerTask, RunnerTask.id == PlanReview.runner_task_id)
+            .where(
+                PlanReview.requirement_id == requirement_id,
+                PlanReview.plan_version_id == plan_version_id,
+                PlanReview.status == "running",
+                RunnerTask.status.in_(("queued", "claimed", "running")),
+            )
+            .order_by(PlanReview.id.desc())
         )
     ).all()
-    payload: dict = {
-        "requirement_id": req.id,
-        "egm_review_id": review.id,
-        "design_md": version.content,
-        # light = 单评委一轮直评（默认）；egm = 完整 Goldfish 多评委
-        "review_mode": mode,
-        "trigger": trigger,  # auto / manual：报告留痕，便于排查自动触发是否生效
-        # 定稿需求文档随评审下发：runner 下载到节点并加入模型可读范围，用来核对 PRD 功能覆盖
-        "docs": [{"id": d.id, "filename": d.filename} for d in docs],
-    }
-    secrets = {"claude_env": env}
-    token = decrypt(get_settings().secret_key, group.gitlab_token_enc)
-    if group.gitlab_base_url and token:
-        payload["repos"] = await _repo_payloads(db, req, group)
-        payload["git_http_url"] = payload["repos"][0]["git_http_url"]
-        payload["default_branch"] = payload["repos"][0]["default_branch"]
-        secrets["git_token"] = token
-    task = await enqueue(
-        db,
-        type="egm_review",
-        payload=payload,
-        secrets=secrets,
-        requirement_id=req.id,
-        status="queued",
-    )
-    review.runner_task_id = task.id
-    return review
+    for review, task in rows:
+        if ((task.payload or {}).get("review_mode") or "light") == mode:
+            return review
+    return None
+
+
+async def _enqueue_plan_review(
+    db: AsyncSession, req: Requirement, version: PlanVersion, *, trigger: str, mode: str = "light"
+) -> tuple[PlanReview, bool]:
+    """建评审行并投 egm_review 任务；手动按钮与「采用即评审」共用同一条链路。
+
+    已有同版本同模式进行中的评审时直接返回已有那条（created=False），不重复建评审/任务。
+    """
+    async with _plan_review_lock(req.id):
+        await _lock_requirement_row(db, req.id)
+        existing = await _active_plan_review(db, req.id, version.id, mode)
+        if existing is not None:
+            return existing, False
+        project = await db.get(System, req.system_id)
+        group = await db.get(DevGroup, project.group_id)
+        person = await db.get(Person, req.claimant_id) if req.claimant_id else None
+        # 评审沿用方案讨论最后一条用户消息的显式选择；未选则不使用 AM，不回退系统/研发组
+        team_id, agent_id = await _last_plan_pick(db, req.id)
+        env = build_claude_env(
+            resolve_llm(person, group),
+            team_id=team_id,
+            agent_id=agent_id,
+            user_key=am_user_key(person),
+            conversation_id=gen_session_id(),
+        )
+        review = PlanReview(requirement_id=req.id, plan_version_id=version.id, status="running")
+        db.add(review)
+        await db.flush()
+        docs = (
+            await db.scalars(
+                select(RequirementDoc)
+                .where(RequirementDoc.requirement_id == req.id, RequirementDoc.is_final.is_(True))
+                .order_by(RequirementDoc.version)
+            )
+        ).all()
+        payload: dict = {
+            "requirement_id": req.id,
+            "egm_review_id": review.id,
+            "design_md": version.content,
+            # light = 单评委一轮直评（默认）；egm = 完整 Goldfish 多评委
+            "review_mode": mode,
+            "trigger": trigger,  # auto / manual：报告留痕，便于排查自动触发是否生效
+            # 定稿需求文档随评审下发：runner 下载到节点并加入模型可读范围，用来核对 PRD 功能覆盖
+            "docs": [{"id": d.id, "filename": d.filename} for d in docs],
+        }
+        secrets = {"claude_env": env}
+        token = decrypt(get_settings().secret_key, group.gitlab_token_enc)
+        if group.gitlab_base_url and token:
+            payload["repos"] = await _repo_payloads(db, req, group)
+            payload["git_http_url"] = payload["repos"][0]["git_http_url"]
+            payload["default_branch"] = payload["repos"][0]["default_branch"]
+            secrets["git_token"] = token
+        # 评审行与任务同一事务提交：避免 runner_task_id 落库前被并发请求看成「无关联任务」
+        task = await enqueue(
+            db,
+            type="egm_review",
+            payload=payload,
+            secrets=secrets,
+            requirement_id=req.id,
+            status="queued",
+            commit=False,
+        )
+        review.runner_task_id = task.id
+        await db.commit()
+        return review, True
 
 
 async def _auto_review_on_adopt(db: AsyncSession, req: Requirement, version: PlanVersion) -> None:
@@ -1744,8 +1796,15 @@ async def _auto_review_on_adopt(db: AsyncSession, req: Requirement, version: Pla
         if not await _plan_review_doc_ready(db, req):
             log.info("需求 %s 文档未定稿，跳过自动评审 version=%s", req.id, version.id)
             return
-        review = await _enqueue_plan_review(db, req, version, trigger="auto")
-        await db.commit()
+        review, created = await _enqueue_plan_review(db, req, version, trigger="auto")
+        if not created:
+            log.info(
+                "需求 %s 方案版本 %s 已有进行中评审 review=%s，跳过自动评审",
+                req.id,
+                version.id,
+                review.id,
+            )
+            return
         log.info("需求 %s 采用方案版本 %s，自动投递评审 review=%s", req.id, version.id, review.id)
     except Exception:
         await db.rollback()
@@ -1762,6 +1821,7 @@ async def create_plan_review(
     """发起 Goldfish 评审：零上下文的独立任务，评审指定（缺省最新）方案版本。
 
     不进方案会话——评审的全部价值来自独立上下文；报告落库，前端抽屉回看。
+    同一版本同模式已有进行中评审时返回已有那条，不再重复建。
     """
     req = await _get_req(db, req_id)
     if req.claimant_id != me.id and not me.is_admin:
@@ -1781,10 +1841,9 @@ async def create_plan_review(
         )
     if not version:
         raise HTTPException(400, "还没有方案版本，先在对话里采用一版方案")
-    review = await _enqueue_plan_review(
+    review, _created = await _enqueue_plan_review(
         db, req, version, trigger="manual", mode=("egm" if body.mode == "egm" else "light")
     )
-    await db.commit()
     return await _review_out(db, review)
 
 
@@ -1803,6 +1862,42 @@ async def list_plan_reviews(
         )
     ).all()
     return [await _review_out(db, r) for r in rows]
+
+
+@router.post("/{req_id}/plan/reviews/{review_id}/cancel", response_model=PlanReviewOut)
+async def cancel_plan_review(
+    req_id: int,
+    review_id: int,
+    db: AsyncSession = Depends(get_db),
+    me: Person = Depends(current_person),
+) -> dict:
+    """取消进行中的方案评审：评审置 cancelled，关联 runner_task 置 cancelled（runner 轮询到后杀 claude）。"""
+    req = await _get_req(db, req_id)
+    if req.claimant_id != me.id and not me.is_admin:
+        raise HTTPException(403, "只有认领人可取消评审")
+    async with _plan_review_lock(req.id):
+        await _lock_requirement_row(db, req.id)
+        review = await db.scalar(
+            select(PlanReview)
+            .where(PlanReview.id == review_id, PlanReview.requirement_id == req.id)
+            .with_for_update()
+        )
+        if not review:
+            raise HTTPException(404, "评审不存在")
+        if review.status == "cancelled":
+            return await _review_out(db, review)
+        if review.status != "running":
+            raise HTTPException(400, f"评审已结束（{review.status}），不能取消")
+        review.status = "cancelled"
+        task = await db.get(RunnerTask, review.runner_task_id) if review.runner_task_id else None
+        if task and task.status in ("queued", "claimed", "running"):
+            task.status = "cancelled"
+            task.error = "用户取消评审"
+            task.finished_at = utcnow()
+        await db.commit()
+        out = await _review_out(db, review)
+    bus.publish(req.id, {"type": "plan_review_done", "mode": "plan", "review": out})
+    return out
 
 
 @router.post("/{req_id}/plan/stop")

@@ -632,7 +632,8 @@ async def test_enqueue_plan_review_payload_has_baseline_and_previous_mr(db, seed
     monkeypatch.setattr(GitlabClient, "mr_detail", fake_detail)
     monkeypatch.setattr(GitlabClient, "mr_changes", fake_changes)
 
-    review = await _enqueue_plan_review(db, req, version, trigger="manual", mode="light")
+    review, created = await _enqueue_plan_review(db, req, version, trigger="manual", mode="light")
+    assert created is True
     await db.commit()
     rt = await db.get(RunnerTask, review.runner_task_id)
     assert rt is not None and rt.type == "egm_review"

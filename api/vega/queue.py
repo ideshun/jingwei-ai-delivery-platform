@@ -48,14 +48,23 @@ _POLL_S = 0.2
 _POLL_MAX_S = 1.0
 
 
-async def enqueue(db: AsyncSession, secrets: dict | None = None, **fields) -> RunnerTask:
-    """secrets（git_token / claude_env 等）加密单存，payload 保持可明文落库。"""
+async def enqueue(
+    db: AsyncSession, secrets: dict | None = None, *, commit: bool = True, **fields
+) -> RunnerTask:
+    """secrets（git_token / claude_env 等）加密单存，payload 保持可明文落库。
+
+    commit=False 时只 flush，由调用方把任务与关联行放在同一事务里提交
+    （方案评审需要在同一把锁里把 plan_review.runner_task_id 一并落库）。
+    """
     if secrets:
         fields["secrets"] = encrypt(get_settings().secret_key, json.dumps(secrets, ensure_ascii=False))
     task = RunnerTask(**fields)
     db.add(task)
-    await db.commit()
-    await db.refresh(task)
+    if commit:
+        await db.commit()
+        await db.refresh(task)
+    else:
+        await db.flush()
     return task
 
 
