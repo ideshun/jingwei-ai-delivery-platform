@@ -58,8 +58,9 @@
 /* 流程图画布：点阵网格打底，图表感 */
 .wb-flow {
   position: relative;
-  /* 撑满工作台剩余高度：grow 只增不缩，内容更高时仍随页面滚动（不内部裁切） */
-  flex: 1 0 auto;
+  /* 撑满工作台剩余高度：flex-basis 0 + 由 WorkbenchFlow 同步的 min-height（内容高度），
+     视口变高时撑满、变矮时缩回内容高度并由页面滚动，不内部裁切 */
+  flex: 1 1 0;
   overflow-x: auto;
   /* 底部多留一条，缩放控件悬在画布外，不压住最后一行卡片 */
   padding: 22px 24px 58px;
