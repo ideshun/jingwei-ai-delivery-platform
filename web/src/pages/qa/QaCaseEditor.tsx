@@ -53,7 +53,7 @@ interface ValidateResult {
 const PRIORITIES = ["P0", "P1", "P2", "P3"];
 
 const fieldCls =
-  "w-full rounded-lg border border-border-strong bg-background px-3 py-2 text-[0.8125rem] text-foreground outline-none transition-colors placeholder:text-muted-foreground/70 focus:border-primary focus:ring-2 focus:ring-primary focus:ring-offset-2 focus:ring-offset-background";
+  "w-full rounded-lg border border-border-strong bg-background px-3 py-2 text-[0.8125rem] text-foreground outline-none transition-colors placeholder:text-muted-foreground/70 focus:border-primary focus:ring-2 focus:ring-primary focus:ring-inset";
 
 const labelCls = "mb-1.5 block text-[0.75rem] font-medium text-muted-foreground";
 
@@ -674,7 +674,7 @@ export default function QaCaseEditor() {
                   onChange={(e) => setYamlContent(e.target.value)}
                   spellCheck={false}
                   rows={20}
-                  className="w-full resize-y rounded-lg border border-border-strong bg-background px-3 py-2.5 font-mono text-[0.75rem] leading-relaxed text-foreground outline-none transition-colors focus:border-primary focus:ring-2 focus:ring-primary focus:ring-offset-2 focus:ring-offset-background"
+                  className="w-full resize-y rounded-lg border border-border-strong bg-background px-3 py-2.5 font-mono text-[0.75rem] leading-relaxed text-foreground outline-none transition-colors focus:border-primary focus:ring-2 focus:ring-primary focus:ring-inset"
                 />
               </div>
               {!isNew && (

@@ -12,6 +12,7 @@ import {
 } from "react";
 import { createPortal } from "react-dom";
 import { usePopoverPortalPosition } from "@/components/motion/popover-position";
+import { useNestedOverlay } from "@/lib/overlayScope";
 import { cn } from "@/lib/utils";
 import { useMultiSelectContext } from "./context";
 
@@ -56,6 +57,10 @@ export function MultiSelectContent({
   );
 
   useEffect(() => setPortalReady(true), []);
+  const nestedOverlayHandlers = useNestedOverlay(
+    context.contentRef,
+    portalReady && context.open,
+  );
   useLayoutEffect(() => {
     if (!portalReady) return;
     const readyFrame = requestAnimationFrame(() => setMorphReady(true));
@@ -111,6 +116,7 @@ export function MultiSelectContent({
       ref={context.contentRef}
       data-multi-select-content=""
       data-side={actualSide}
+      {...nestedOverlayHandlers}
       aria-hidden={!context.open}
       inert={!context.open}
       initial={false}

@@ -488,7 +488,7 @@ export default function Projects() {
         onChange={setKeyword}
         placeholder={t("projects.searchPlaceholder")}
         leftIcon={<Search />}
-        classNames={{ field: "rounded-lg" }}
+        compact
         className="mb-3 max-w-sm"
       />
 

@@ -666,7 +666,7 @@ export function TabsContent({ value, children, className }: { value: string; chi
       initial={{ opacity: 0, y: reduce ? 0 : 4 }}
       animate={{ opacity: 1, y: 0 }}
       transition={{ duration: 0.18, ease: EASE_OUT }}
-      className={cn("mt-4 outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-background rounded-md", className)}
+      className={cn("mt-4 outline-none focus-visible:ring-2 focus-visible:ring-primary focus-visible:ring-inset rounded-md", className)}
     >
       {children}
     </motion.div>

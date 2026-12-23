@@ -85,7 +85,7 @@ export interface PaginationProps
 }
 
 const CONTROL =
-  "relative inline-flex h-8 min-w-8 items-center justify-center rounded-full px-2 text-sm tabular-nums after:absolute after:-inset-1.5 after:content-[''] sm:h-9 sm:min-w-9 outline-none transition-[color,background-color,transform] duration-150 ease-out focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-background active:scale-[0.94] motion-reduce:active:scale-100";
+  "relative inline-flex h-8 min-w-8 items-center justify-center rounded-full px-2 text-sm tabular-nums after:absolute after:-inset-1.5 after:content-[''] sm:h-9 sm:min-w-9 outline-none transition-[color,background-color,transform] duration-150 ease-out focus-visible:ring-2 focus-visible:ring-primary focus-visible:ring-inset active:scale-[0.94] motion-reduce:active:scale-100";
 
 export function Pagination({
   totalPages,
@@ -238,7 +238,7 @@ export function Pagination({
                     label: t("common.pageNumber", { n: item }),
                     current: isCurrent,
                     className: isCurrent
-                      ? "font-medium text-background"
+                      ? "font-medium text-background focus-visible:shadow-[inset_0_0_0_4px_var(--card)]"
                       : "text-muted-foreground hover:bg-foreground/[0.05] hover:text-foreground",
                     children: (
                       <>

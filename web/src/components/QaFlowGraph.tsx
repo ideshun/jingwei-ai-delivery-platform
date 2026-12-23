@@ -228,7 +228,7 @@ export default function QaFlowGraph({
                 aria-label={t("qa.flows.nodeAria", { name: node.name })}
                 aria-pressed={connectFrom ? selected : undefined}
                 className={cn(
-                  "absolute rounded-lg border bg-card px-2.5 py-2 shadow-sm outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-background",
+                  "absolute rounded-lg border bg-card px-2.5 py-2 shadow-sm outline-none focus-visible:ring-2 focus-visible:ring-primary focus-visible:ring-inset",
                   selected ? "border-primary ring-1 ring-primary" : "border-border",
                   disabled ? "" : "cursor-grab active:cursor-grabbing",
                 )}

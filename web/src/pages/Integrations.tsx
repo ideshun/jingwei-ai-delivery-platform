@@ -121,7 +121,7 @@ function LogSearch({
         onChange={setValue}
         placeholder={placeholder}
         leftIcon={<Search />}
-        classNames={{ field: "rounded-lg" }}
+        compact
         onKeyDown={(e) => {
           if (e.key === "Enter") onChange(value.trim());
         }}
@@ -317,7 +317,7 @@ function Credentials() {
           API {octo?.api_url}
         </span>
       </p>
-      <div className="my-4 flex max-w-[560px] flex-col gap-2 sm:flex-row">
+      <div className="my-4 flex max-w-[560px] flex-col gap-2 sm:flex-row sm:items-center">
         <Input
           type="password"
           value={tok}
@@ -327,12 +327,12 @@ function Credentials() {
               ? t("integrations.tokenPlaceholderSet")
               : t("integrations.tokenPlaceholderNew")
           }
-          classNames={{ field: "rounded-lg" }}
+          compact
           className="flex-1"
         />
         <Button
           size="sm"
-          className="h-11 rounded-lg px-4"
+          className="h-9 rounded-lg px-4 text-[0.8125rem]"
           onClick={saveOcto}
           disabled={busy}
         >
@@ -342,7 +342,7 @@ function Credentials() {
           <Button
             size="sm"
             variant="outline"
-            className="h-11 rounded-lg px-4 text-destructive"
+            className="h-9 rounded-lg px-4 text-[0.8125rem] text-destructive"
             onClick={() => void clearOcto()}
             disabled={busy}
           >
@@ -463,24 +463,20 @@ function AgentMemoryConfig() {
         )}
       </p>
       <div className="my-4 grid max-w-[560px] gap-3">
-        <label className="grid gap-1 text-sm text-foreground">
-          {t("integrations.amHubLabel")}
-          <Input
-            value={url}
-            onChange={setUrl}
-            placeholder={t("integrations.amPlaceholder")}
-            classNames={{ field: "rounded-lg" }}
-          />
-        </label>
-        <label className="grid gap-1 text-sm text-foreground">
-          {t("integrations.amProxyLabel")}
-          <Input
-            value={proxy}
-            onChange={setProxy}
-            placeholder={t("integrations.amPlaceholder")}
-            classNames={{ field: "rounded-lg" }}
-          />
-        </label>
+        <Input
+          label={t("integrations.amHubLabel")}
+          value={url}
+          onChange={setUrl}
+          placeholder={t("integrations.amPlaceholder")}
+          compact
+        />
+        <Input
+          label={t("integrations.amProxyLabel")}
+          value={proxy}
+          onChange={setProxy}
+          placeholder={t("integrations.amPlaceholder")}
+          compact
+        />
         <div className="flex items-center gap-3">
           <Switch
             checked={enabled}
@@ -497,7 +493,7 @@ function AgentMemoryConfig() {
         <div>
           <Button
             size="sm"
-            className="h-11 rounded-lg px-4"
+            className="h-9 rounded-lg px-4 text-[0.8125rem]"
             onClick={save}
             disabled={busy}
           >

@@ -76,9 +76,11 @@ export function Switch({
           data-state={checked ? "checked" : "unchecked"}
           className={cn(
             "group peer inline-flex h-7 w-12 shrink-0 cursor-pointer items-center px-1 rounded-full outline-none transition-colors duration-200",
-            "focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-background",
+            "focus-visible:ring-2 focus-visible:ring-primary focus-visible:ring-inset",
             "disabled:cursor-not-allowed disabled:opacity-60",
-            checked ? "justify-end bg-primary" : "justify-start bg-muted-foreground/60",
+            checked
+              ? "justify-end bg-primary focus-visible:shadow-[inset_0_0_0_4px_var(--card)]"
+              : "justify-start bg-muted-foreground/60",
           )}
         >
           <motion.div

@@ -337,25 +337,30 @@ export default function QaPlayground() {
       }
     >
       <QaNav />
-      <div className="mb-3 flex flex-wrap items-center gap-2">
-        <span className="text-[0.75rem] text-muted-foreground">{t("qa.flows.project")}</span>
-        <SearchSelect
-          value={projectId}
-          onChange={(value) => setProjectId(value == null ? null : Number(value))}
-          options={projects.map((project) => ({
-            value: project.id,
-            label: project.code ? `${project.name}（${project.code}）` : project.name,
-          }))}
-          placeholder={t("qa.flows.pickProject")}
-          className="w-[260px]"
-        />
-      </div>
-
       <Tabs value={tab} onValueChange={setTab} variant="segment">
-        <TabsList className="mb-3">
-          <TabsTrigger value="session">{t("qa.playground.tabSession")}</TabsTrigger>
-          <TabsTrigger value="pool">{t("qa.playground.tabPool")}</TabsTrigger>
-        </TabsList>
+        <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
+          <TabsList wrapperClassName="min-w-0 flex-1 max-sm:basis-full">
+            <TabsTrigger value="session">{t("qa.playground.tabSession")}</TabsTrigger>
+            <TabsTrigger value="pool">{t("qa.playground.tabPool")}</TabsTrigger>
+          </TabsList>
+          <div className="flex min-w-0 items-center gap-2 max-sm:w-full">
+            <span className="shrink-0 text-[0.75rem] text-muted-foreground">
+              {t("qa.flows.project")}
+            </span>
+            <div className="min-w-0 w-[260px] max-sm:w-auto max-sm:flex-1">
+              <SearchSelect
+                value={projectId}
+                onChange={(value) => setProjectId(value == null ? null : Number(value))}
+                options={projects.map((project) => ({
+                  value: project.id,
+                  label: project.code ? `${project.name}（${project.code}）` : project.name,
+                }))}
+                placeholder={t("qa.flows.pickProject")}
+                className="w-full"
+              />
+            </div>
+          </div>
+        </div>
 
         <TabsContent value="session">
           <div className="rounded-xl border border-border bg-card p-4">

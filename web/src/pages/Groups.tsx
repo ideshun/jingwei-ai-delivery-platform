@@ -875,7 +875,7 @@ export default function Groups() {
         onChange={setKeyword}
         placeholder={t("groups.searchPlaceholder")}
         leftIcon={<Search />}
-        classNames={{ field: "rounded-lg" }}
+        compact
         className="mb-3 max-w-sm"
       />
 

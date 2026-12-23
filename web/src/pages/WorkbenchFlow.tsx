@@ -341,14 +341,14 @@ function CardShell({
     action?.onClick?.();
   };
   return (
+    // eslint-disable-next-line jsx-a11y/no-static-element-interactions -- 仅 onClick 存在时通过展开属性设 role=button/tabIndex=0，并配 Enter/Space 处理
     <div
       className={`wb-card wb-stage st-${stage} s-${state}${className ? ` ${className}` : ""}`}
       data-card-id={ghost ? undefined : cardId}
       aria-hidden={ghost || undefined}
       style={ghost ? { visibility: "hidden" } : undefined}
       title={title}
-      role={onClick ? "button" : undefined}
-      tabIndex={onClick ? 0 : undefined}
+      {...(onClick ? { role: "button", tabIndex: 0 } : {})}
       aria-label={
         onClick
           ? (title ?? mainTitle ?? (typeof main === "string" ? main : undefined))
@@ -1015,7 +1015,7 @@ function StageCard({
         stage="dev"
         state={state}
         badge={i18n.t(STEP_TEXT[state])}
-        main={tasks.length ? t("workbench.tasksN", { n: tasks.length }) : t("workbench.step.idle")}
+        main={tasks.length ? t("workbench.tasksN", { n: tasks.length, count: tasks.length }) : t("workbench.step.idle")}
         rows={[
           joinParts(
             tasks[0]?.runner_name ? `runner ${tasks[0].runner_name}` : null,

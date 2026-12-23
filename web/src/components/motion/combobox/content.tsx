@@ -11,6 +11,7 @@ import {
 } from "react";
 import { createPortal } from "react-dom";
 import { usePopoverPortalPosition } from "@/components/motion/popover-position";
+import { useNestedOverlay } from "@/lib/overlayScope";
 import { cn } from "@/lib/utils";
 import { useComboboxContext } from "./context";
 
@@ -55,6 +56,10 @@ export function ComboboxContent({
   );
 
   useEffect(() => setPortalReady(true), []);
+  const nestedOverlayHandlers = useNestedOverlay(
+    context.contentRef,
+    portalReady && context.open,
+  );
   useLayoutEffect(() => {
     if (!portalReady) return;
     const readyFrame = requestAnimationFrame(() => setMorphReady(true));
@@ -109,6 +114,7 @@ export function ComboboxContent({
       ref={context.contentRef}
       data-combobox-content=""
       data-side={actualSide}
+      {...nestedOverlayHandlers}
       aria-hidden={!context.open}
       inert={!context.open}
       initial={false}

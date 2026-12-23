@@ -1,5 +1,7 @@
-/* 拆自原 global.css（shell）；统一归入 components 层，避免压过 Tailwind utilities。 */
-@layer components {
+/* 拆自原 global.css（shell）；普通壳层规则归入 components 层，避免压过 Tailwind utilities。
+   例外：.nav-weave 织纹规则必须压过菜单组件上的 Tailwind 工具类（菜单 p-0、分组标签 px-2、
+   激活项 bg-muted、激活图标 text-primary），否则会被 utilities 层覆盖——纬线/激活线左移 10px、
+   标签缩进少 4px、激活衬底与图标配色回退（专项 I 收进 @layer 造成的回归）。 */
 /* 侧栏织纹：一根经线串起全部菜单，每条菜单一根纬线，激活项换成金纬（呼应登录页） */
 .nav-weave {
   position: relative;
@@ -80,6 +82,7 @@
 
 
 
+@layer components {
 /* 弹层锁滚动：同时冻结壳层内滚动区（body overflow 由 scrollLock 设置） */
 html[data-scroll-locked] [data-app-scroll] {
   overflow: hidden !important;

@@ -256,6 +256,7 @@ export default function QaFeatures() {
         <Input
           value={q}
           onChange={setQ}
+          compact
           placeholder={t("qa.features.search")}
           className="w-[220px]"
         />

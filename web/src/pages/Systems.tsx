@@ -608,7 +608,7 @@ export default function Systems() {
         onChange={setKeyword}
         placeholder={t("systems.searchPlaceholder")}
         leftIcon={<Search />}
-        classNames={{ field: "rounded-lg" }}
+        compact
         className="mb-3 max-w-sm"
       />
 

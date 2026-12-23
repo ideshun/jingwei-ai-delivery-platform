@@ -170,16 +170,21 @@ export default function QaWorkersPage() {
       </div>
 
       {isAdmin() && (
-        <div className="mb-4 flex flex-wrap items-center gap-3 rounded-xl border border-border bg-card p-4">
+        <div className="mb-4 flex flex-wrap items-center gap-2 rounded-xl border border-border bg-card p-4">
           <span className="text-sm text-foreground">{t("qa.workers.limit")}</span>
           <Input
             type="number"
             value={limit}
             onChange={setLimit}
-            classNames={{ field: "rounded-lg" }}
+            compact
             className="w-24"
           />
-          <Button size="sm" className="rounded-lg" onClick={saveLimit} disabled={busy}>
+          <Button
+            size="sm"
+            className="h-9 rounded-lg px-4 text-[0.8125rem]"
+            onClick={saveLimit}
+            disabled={busy}
+          >
             {t("qa.common.save")}
           </Button>
           <span className="text-xs text-muted-foreground">{t("qa.workers.limitHint")}</span>

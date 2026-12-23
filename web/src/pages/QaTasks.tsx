@@ -644,7 +644,7 @@ export default function QaTasks() {
           }}
           placeholder={t("qa.tasks.keyword")}
           leftIcon={<Search />}
-          classNames={{ field: "rounded-lg" }}
+          compact
           className="w-[260px]"
         />
       </div>

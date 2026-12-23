@@ -218,7 +218,12 @@ test("已上线需求的部署环境未映射 QA 环境时 deploy 状态标记�
   const tasks = [makeTask(1), makeTask(2)];
   const r = makeReq(tasks, {
     status: "online",
-    deploy: { environment: "nightly", sha: "new12345", at: "2026-12-18T08:00:00+00:00", mapped: false },
+    deploy: {
+      environment: "nightly",
+      sha: "new12345",
+      at: "2026-12-18T08:00:00+00:00",
+      mapped: false,
+    },
   });
   assert.equal(reqStages(r).find((s) => s.key === "deploy")?.state, "bad");
   const normalized = normalizeReq({
@@ -251,7 +256,14 @@ test("单仓需求回退到顶层系统字段，节点/阶段逻辑与旧输出�
   assert.equal(reqSystems(r).length, 1);
   assert.equal(reqSystems(r)[0].id, 1);
   assert.deepEqual(nodeKeys(r), [
-    "doc", "plan", "plan_review", "dev", "review", "ci", "merge", "deploy",
+    "doc",
+    "plan",
+    "plan_review",
+    "dev",
+    "review",
+    "ci",
+    "merge",
+    "deploy",
   ]);
   assert.deepEqual(
     reqStages(r).map((s) => s.key),
@@ -261,25 +273,42 @@ test("单仓需求回退到顶层系统字段，节点/阶段逻辑与旧输出�
 
 test("泳道固定 9 个阶段列（不含通知负责人），不随需求集合隐藏部署/测试，Bug 无需求定稿列", () => {
   assert.deepEqual(LANE_ORDER, [
-    "doc", "plan", "plan_review", "dev", "review", "ci", "merge", "deploy", "test",
+    "doc",
+    "plan",
+    "plan_review",
+    "dev",
+    "review",
+    "ci",
+    "merge",
+    "deploy",
+    "test",
   ]);
   const noOnline = makeReq([makeTask(1)], { status: "confirmed" });
   assert.equal(nodeKeys(noOnline).includes("deploy"), true);
   assert.equal(nodeKeys(noOnline).includes("test"), false);
   const bug = makeReq([], { req_type: "bug" });
   assert.equal(nodeKeys(bug).includes("doc"), false);
-  assert.equal(reqStages(bug).some((s) => s.key === "doc"), false);
+  assert.equal(
+    reqStages(bug).some((s) => s.key === "doc"),
+    false,
+  );
   // 未配置评审的单仓任务走 notify 哨兵：卡片停在开发列，不改泳道列
   const noReview = makeReq([makeTask(1, { status: "done", outcome: "merged" })], {
     review_on: false,
     merge_on: false,
   });
   assert.equal(taskStage(noReview.tasks[0], noReview), "notify");
-  assert.deepEqual(stageCards(noReview.tasks, noReview).dev?.map((t) => t.id), [1]);
+  assert.deepEqual(
+    stageCards(noReview.tasks, noReview).dev?.map((t) => t.id),
+    [1],
+  );
   assert.equal(stageCards(noReview.tasks, noReview).merge, undefined);
   const stages = reqStages(noReview);
   assert.equal(stages[stageCut(noReview, noReview.tasks, stages)].key, "dev");
-  assert.equal(stages.some((s) => (s.key as string) === "notify"), false);
+  assert.equal(
+    stages.some((s) => (s.key as string) === "notify"),
+    false,
+  );
 });
 
 test("双仓需求：任务按 system_id 分仓，评审/CI/合并子行互不串仓", () => {
@@ -330,8 +359,14 @@ test("双仓需求一行在评审、一行已合并：评审行 CI/自动合并�
 
   const reviewCards = sysStageCards([reviewTask], r, s1);
   const reviewStates = sysStages(r, s1, [reviewTask]);
-  assert.deepEqual(reviewCards.dev?.map((t) => t.id), [1]);
-  assert.deepEqual(reviewCards.review?.map((t) => t.id), [1]);
+  assert.deepEqual(
+    reviewCards.dev?.map((t) => t.id),
+    [1],
+  );
+  assert.deepEqual(
+    reviewCards.review?.map((t) => t.id),
+    [1],
+  );
   assert.equal(reviewCards.ci, undefined);
   assert.equal(reviewCards.merge, undefined);
   for (const key of ["ci", "merge"] as const) {
@@ -345,7 +380,14 @@ test("双仓需求一行在评审、一行已合并：评审行 CI/自动合并�
   const mergedStates = sysStages(r, s2, [mergedTask]);
   for (const key of ["ci", "merge"] as const) {
     assert.equal(mergedCards[key]?.length, 1);
-    assert.equal(showStageSlot(key, mergedStates.find((s) => s.key === key)?.state || "idle", mergedCards[key] || []), true);
+    assert.equal(
+      showStageSlot(
+        key,
+        mergedStates.find((s) => s.key === key)?.state || "idle",
+        mergedCards[key] || [],
+      ),
+      true,
+    );
   }
 });
 
@@ -376,9 +418,10 @@ test("双仓需求测试节点只有一份：QA 状态推进 cut 到共享 test�
     test: { status: "completed", pass_rate: 1 },
   });
   const stages = multiStages(r, [t1, t2]);
-  assert.deepEqual(stages.map((s) => s.key), [
-    "doc", "plan", "plan_review", "dev", "review", "ci", "merge", "deploy", "test",
-  ]);
+  assert.deepEqual(
+    stages.map((s) => s.key),
+    ["doc", "plan", "plan_review", "dev", "review", "ci", "merge", "deploy", "test"],
+  );
   assert.equal(stages.filter((s) => s.key === "test").length, 1);
   const cut = multiStageCut(r, [t1, t2], stages);
   assert.equal(stages[cut].key, "test");
@@ -481,7 +524,10 @@ test("定稿后 4 系统只保留有任务或方案标明改动的仓，无改�
   );
   // 隐藏仓开启的 merge/deploy 不再撑出阶段列
   assert.deepEqual(nodeKeys(r), ["doc", "plan", "plan_review", "dev", "review", "ci"]);
-  assert.deepEqual(multiStages(r, [t1, t3]).map((s) => s.key), nodeKeys(r));
+  assert.deepEqual(
+    multiStages(r, [t1, t3]).map((s) => s.key),
+    nodeKeys(r),
+  );
 
   // 方案标为 change 但本轮还没任务的仓仍可见；返工行只留本轮有任务的仓
   assert.deepEqual(
@@ -674,9 +720,21 @@ test("阶段卡字段归一化：CI/合并/通知/测试/Bug 来源字段兜底"
     parent_requirement_id: "3",
     parent_code: "REQ-3",
     parent_title: "父需求",
-    source_deploy: { environment: "test", ref: "main", sha: "a".repeat(40), status: "success", at: "2026-12-23T01:00:00Z" },
+    source_deploy: {
+      environment: "test",
+      ref: "main",
+      sha: "a".repeat(40),
+      status: "success",
+      at: "2026-12-23T01:00:00Z",
+    },
     plan: { version: "2", time: "2026-12-23T01:00:00Z", chars: "1200" },
-    deploy: { environment: "prod", ref: "main", sha: "b".repeat(40), status: "success", at: "2026-12-23T02:00:00Z" },
+    deploy: {
+      environment: "prod",
+      ref: "main",
+      sha: "b".repeat(40),
+      status: "success",
+      at: "2026-12-23T02:00:00Z",
+    },
     notify: { at: "2026-12-23T03:00:00Z", ok: true, reason: "mr_merged", channel: "octo" },
     test: {
       status: "completed_with_failures",
@@ -736,7 +794,10 @@ test("阶段卡字段归一化：CI/合并/通知/测试/Bug 来源字段兜底"
   assert.equal(r.notify?.ok, true);
   assert.equal(r.notify?.channel, "octo");
   const stages = reqStages(r);
-  assert.equal(stages.find((s) => s.key === "notify"), undefined);
+  assert.equal(
+    stages.find((s) => s.key === "notify"),
+    undefined,
+  );
   assert.equal(stages[stageCut(r, r.tasks, stages)].key, "ci");
   assert.equal(r.test?.status, "completed_with_failures");
   assert.equal(r.test?.total, 5);
@@ -802,11 +863,20 @@ test("有返工轮时旧轮次行隐藏 CI/合入与后续阶段卡片，返工�
   assert.equal(isOldRoundRow(1, 1), false);
 
   const oldCards = rowStageCards(r, [oldTask], 0, 1);
-  assert.deepEqual(oldCards.dev?.map((t) => t.id), [1]);
-  assert.deepEqual(oldCards.review?.map((t) => t.id), [1]);
+  assert.deepEqual(
+    oldCards.dev?.map((t) => t.id),
+    [1],
+  );
+  assert.deepEqual(
+    oldCards.review?.map((t) => t.id),
+    [1],
+  );
   assert.equal(oldCards.ci, undefined);
   assert.equal(oldCards.merge, undefined);
-  assert.equal(filterRowStageCards({ dev: [oldTask], ci: [oldTask], merge: [oldTask] }, 0, 1).merge, undefined);
+  assert.equal(
+    filterRowStageCards({ dev: [oldTask], ci: [oldTask], merge: [oldTask] }, 0, 1).merge,
+    undefined,
+  );
 
   const hidden: NodeKey[] = ["ci", "merge", "deploy", "test"];
   for (const key of hidden) assert.equal(rowHasStage(key, 0, 1), false);
@@ -814,8 +884,14 @@ test("有返工轮时旧轮次行隐藏 CI/合入与后续阶段卡片，返工�
 
   // 最新返工行正常显示本轮 CI/自动合并及后续阶段
   const newCards = rowStageCards(r, [newTask], 1, 1);
-  assert.deepEqual(newCards.ci?.map((t) => t.id), [2]);
-  assert.deepEqual(newCards.merge?.map((t) => t.id), [2]);
+  assert.deepEqual(
+    newCards.ci?.map((t) => t.id),
+    [2],
+  );
+  assert.deepEqual(
+    newCards.merge?.map((t) => t.id),
+    [2],
+  );
   for (const key of hidden) assert.equal(rowHasStage(key, 1, 1), true);
 });
 
@@ -844,11 +920,11 @@ test("返工后后续阶段连线从最新返工轮末卡出发，不再从旧�
   assert.equal(oldCards.merge, undefined);
 
   const newCards = rowStageCards(r, [newTask], 1, 1);
-  const links = stageLinks(
-    { cards: newCards.merge!, state: "ok" },
-    { cards: [], state: "ok" },
+  const links = stageLinks({ cards: newCards.merge!, state: "ok" }, { cards: [], state: "ok" });
+  assert.deepEqual(
+    links.map((l) => l.taskId),
+    [2],
   );
-  assert.deepEqual(links.map((l) => l.taskId), [2]);
   assert.ok(links.every((l) => l.fromCard && !l.toCard));
 });
 
@@ -911,25 +987,40 @@ test("多仓返工：旧轮次各仓行隐藏 CI/合入与后续阶段，最新�
 
   const oldCards1 = rowSysStageCards([old1], r, s1, 0, 1);
   const oldCards2 = rowSysStageCards([old2], r, s2, 0, 1);
-  assert.deepEqual(oldCards1.dev?.map((t) => t.id), [1]);
-  assert.deepEqual(oldCards1.review?.map((t) => t.id), [1]);
+  assert.deepEqual(
+    oldCards1.dev?.map((t) => t.id),
+    [1],
+  );
+  assert.deepEqual(
+    oldCards1.review?.map((t) => t.id),
+    [1],
+  );
   assert.equal(oldCards1.ci, undefined);
   assert.equal(oldCards1.merge, undefined);
-  assert.deepEqual(oldCards2.dev?.map((t) => t.id), [2]);
-  assert.deepEqual(oldCards2.review?.map((t) => t.id), [2]);
+  assert.deepEqual(
+    oldCards2.dev?.map((t) => t.id),
+    [2],
+  );
+  assert.deepEqual(
+    oldCards2.review?.map((t) => t.id),
+    [2],
+  );
   assert.equal(oldCards2.ci, undefined);
   assert.equal(oldCards2.merge, undefined);
   assert.equal(rowHasStage("deploy", 0, 1), false);
   assert.equal(rowHasStage("test", 0, 1), false);
 
   const newCards1 = rowSysStageCards([new1], r, s1, 1, 1);
-  assert.deepEqual(newCards1.merge?.map((t) => t.id), [3]);
-  assert.equal(rowHasStage("deploy", 1, 1), true);
-  const links = stageLinks(
-    { cards: newCards1.merge!, state: "ok" },
-    { cards: [], state: "ok" },
+  assert.deepEqual(
+    newCards1.merge?.map((t) => t.id),
+    [3],
   );
-  assert.deepEqual(links.map((l) => l.taskId), [3]);
+  assert.equal(rowHasStage("deploy", 1, 1), true);
+  const links = stageLinks({ cards: newCards1.merge!, state: "ok" }, { cards: [], state: "ok" });
+  assert.deepEqual(
+    links.map((l) => l.taskId),
+    [3],
+  );
   assert.ok(links.every((l) => l.fromCard && !l.toCard));
 });
 
@@ -972,14 +1063,29 @@ test("需求30场景：cancelled 误派发被过滤，最新行按各仓最新�
   assert.equal(isLinkableTask(cancelled), false);
 
   // 最新行：仓1 用 round1 新任务，仓2 未返工沿用 round0 任务；cancelled 完全不出现
-  assert.deepEqual(currentFlowTasks(r).map((t) => t.id), [2, 3]);
+  assert.deepEqual(
+    currentFlowTasks(r).map((t) => t.id),
+    [2, 3],
+  );
   // 旧行只剩被取代的历史任务
-  assert.deepEqual(historicalFlowTasks(r, 0).map((t) => t.id), [1]);
-  assert.deepEqual(historicalFlowTasks(r, 1).map((t) => t.id), []);
+  assert.deepEqual(
+    historicalFlowTasks(r, 0).map((t) => t.id),
+    [1],
+  );
+  assert.deepEqual(
+    historicalFlowTasks(r, 1).map((t) => t.id),
+    [],
+  );
 
   // 最新行各仓 merge 卡都在；旧行不渲染 CI/合入
-  assert.deepEqual(rowSysStageCards([new1], r, s1, 1, 1).merge?.map((t) => t.id), [3]);
-  assert.deepEqual(rowSysStageCards([old2], r, s2, 1, 1).merge?.map((t) => t.id), [2]);
+  assert.deepEqual(
+    rowSysStageCards([new1], r, s1, 1, 1).merge?.map((t) => t.id),
+    [3],
+  );
+  assert.deepEqual(
+    rowSysStageCards([old2], r, s2, 1, 1).merge?.map((t) => t.id),
+    [2],
+  );
   assert.equal(rowSysStageCards([old1], r, s1, 0, 1).merge, undefined);
 
   // 测试卡每仓各一条入边，均来自各自最新有效末卡
@@ -991,9 +1097,18 @@ test("需求30场景：cancelled 误派发被过滤，最新行按各仓最新�
     { cards: rowSysStageCards([old2], r, s2, 1, 1).merge!, state: "ok" },
     { cards: [], state: "ok" },
   );
-  assert.deepEqual(tail1.map((l) => l.taskId), [3]);
-  assert.deepEqual(tail2.map((l) => l.taskId), [2]);
-  assert.deepEqual([...tail1, ...tail2].filter((l) => l.taskId === 4), []);
+  assert.deepEqual(
+    tail1.map((l) => l.taskId),
+    [3],
+  );
+  assert.deepEqual(
+    tail2.map((l) => l.taskId),
+    [2],
+  );
+  assert.deepEqual(
+    [...tail1, ...tail2].filter((l) => l.taskId === 4),
+    [],
+  );
 });
 
 test("cancelled / failed / closed / 无 MR 任务卡不参与任何连线（表驱动）", () => {
@@ -1011,7 +1126,11 @@ test("cancelled / failed / closed / 无 MR 任务卡不参与任何连线（表�
   for (const [name, task] of cases) {
     assert.equal(isLinkableTask(task), false, name);
     assert.deepEqual(linkableTasks([task]), [], name);
-    assert.deepEqual(tailStageLinks({ cards: [task], state: "live" }, { cards: [], state: "ok" }), [], name);
+    assert.deepEqual(
+      tailStageLinks({ cards: [task], state: "live" }, { cards: [], state: "ok" }),
+      [],
+      name,
+    );
     assert.deepEqual(
       stageLinks({ cards: [task], state: "live" }, { cards: [mergedTask(99)], state: "live" }),
       [{ taskId: 99, state: "ok", fromCard: false, toCard: true }],
@@ -1035,10 +1154,7 @@ test("旧轮次行任务卡不作为任何边端点（历史行只保留阶段�
     cards: [oldTask],
     historical: true,
   };
-  const devToReview = stageTransitionLinks(
-    { ...oldRow, key: "dev" },
-    { ...oldRow, key: "review" },
-  );
+  const devToReview = stageTransitionLinks({ ...oldRow, key: "dev" }, { ...oldRow, key: "review" });
   const planToDev = stageTransitionLinks(
     { kind: "stage", key: "plan_review", state: "ok", cards: [], historical: true },
     { ...oldRow, key: "dev" },
@@ -1053,7 +1169,10 @@ test("旧轮次行任务卡不作为任何边端点（历史行只保留阶段�
   }
   // rowLinkableTasks 对历史行直接清空
   assert.deepEqual(rowLinkableTasks([oldTask], true), []);
-  assert.deepEqual(rowLinkableTasks([oldTask], false).map((t) => t.id), [1]);
+  assert.deepEqual(
+    rowLinkableTasks([oldTask], false).map((t) => t.id),
+    [1],
+  );
 });
 
 test("后续阶段每个仓/列只从最新末卡出一条边，不扇出全部卡", () => {
@@ -1069,10 +1188,21 @@ test("后续阶段每个仓/列只从最新末卡出一条边，不扇出全部�
   }
   // 末卡不是有效卡时只取最后一个有效卡；全无有效卡则断开
   const bad = makeTask(3, { status: "failed" });
-  assert.deepEqual(tailStageLinks({ cards: [a, b, bad], state: "ok" }, { cards: [], state: "ok" }).map((l) => l.taskId), [2]);
-  assert.deepEqual(tailStageLinks({ cards: [bad], state: "bad" }, { cards: [], state: "idle" }), []);
+  assert.deepEqual(
+    tailStageLinks({ cards: [a, b, bad], state: "ok" }, { cards: [], state: "ok" }).map(
+      (l) => l.taskId,
+    ),
+    [2],
+  );
+  assert.deepEqual(
+    tailStageLinks({ cards: [bad], state: "bad" }, { cards: [], state: "idle" }),
+    [],
+  );
   assert.equal(lastLinkableTask([a, bad, b])?.id, 2);
-  assert.deepEqual(src.cards.map((t) => t.id), [1, 2]);
+  assert.deepEqual(
+    src.cards.map((t) => t.id),
+    [1, 2],
+  );
 });
 
 test("返工卡只连本轮返工任务，未返工仓的旧轮次卡不产生返工出边", () => {
@@ -1084,7 +1214,10 @@ test("返工卡只连本轮返工任务，未返工仓的旧轮次卡不产生�
     { kind: "rework", state: "idle", cards: [], round: 1 },
     { kind: "stage", key: "dev", state: "live", cards: [oldRound, newRound, noMr, failed] },
   );
-  assert.deepEqual(links.map((l) => l.taskId), [2]);
+  assert.deepEqual(
+    links.map((l) => l.taskId),
+    [2],
+  );
   assert.ok(links.every((l) => l.toCard && !l.fromCard));
   // 只有未返工仓任务（无本轮任务）时不连返工出边
   assert.deepEqual(
@@ -1112,10 +1245,22 @@ test("多轮返工 round 1,2,3：各仓最新有效轮次任务集中在最新�
   assert.equal(latestReworkRound(r), 3);
   assert.equal(systemCurrentRound(r, 1), 3);
   assert.equal(systemCurrentRound(r, 2), 1);
-  assert.deepEqual(currentFlowTasks(r).map((t) => t.id), [13, 21]);
-  assert.deepEqual(historicalFlowTasks(r, 0).map((t) => t.id), [10, 20]);
-  assert.deepEqual(historicalFlowTasks(r, 1).map((t) => t.id), [11]);
-  assert.deepEqual(historicalFlowTasks(r, 2).map((t) => t.id), [12]);
+  assert.deepEqual(
+    currentFlowTasks(r).map((t) => t.id),
+    [13, 21],
+  );
+  assert.deepEqual(
+    historicalFlowTasks(r, 0).map((t) => t.id),
+    [10, 20],
+  );
+  assert.deepEqual(
+    historicalFlowTasks(r, 1).map((t) => t.id),
+    [11],
+  );
+  assert.deepEqual(
+    historicalFlowTasks(r, 2).map((t) => t.id),
+    [12],
+  );
   // 历史行任务全部不可连线
   for (const round of [0, 1, 2]) {
     for (const t of historicalFlowTasks(r, round)) {
@@ -1129,16 +1274,18 @@ test("同一 stage 多张卡按 task.id 稳定一一对应，尾部取最后一�
   const a = mergedTask(1);
   const b = mergedTask(2);
   const ab = stageLinks({ cards: [a, b], state: "live" }, { cards: [a, b], state: "live" });
-  assert.deepEqual(ab.map((l) => l.taskId), [1, 2]);
+  assert.deepEqual(
+    ab.map((l) => l.taskId),
+    [1, 2],
+  );
   assert.ok(ab.every((l) => l.fromCard && l.toCard));
   assert.deepEqual(
-    stageLinks({ cards: [a, b], state: "live" }, { cards: [b], state: "live" }).map((l) => l.taskId),
+    stageLinks({ cards: [a, b], state: "live" }, { cards: [b], state: "live" }).map(
+      (l) => l.taskId,
+    ),
     [2],
   );
-  const onlyTarget = stageLinks(
-    { cards: [a], state: "live" },
-    { cards: [b], state: "live" },
-  );
+  const onlyTarget = stageLinks({ cards: [a], state: "live" }, { cards: [b], state: "live" });
   assert.deepEqual(onlyTarget, [{ taskId: 2, state: "ok", fromCard: false, toCard: true }]);
 });
 
@@ -1194,7 +1341,10 @@ test("方案评审修订与 QA 重试：阶段链顺序与 QA 单节点汇入保
     ).map((l) => l.taskId),
     [1],
   );
-  assert.equal(nodeKeys(r).some((k) => (k as string) === "notify"), false);
+  assert.equal(
+    nodeKeys(r).some((k) => (k as string) === "notify"),
+    false,
+  );
   assert.equal(nodeKeys(r).at(-1), "test");
 });
 
@@ -1209,8 +1359,14 @@ test("多仓两仓都返工：旧行保留两仓历史任务，最新行两仓�
     systems: [s1, s2],
     rework: { round: 1, state: null },
   });
-  assert.deepEqual(currentFlowTasks(r).map((t) => t.id), [3, 4]);
-  assert.deepEqual(historicalFlowTasks(r, 0).map((t) => t.id), [1, 2]);
+  assert.deepEqual(
+    currentFlowTasks(r).map((t) => t.id),
+    [3, 4],
+  );
+  assert.deepEqual(
+    historicalFlowTasks(r, 0).map((t) => t.id),
+    [1, 2],
+  );
   const tail1 = rowSysStageCards([new1], r, s1, 1, 1).merge || [];
   const tail2 = rowSysStageCards([new2], r, s2, 1, 1).merge || [];
   assert.deepEqual(tailLinkIds(tail1), [3]);
@@ -1247,9 +1403,11 @@ test("需求34场景：多仓前端仓停在代码评审，未到达的 CI/自�
   // 前端仓行：评审有 MR 卡，CI/自动合并为空且 idle（不可见占位）
   const frontCards = rowSysStageCards([reviewTask], r, frontend, 0, 0);
   const frontStates = sysStages(r, frontend, [reviewTask]);
-  const frontState = (key: NodeKey) =>
-    frontStates.find((s) => s.key === key)?.state ?? "idle";
-  assert.deepEqual(frontCards.review?.map((t) => t.id), [35]);
+  const frontState = (key: NodeKey) => frontStates.find((s) => s.key === key)?.state ?? "idle";
+  assert.deepEqual(
+    frontCards.review?.map((t) => t.id),
+    [35],
+  );
   assert.equal(frontCards.ci, undefined);
   assert.equal(frontCards.merge, undefined);
   assert.equal(frontState("ci"), "idle");
@@ -1264,7 +1422,10 @@ test("需求34场景：多仓前端仓停在代码评审，未到达的 CI/自�
       { cards: rowLinkableTasks(frontCards[a] || [], false), state: frontState(a) },
       { cards: rowLinkableTasks(frontCards[b] || [], false), state: frontState(b) },
     );
-  assert.deepEqual(laneLink("dev", "review").map((l) => l.taskId), [35]);
+  assert.deepEqual(
+    laneLink("dev", "review").map((l) => l.taskId),
+    [35],
+  );
   assert.deepEqual(laneLink("review", "ci"), []);
   assert.deepEqual(laneLink("ci", "merge"), []);
 
@@ -1275,19 +1436,24 @@ test("需求34场景：多仓前端仓停在代码评审，未到达的 CI/自�
     state: frontState(key),
     cards,
   });
-  assert.deepEqual(stageTransitionLinks(frontRef("review", frontCards.review || []), frontRef("ci", [])), []);
+  assert.deepEqual(
+    stageTransitionLinks(frontRef("review", frontCards.review || []), frontRef("ci", [])),
+    [],
+  );
   assert.deepEqual(stageTransitionLinks(frontRef("ci", []), frontRef("merge", [])), []);
 
   // 后端仓已推进到合并：正常卡片连线不受影响
   const backCards = rowSysStageCards([mergedTaskB], r, backend, 0, 0);
   const backStates = sysStages(r, backend, [mergedTaskB]);
-  const backState = (key: NodeKey) =>
-    backStates.find((s) => s.key === key)?.state ?? "idle";
+  const backState = (key: NodeKey) => backStates.find((s) => s.key === key)?.state ?? "idle";
   const backCiToMerge = stageLinks(
     { cards: rowLinkableTasks(backCards.ci || [], false), state: backState("ci") },
     { cards: rowLinkableTasks(backCards.merge || [], false), state: backState("merge") },
   );
-  assert.deepEqual(backCiToMerge.map((l) => l.taskId), [36]);
+  assert.deepEqual(
+    backCiToMerge.map((l) => l.taskId),
+    [36],
+  );
   assert.ok(backCiToMerge.every((l) => l.fromCard && l.toCard));
 });
 
@@ -1306,9 +1472,14 @@ test("目标阶段未到达时不产生悬空边，已到达阶段的列级连�
     { taskId: 1, state: "live", fromCard: true, toCard: false },
   ]);
   // 后续阶段（部署/测试）：末卡入边同样只指向已到达阶段
-  assert.deepEqual(tailStageLinks({ cards: [mergedTask(2)], state: "ok" }, { cards: [], state: "idle" }), []);
   assert.deepEqual(
-    tailStageLinks({ cards: [mergedTask(2)], state: "ok" }, { cards: [], state: "ok" }).map((l) => l.taskId),
+    tailStageLinks({ cards: [mergedTask(2)], state: "ok" }, { cards: [], state: "idle" }),
+    [],
+  );
+  assert.deepEqual(
+    tailStageLinks({ cards: [mergedTask(2)], state: "ok" }, { cards: [], state: "ok" }).map(
+      (l) => l.taskId,
+    ),
     [2],
   );
   // 方案 → 方案评审：方案评审已到达（live/ok）保留列级箭头，idle 未到达不画
@@ -1322,7 +1493,12 @@ test("目标阶段未到达时不产生悬空边，已到达阶段的列级连�
     [],
   );
   // 审核 → CI：CI 已到达但无卡时保留卡到列连线；CI 未到达时不画
-  const review = { kind: "stage" as const, key: "review" as NodeKey, state: "live" as const, cards: [t] };
+  const review = {
+    kind: "stage" as const,
+    key: "review" as NodeKey,
+    state: "live" as const,
+    cards: [t],
+  };
   assert.deepEqual(
     stageTransitionLinks(review, { kind: "stage", key: "ci", state: "ok", cards: [] }),
     [{ taskId: 1, state: "live", fromCard: true, toCard: false }],
@@ -1383,7 +1559,10 @@ test("需求34场景：两仓仅后端已部署，前端部署卡不借用后端
   // 前端行只能看自己的 sys.deploy：后端部署不能错配到前端行
   assert.equal(stageDeploy(r, frontend), null);
   assert.equal(stageDeploy(r, backend)?.sha, backendDeploy.sha);
-  assert.equal(sysStages(r, frontend, [frontendTask]).find((s) => s.key === "deploy")?.state, "idle");
+  assert.equal(
+    sysStages(r, frontend, [frontendTask]).find((s) => s.key === "deploy")?.state,
+    "idle",
+  );
   assert.equal(sysStages(r, backend, [backendTask]).find((s) => s.key === "deploy")?.state, "ok");
 
   // 前端仓未部署：合入→部署不画悬空线，即使共享测试已到达也不能从空部署节点拉线到测试
@@ -1391,8 +1570,14 @@ test("需求34场景：两仓仅后端已部署，前端部署卡不借用后端
     testReached: true,
     testState: "ok",
   });
-  assert.equal(frontEdges.some((e) => e.to === "deploy"), false);
-  assert.equal(frontEdges.some((e) => e.from === "deploy"), false);
+  assert.equal(
+    frontEdges.some((e) => e.to === "deploy"),
+    false,
+  );
+  assert.equal(
+    frontEdges.some((e) => e.from === "deploy"),
+    false,
+  );
   assert.deepEqual(
     stageTransitionLinks(
       { kind: "stage", key: "merge", state: "ok", cards: [frontendTask] },

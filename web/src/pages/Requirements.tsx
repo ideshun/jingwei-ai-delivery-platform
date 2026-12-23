@@ -575,7 +575,7 @@ export default function Requirements() {
           onChange={setKeyword}
           placeholder={t("requirements.searchPlaceholder")}
           leftIcon={<Search />}
-          classNames={{ field: "rounded-lg" }}
+          compact
           className="w-[240px]"
         />
         <SearchSelect

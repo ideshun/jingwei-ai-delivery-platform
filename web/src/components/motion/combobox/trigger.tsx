@@ -33,7 +33,7 @@ export function ComboboxTrigger({ children, className }: ComboboxTriggerProps) {
       }}
       className={cn(
         "relative z-20 flex h-10 w-full min-w-52 cursor-text items-center justify-between gap-3 rounded-xl border border-border-strong bg-transparent px-3 text-sm text-foreground transition-[border-color] hover:border-primary",
-        "focus-within:ring-2 focus-within:ring-primary focus-within:ring-offset-2 focus-within:ring-offset-background",
+        "focus-within:ring-2 focus-within:ring-primary focus-within:ring-inset",
         context.disabled && "pointer-events-none opacity-50",
         className,
       )}

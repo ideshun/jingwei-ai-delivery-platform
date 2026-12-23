@@ -44,7 +44,7 @@ export function MultiSelectTrigger({
       }}
       className={cn(
         "relative z-20 flex min-h-11 w-full min-w-52 cursor-text items-center gap-2 rounded-xl border border-border-strong bg-transparent px-2.5 py-1.5 text-sm text-foreground transition-[border-color] hover:border-primary",
-        "focus-within:ring-2 focus-within:ring-primary focus-within:ring-offset-2 focus-within:ring-offset-background",
+        "focus-within:ring-2 focus-within:ring-primary focus-within:ring-inset",
         context.disabled && "pointer-events-none opacity-50",
         className,
       )}
@@ -147,7 +147,7 @@ export function MultiSelectValue({
                   context.remove(value);
                   context.inputRef.current?.focus({ preventScroll: true });
                 }}
-                className="-mr-1 grid size-5 shrink-0 place-items-center rounded-md text-muted-foreground outline-none transition-colors hover:bg-foreground/10 hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-background"
+                className="-mr-1 grid size-5 shrink-0 place-items-center rounded-md text-muted-foreground outline-none transition-colors hover:bg-foreground/10 hover:text-foreground focus-visible:ring-2 focus-visible:ring-primary focus-visible:ring-inset"
               >
                 <X aria-hidden="true" className="size-3" />
               </button>

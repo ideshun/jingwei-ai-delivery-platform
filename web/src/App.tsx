@@ -606,7 +606,7 @@ function Shell() {
             <GrokBall />
           </div>
         )}
-        <AnimatedSidebarFooter className="px-4 py-2">
+        <AnimatedSidebarFooter className="px-3 py-2 sm:px-4 sm:py-3">
           <SidebarTagline />
         </AnimatedSidebarFooter>
         <AnimatedSidebarRail />
@@ -818,9 +818,13 @@ function Shell() {
 
 function SidebarTagline() {
   const { state } = useAnimatedSidebar();
-  if (state === "collapsed") return null;
+  // 折叠态保留同样高度（不可见），与主区底部 StatusBar 的 border-t 对齐
+  const collapsed = state === "collapsed";
   return (
-    <div className="flex items-center gap-2 text-[0.6875rem] text-muted-foreground">
+    <div
+      aria-hidden={collapsed || undefined}
+      className={`flex items-center gap-2 text-[0.6875rem] text-muted-foreground${collapsed ? " invisible" : ""}`}
+    >
       <span className="size-1.5 shrink-0 rounded-full bg-[var(--gold)]" />
       <span className="truncate">
         © {new Date().getFullYear()} 赵寒 · MIT License

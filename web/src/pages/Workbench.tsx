@@ -17,7 +17,7 @@ import {
 } from "../components/motion/tabs";
 import CodeStats from "./CodeStats";
 import { normalizeReq, type Req } from "./workbenchFlowModel";
-import Badge from "../ui/Badge";
+import Badge, { type BadgeTone } from "../ui/Badge";
 import type { MsgKey } from "../i18n";
 import { toast } from "../ui/toast";
 
@@ -30,6 +30,24 @@ const REQ_STATUS_LABEL: Record<string, MsgKey> = {
   confirmed: "workbench.reqStatus.confirmed",
   archived: "workbench.reqStatus.archived",
   online: "workbench.reqStatus.online",
+};
+const REQ_STATUS_TONE: Record<string, BadgeTone> = {
+  pool: "neutral",
+  claimed: "info",
+  confirmed: "success",
+  archived: "neutral",
+  online: "violet",
+};
+const TASK_STATUS_TONE: Record<string, BadgeTone> = {
+  pending: "neutral",
+  queued: "info",
+  running: "info",
+  pushed: "info",
+  mr_created: "info",
+  reviewing: "info",
+  cicd: "info",
+  done: "success",
+  failed: "danger",
 };
 const TASK_STATUS_LABEL: Record<string, MsgKey> = {
   pending: "workbench.taskStatus.pending",
@@ -167,25 +185,25 @@ export default function Workbench() {
   ];
 
   return (
-    <Page title={t("nav.workbench")} desc={t("workbench.desc")}>
-      <div className="wb-bar">
-        <SearchSelect
-          value={projectId ?? null}
-          onChange={(v) => setProjectId(v == null ? undefined : Number(v))}
-          clearable
-          placeholder={t("workbench.projectPlaceholder")}
-          options={projOptions}
-          className="w-[280px]"
-        />
-      </div>
+    <Page title={t("nav.workbench")} desc={t("workbench.desc")} headerClassName="mb-2">
       <Tabs defaultValue="flow" variant="segment">
-        <TabsList className="mb-3">
-          <TabsTrigger value="flow">{t("workbench.tabFlow")}</TabsTrigger>
-          <TabsTrigger value="list">{t("workbench.tabList")}</TabsTrigger>
-          <TabsTrigger value="stats">{t("workbench.tabStats")}</TabsTrigger>
-        </TabsList>
-        <TabsContent value="flow">
-        <div className="wb-bar">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <TabsList wrapperClassName="min-w-0 flex-1">
+            <TabsTrigger value="flow">{t("workbench.tabFlow")}</TabsTrigger>
+            <TabsTrigger value="list">{t("workbench.tabList")}</TabsTrigger>
+            <TabsTrigger value="stats">{t("workbench.tabStats")}</TabsTrigger>
+          </TabsList>
+          <SearchSelect
+            value={projectId ?? null}
+            onChange={(v) => setProjectId(v == null ? undefined : Number(v))}
+            clearable
+            placeholder={t("workbench.projectPlaceholder")}
+            options={projOptions}
+            className="w-[240px] max-sm:w-full"
+          />
+        </div>
+        <TabsContent value="flow" className="mt-2">
+        <div className="wb-bar mb-2">
         <div className="wb-legend">
           <span><i className="wb-dot live" /> {t("workbench.legendLive")}</span>
           <span><i className="wb-dot ok" /> {t("workbench.legendOk")}</span>
@@ -252,7 +270,7 @@ export default function Workbench() {
       </div>
 
               </TabsContent>
-        <TabsContent value="list">
+        <TabsContent value="list" className="mt-2">
           {loadErr ? (
             <ErrorState message={loadErr} onRetry={() => { setLoadErr(""); setLoading(true); load(); }} />
           ) : loading ? (
@@ -268,26 +286,34 @@ export default function Workbench() {
             <ul className="m-0 flex list-none flex-col gap-3 p-0">
               {active.map((r) => (
                 <li key={r.id} className="rounded-xl border border-border bg-card p-3">
-                  <div className="flex flex-wrap items-center gap-2">
+                  <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
                     <button
                       type="button"
                       onClick={() =>
                         r.can_open ? nav(`/reqs/${r.id}`) : toast.info(t("errors.denied"))
                       }
-                      className="min-w-0 truncate text-left text-[0.8125rem] font-medium text-foreground hover:underline"
+                      className="min-w-0 max-w-full truncate text-left text-sm font-medium leading-5 text-foreground hover:underline"
                     >
                       {r.title || r.code}
                     </button>
-                    <span className="font-mono text-[0.6875rem] text-muted-foreground">{r.code}</span>
-                    <Badge>{REQ_STATUS_LABEL[r.status] ? t(REQ_STATUS_LABEL[r.status]) : r.status}</Badge>
-                    <span className="ml-auto text-[0.6875rem] text-muted-foreground">
-                      {r.system_name} · {t("workbench.taskCount", { n: r.tasks.length, count: r.tasks.length })}
+                    <span className="shrink-0 font-mono text-xs text-muted-foreground">
+                      {r.code}
+                    </span>
+                    <Badge tone={REQ_STATUS_TONE[r.status] ?? "neutral"} className="text-xs">
+                      {REQ_STATUS_LABEL[r.status] ? t(REQ_STATUS_LABEL[r.status]) : r.status}
+                    </Badge>
+                    <span className="ml-auto min-w-0 max-w-full truncate text-xs text-muted-foreground">
+                      {r.system_name} ·{" "}
+                      {t("workbench.taskCount", { n: r.tasks.length, count: r.tasks.length })}
                     </span>
                   </div>
                   {r.tasks.length > 0 ? (
-                    <ul className="m-0 mt-2 flex list-none flex-col gap-1 border-t border-border pt-2 p-0">
+                    <ul className="m-0 mt-2.5 flex list-none flex-col gap-1.5 border-t border-border pt-2.5 p-0">
                       {r.tasks.map((task) => (
-                        <li key={task.id} className="flex flex-wrap items-center gap-2 text-[0.75rem]">
+                        <li
+                          key={task.id}
+                          className="flex flex-wrap items-center gap-x-2 gap-y-1 text-sm leading-5"
+                        >
                           <button
                             type="button"
                             onClick={() =>
@@ -295,14 +321,21 @@ export default function Workbench() {
                                 ? nav(`/tasks/${task.id}`)
                                 : toast.info(t("errors.denied"))
                             }
-                            className="min-w-0 truncate text-left text-primary hover:underline"
+                            className="min-w-0 max-w-full truncate text-left text-primary hover:underline"
                           >
                             {task.title || task.code}
                           </button>
-                          <span className="font-mono text-[0.6875rem] text-muted-foreground">{task.code}</span>
-                          <span className="text-muted-foreground">
-                            {TASK_STATUS_LABEL[task.status] ? t(TASK_STATUS_LABEL[task.status]) : task.status}
+                          <span className="shrink-0 font-mono text-xs text-muted-foreground">
+                            {task.code}
                           </span>
+                          <Badge
+                            tone={TASK_STATUS_TONE[task.status] ?? "neutral"}
+                            className="text-xs"
+                          >
+                            {TASK_STATUS_LABEL[task.status]
+                              ? t(TASK_STATUS_LABEL[task.status])
+                              : task.status}
+                          </Badge>
                         </li>
                       ))}
                     </ul>
@@ -312,7 +345,7 @@ export default function Workbench() {
             </ul>
           )}
         </TabsContent>
-        <TabsContent value="stats">
+        <TabsContent value="stats" className="mt-2">
           <CodeStats groupId={groupId ?? undefined} projectId={projectId} />
         </TabsContent>
       </Tabs>

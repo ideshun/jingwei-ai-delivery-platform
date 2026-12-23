@@ -412,7 +412,7 @@ export default function People() {
         onChange={setKeyword}
         placeholder={t("people.searchPlaceholder")}
         leftIcon={<Search />}
-        classNames={{ field: "rounded-lg" }}
+        compact
         className="mb-3 max-w-sm"
       />
 

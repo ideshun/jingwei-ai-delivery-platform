@@ -640,7 +640,7 @@ export const AnimatedSidebarTrigger = forwardRef<
       }}
       className={cn(
         "inline-flex size-10 shrink-0 items-center justify-center rounded-xl outline-none",
-        "focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-background",
+        "focus-visible:ring-2 focus-visible:ring-primary focus-visible:ring-inset",
         className,
       )}
     />
@@ -674,7 +674,7 @@ export const AnimatedSidebarClose = forwardRef<
       }}
       className={cn(
         "inline-flex size-10 shrink-0 items-center justify-center rounded-xl outline-none",
-        "focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-background",
+        "focus-visible:ring-2 focus-visible:ring-primary focus-visible:ring-inset",
         className,
       )}
     />
@@ -996,7 +996,7 @@ export function AnimatedSidebarMenuSubButton({
   const interactiveClassName = cn(
     "flex min-h-8 w-full min-w-0 items-center gap-2 rounded-lg px-2 text-left text-xs outline-none",
     "text-muted-foreground transition-colors hover:bg-muted/60 hover:text-foreground",
-    "focus-visible:bg-muted/70 focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-background",
+    "focus-visible:bg-muted/70 focus-visible:ring-2 focus-visible:ring-primary focus-visible:ring-inset",
     isActive && "bg-muted/70 text-foreground",
     disabled && "cursor-not-allowed opacity-40",
     className,
@@ -1202,7 +1202,7 @@ export function AnimatedSidebarMenuButton({
   const interactiveClassName = cn(
     "relative flex min-h-9 w-full min-w-0 items-center gap-2.5 overflow-hidden rounded-xl px-3 text-left text-sm font-medium outline-none",
     "text-muted-foreground transition-colors hover:text-foreground",
-    "focus-visible:bg-muted/70 focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-background",
+    "focus-visible:bg-muted/70 focus-visible:ring-2 focus-visible:ring-primary focus-visible:ring-inset",
     isActive && "text-foreground",
     disabled && "cursor-not-allowed opacity-40",
     className,

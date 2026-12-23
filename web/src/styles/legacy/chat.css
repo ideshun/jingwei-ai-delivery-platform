@@ -342,7 +342,7 @@
 }
 .tc-chain-head:focus-visible {
   border-radius: 4px;
-  box-shadow: 0 0 0 2px color-mix(in srgb, var(--primary) 25%, transparent);
+  box-shadow: inset 0 0 0 2px var(--primary);
 }
 .tc-chain-head.is-collapsible { cursor: pointer; }
 .tc-chain-head.is-collapsible:hover .tc-chain-title { color: var(--accent); }
