@@ -863,8 +863,9 @@ function StageCard({
     const raw = (dep?.status || "").toLowerCase();
     const failed = ["failed", "error", "canceled"].includes(raw);
     const live = ["running", "pending", "created", "in_progress"].includes(raw);
+    const unmapped = dep?.mapped === false;
     const st: St = dep
-      ? failed
+      ? failed || unmapped
         ? "bad"
         : live
           ? "live"
@@ -879,7 +880,9 @@ function StageCard({
         ? t("workbench.stage.deployFailed")
         : live
           ? t("workbench.stage.deploying")
-          : t("workbench.stage.deployed")
+          : unmapped
+            ? t("workbench.stage.deployUnmapped")
+            : t("workbench.stage.deployed")
       : state === "bad"
         ? t("workbench.stage.deployFailed")
         : state === "live"
@@ -927,6 +930,7 @@ function StageCard({
               ]
             : []
         }
+        error={unmapped ? t("workbench.stage.deployUnmappedHint") : undefined}
         action={action}
         onClick={openReq}
       />
