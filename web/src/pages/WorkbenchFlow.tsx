@@ -46,6 +46,7 @@ import {
   showStageSlot,
   stageCut,
   stageLinks,
+  stageReached,
   stageTransitionLinks,
   sysForkKeys,
   sysStages,
@@ -1665,14 +1666,23 @@ function multiRowEdges(row: Draft[]): any[] {
 
   const first = drafts[0];
   const reqDraft = row[0];
-  if (reqDraft && reqDraft.datum.kind === "req" && reqDraft.id !== first.id) {
+  if (
+    reqDraft &&
+    reqDraft.datum.kind === "req" &&
+    reqDraft.id !== first.id &&
+    stageReached({ cards: first.datum.cards, state: first.datum.state })
+  ) {
     push(reqDraft, first, first.datum.state, "out", "in", "stage");
   }
   const shared = new Set<NodeKey>(["doc", "plan", "plan_review", "test"]);
   for (let i = 0; i < drafts.length - 1; i++) {
     const a = drafts[i];
     const b = drafts[i + 1];
-    if (shared.has(a.datum.key) && shared.has(b.datum.key)) {
+    if (
+      shared.has(a.datum.key) &&
+      shared.has(b.datum.key) &&
+      stageReached({ cards: b.datum.cards, state: b.datum.state })
+    ) {
       push(a, b, b.datum.state, "out", "in", "stage");
     }
   }
@@ -1698,7 +1708,7 @@ function multiRowEdges(row: Draft[]): any[] {
         for (const task of cards) {
           push(planD, devD, flowCls(task), "out", `in-${task.id}`, `s${sid}-t${task.id}`);
         }
-      } else {
+      } else if (stageReached({ cards: lane.cards, state: lane.state })) {
         push(planD, devD, lane.state, "out", `in-lane-${sid}`, `s${sid}-l`);
       }
     }
@@ -1731,6 +1741,8 @@ function multiRowEdges(row: Draft[]): any[] {
           ? tailStageLinks({ cards: laCards, state: la.state }, { cards: lbCards, state: lb.state })
           : stageLinks({ cards: laCards, state: la.state }, { cards: lbCards, state: lb.state });
       for (const link of links) {
+        // 目标仓该阶段未到达（空槽/占位）时不画悬空边
+        if (!link.toCard && !stageReached({ cards: lb.cards, state: lb.state })) continue;
         const sourcePort = link.fromCard ? `out-${link.taskId}` : `out-lane-${sys.id}`;
         const targetPort = link.toCard ? `in-${link.taskId}` : `in-lane-${sys.id}`;
         const tag = link.taskId != null ? `s${sys.id}-t${link.taskId}` : `s${sys.id}-l`;
@@ -1746,6 +1758,10 @@ function multiRowEdges(row: Draft[]): any[] {
       .slice(lastIdx + 1)
       .find((d) => d.datum.kind === "stage" && (d.datum as FlowStage).key === "test");
     if (!nextShared) continue;
+    const nextSharedReached =
+      nextShared.datum.kind === "stage" &&
+      stageReached({ cards: nextShared.datum.cards, state: nextShared.datum.state });
+    if (!nextSharedReached) continue;
     if (lastKey !== "deploy") {
       const lastTask = lastLinkableTask(lastLane.cards);
       if (!lastTask) continue; // 无最新有效末卡不接后续阶段
@@ -1890,8 +1906,11 @@ function layout(
                   round: d.round,
                 }
               : { kind: "req", state: "idle", cards: [] };
-        const links = stageTransitionLinks(toRef(prevDatum), toRef(datum));
+        const targetRef = toRef(datum);
+        const links = stageTransitionLinks(toRef(prevDatum), targetRef);
         links.forEach((link) => {
+          // 目标阶段未到达（idle 空槽/占位）时不画悬空边；单仓/多仓同一规则
+          if (!link.toCard && !stageReached(targetRef)) return;
           edges.push({
             // 任务/状态进 id：对应关系或状态一变就重建边，蚂蚁线动画才会重启
             id: `e-${prev.id}-${d.id}-${link.taskId ?? "stage"}-${link.state}`,
