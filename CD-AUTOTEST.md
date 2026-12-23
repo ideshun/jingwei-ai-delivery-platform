@@ -46,9 +46,10 @@ GitLab CI 部署成功
 
 ### 3.1 信号：Deployment Hook + 轮询兜底
 
-- 主路径：GitLab CI 部署 job 声明 `environment:`，GitLab 在部署状态变化时发 **Deployment Hook**
+- 主路径（标准仓）：GitLab CI 部署 job 声明 `environment:`，GitLab 在部署状态变化时发 **Deployment Hook**
+- 主路径（共享 CI 模板）：Deploy 阶段 job 未声明 `environment:` 时 GitLab 不发 Deployment Hook；vega 在 **Pipeline Hook** 成功时检查 `payload.builds`，存在 `stage` 为 `Deploy`（大小写不敏感）且 `status == success` 的 job 即视为部署成功。环境名优先取该 job 的 `environment`（字符串或 `{name}`）或 payload 顶层 `environment`，都没有则回退 pipeline `ref`（去掉 `refs/heads/` 前缀，如 `nightly`），因此 `deploy_env_map` 可按分支名配置映射
 - 兜底：vega 新增 `deploy_poll` 调度任务（10 分钟），按系统拉 `GET /projects/:id/deployments` 补录漏掉的事件
-- 只认 `status == success`；只认 `ref ∈ deploy_refs`；只认落了 `deploy_env_map` 的环境
+- 只认 `status == success`；只认 `ref ∈ deploy_refs`；只认落了 `deploy_env_map` 的环境；两条主路径共用 `deploy_event` 的 `(system, environment, sha)` 去重
 - webhook 订阅：`scan_projects` / `ensure_webhook` 幂等写入 `deployment_events: true`（已有同 URL hook 会原地更新，后续扫描也不会重置为 false）
 
 ### 3.2 服务归属
@@ -212,8 +213,8 @@ deploy:test:
     - nightly
 ```
 
-- 没有 `environment:` 的 job 不会产生部署事件
-- 部署 job 缺少 `environment:` 时，GitLab 不会创建 deployment、不会发 Deployment Hook，`deploy_poll` 也查不到记录；vega 不会用 pipeline 成功反推部署（pipeline 可能只构建/lint，或根本没执行部署 job）
+- 没有 `environment:` 的 job 不会产生 Deployment Hook
+- 部署 job 缺少 `environment:` 时，GitLab 不会创建 deployment、不会发 Deployment Hook，`deploy_poll` 也查不到记录；此时依赖 Pipeline Hook 里成功的 Deploy 阶段 job 识别部署（环境名回退分支名，需在 `deploy_env_map` 配对应映射，如 `nightly`）。没有 Deploy 阶段成功 job 的 pipeline 成功（只构建/lint）不会触发部署事件
 - 健康检查失败则 job 失败，不发送 success，避免"脚本返回 0 但服务没起来却触发测试"
 
 ## 10. 幂等、失败与并发
