@@ -31,6 +31,7 @@ import {
   stageCards,
   stageCut,
   stageLinks,
+  stageReached,
   stageTransitionLinks,
   sysForkKeys,
   sysStageCards,
@@ -1146,3 +1147,124 @@ function tailLinkIds(cards: Task[]): number[] {
     .map((l) => l.taskId)
     .filter((id): id is number => id != null);
 }
+
+test("需求34场景：多仓前端仓停在代码评审，未到达的 CI/自动合并空列不画悬空边", () => {
+  const backend = makeSys(1, { deploy_on: false });
+  const frontend = makeSys(2, { deploy_on: false });
+  const reviewTask = makeTask(35, {
+    system_id: 2,
+    status: "mr_created",
+    mr_iid: 261,
+    mr: makeMr({ verdict: "modify" }),
+  });
+  const mergedTaskB = mergedTask(36, { system_id: 1, mr_iid: 200 });
+  const r = makeReq([reviewTask, mergedTaskB], {
+    id: 34,
+    title: "文件中心文件元数据慢查询优化",
+    req_type: "bug",
+    systems: [backend, frontend],
+    deploy_on: false,
+  });
+
+  const stages = multiStages(r, [reviewTask, mergedTaskB]);
+  assert.equal(stages[multiStageCut(r, [reviewTask, mergedTaskB], stages)].key, "merge");
+
+  // 前端仓行：评审有 MR 卡，CI/自动合并为空且 idle（不可见占位）
+  const frontCards = rowSysStageCards([reviewTask], r, frontend, 0, 0);
+  const frontStates = sysStages(r, frontend, [reviewTask]);
+  const frontState = (key: NodeKey) =>
+    frontStates.find((s) => s.key === key)?.state ?? "idle";
+  assert.deepEqual(frontCards.review?.map((t) => t.id), [35]);
+  assert.equal(frontCards.ci, undefined);
+  assert.equal(frontCards.merge, undefined);
+  assert.equal(frontState("ci"), "idle");
+  assert.equal(frontState("merge"), "idle");
+  for (const key of ["ci", "merge"] as NodeKey[]) {
+    assert.equal(showStageSlot(key, frontState(key), frontCards[key] || []), false);
+  }
+
+  // 多仓渲染层（WorkbenchFlow.tsx multiRowEdges）按仓用 stageLinks 连接相邻阶段
+  const laneLink = (a: NodeKey, b: NodeKey) =>
+    stageLinks(
+      { cards: rowLinkableTasks(frontCards[a] || [], false), state: frontState(a) },
+      { cards: rowLinkableTasks(frontCards[b] || [], false), state: frontState(b) },
+    );
+  assert.deepEqual(laneLink("dev", "review").map((l) => l.taskId), [35]);
+  assert.deepEqual(laneLink("review", "ci"), []);
+  assert.deepEqual(laneLink("ci", "merge"), []);
+
+  // 单仓渲染层（stageTransitionLinks）同一规则
+  const frontRef = (key: NodeKey, cards: Task[]) => ({
+    kind: "stage" as const,
+    key,
+    state: frontState(key),
+    cards,
+  });
+  assert.deepEqual(stageTransitionLinks(frontRef("review", frontCards.review || []), frontRef("ci", [])), []);
+  assert.deepEqual(stageTransitionLinks(frontRef("ci", []), frontRef("merge", [])), []);
+
+  // 后端仓已推进到合并：正常卡片连线不受影响
+  const backCards = rowSysStageCards([mergedTaskB], r, backend, 0, 0);
+  const backStates = sysStages(r, backend, [mergedTaskB]);
+  const backState = (key: NodeKey) =>
+    backStates.find((s) => s.key === key)?.state ?? "idle";
+  const backCiToMerge = stageLinks(
+    { cards: rowLinkableTasks(backCards.ci || [], false), state: backState("ci") },
+    { cards: rowLinkableTasks(backCards.merge || [], false), state: backState("merge") },
+  );
+  assert.deepEqual(backCiToMerge.map((l) => l.taskId), [36]);
+  assert.ok(backCiToMerge.every((l) => l.fromCard && l.toCard));
+});
+
+test("目标阶段未到达时不产生悬空边，已到达阶段的列级连线保持不变", () => {
+  const t = makeTask(1);
+  const okColumn = { cards: [], state: "ok" as const };
+  assert.deepEqual(stageLinks(okColumn, okColumn), [
+    { state: "ok", fromCard: false, toCard: false },
+  ]);
+  // 两侧空且目标 idle：不画灰线
+  assert.deepEqual(stageLinks({ cards: [], state: "idle" }, { cards: [], state: "idle" }), []);
+  // 有卡到未到达空列：不画悬空出边
+  assert.deepEqual(stageLinks({ cards: [t], state: "live" }, { cards: [], state: "idle" }), []);
+  // 有卡到已到达空列：保留列级落点
+  assert.deepEqual(stageLinks({ cards: [t], state: "live" }, { cards: [], state: "ok" }), [
+    { taskId: 1, state: "live", fromCard: true, toCard: false },
+  ]);
+  // 后续阶段（部署/测试）：末卡入边同样只指向已到达阶段
+  assert.deepEqual(tailStageLinks({ cards: [mergedTask(2)], state: "ok" }, { cards: [], state: "idle" }), []);
+  assert.deepEqual(
+    tailStageLinks({ cards: [mergedTask(2)], state: "ok" }, { cards: [], state: "ok" }).map((l) => l.taskId),
+    [2],
+  );
+  // 方案 → 方案评审：方案评审已到达（live/ok）保留列级箭头，idle 未到达不画
+  const plan = { kind: "stage" as const, key: "plan" as NodeKey, state: "ok" as const, cards: [] };
+  assert.deepEqual(
+    stageTransitionLinks(plan, { kind: "stage", key: "plan_review", state: "live", cards: [] }),
+    [{ state: "live", fromCard: false, toCard: false }],
+  );
+  assert.deepEqual(
+    stageTransitionLinks(plan, { kind: "stage", key: "plan_review", state: "idle", cards: [] }),
+    [],
+  );
+  // 审核 → CI：CI 已到达但无卡时保留卡到列连线；CI 未到达时不画
+  const review = { kind: "stage" as const, key: "review" as NodeKey, state: "live" as const, cards: [t] };
+  assert.deepEqual(
+    stageTransitionLinks(review, { kind: "stage", key: "ci", state: "ok", cards: [] }),
+    [{ taskId: 1, state: "live", fromCard: true, toCard: false }],
+  );
+  assert.deepEqual(
+    stageTransitionLinks(review, { kind: "stage", key: "ci", state: "idle", cards: [] }),
+    [],
+  );
+  // 返工卡 → 未到达空开发列也不画悬空线
+  assert.deepEqual(
+    stageTransitionLinks(
+      { kind: "rework", state: "idle", cards: [], round: 1 },
+      { kind: "stage", key: "dev", state: "idle", cards: [] },
+    ),
+    [],
+  );
+  assert.equal(stageReached({ cards: [], state: "idle" }), false);
+  assert.equal(stageReached({ cards: [], state: "ok" }), true);
+  assert.equal(stageReached({ cards: [t], state: "idle" }), true);
+});

@@ -532,6 +532,16 @@ export function lastLinkableTask(tasks: Task[]): Task | undefined {
   return list.length ? list[list.length - 1] : undefined;
 }
 
+export interface StageEnd {
+  cards?: Task[] | null;
+  state?: St;
+}
+
+/** 阶段是否已到达：有可显示卡片或状态非 idle。空列/未到达占位不能成为连线终点。 */
+export function stageReached(end?: StageEnd | null): boolean {
+  return asArray<Task>(end?.cards).length > 0 || (end?.state ?? "idle") !== "idle";
+}
+
 /** 后续阶段（部署/测试/通知）入口：每仓/列只取最新有效末卡一条；无有效卡片不连线。 */
 export function tailStageLinks(
   source: { cards: Task[]; state: St },
@@ -539,6 +549,7 @@ export function tailStageLinks(
 ): StageLink[] {
   const last = lastLinkableTask(source?.cards);
   if (!last) return [];
+  if (!stageReached(target)) return [];
   return [{ taskId: last.id, state: flowCls(last), fromCard: true, toCard: false }];
 }
 
@@ -983,6 +994,7 @@ export function stageLinks(
 ): StageLink[] {
   const src = linkableTasks(source?.cards);
   const tgt = linkableTasks(target?.cards);
+  const targetReached = stageReached(target);
   if (src.length && tgt.length) {
     const srcIds = new Set(src.map((t) => t.id));
     const tgtIds = new Set(tgt.map((t) => t.id));
@@ -1001,11 +1013,15 @@ export function stageLinks(
     return [{ state: target?.state ?? "idle", fromCard: false, toCard: false }];
   }
   if (src.length) {
+    // 有卡到空列：目标阶段未到达（空槽/占位）时不画悬空出边
+    if (!targetReached) return [];
     return src.map((t) => ({ taskId: t.id, state: flowCls(t), fromCard: true, toCard: false }));
   }
   if (tgt.length) {
     return tgt.map((t) => ({ taskId: t.id, state: flowCls(t), fromCard: false, toCard: true }));
   }
+  // 两侧都无有效卡：只保留已到达阶段的列级连线
+  if (!targetReached) return [];
   return [{ state: target?.state ?? "idle", fromCard: false, toCard: false }];
 }
 
@@ -1081,9 +1097,10 @@ export function stageTransitionLinks(prev: StageFlowRef, next: StageFlowRef): St
     if (roundCards.length && !historical) {
       return stageLinks({ cards: [], state: "idle" }, { cards: roundCards, state: next.state });
     }
+    if (!stageReached(next)) return [];
     return hasRoundTasks || !asArray<Task>(next.cards).length
       ? [{ state: next.state, fromCard: false, toCard: false }]
       : [];
   }
-  return [{ state: next.state, fromCard: false, toCard: false }];
+  return stageReached(next) ? [{ state: next.state, fromCard: false, toCard: false }] : [];
 }
