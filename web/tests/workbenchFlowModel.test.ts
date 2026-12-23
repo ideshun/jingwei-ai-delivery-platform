@@ -12,6 +12,7 @@ import {
   reqStages,
   reqSystems,
   reworkPhase,
+  showStageSlot,
   stageCards,
   stageCut,
   stageLinks,
@@ -213,6 +214,45 @@ test("双仓需求：任务按 system_id 分仓，评审/CI/合并子行互不�
   assert.equal(sysStages(r, s1, [t1]).find((s) => s.key === "review")?.state, "live");
   assert.equal(sysStages(r, s2, [t2]).find((s) => s.key === "dev")?.state, "live");
   assert.equal(sysStages(r, s2, [t2]).find((s) => s.key === "review")?.state, "idle");
+});
+
+test("双仓需求一行在评审、一行已合并：评审行 CI/自动合并列只留空槽不渲染占位卡", () => {
+  const s1 = makeSys(1);
+  const s2 = makeSys(2);
+  const reviewTask = makeTask(1, {
+    system_id: 1,
+    status: "mr_created",
+    mr: makeMr({ verdict: "modify" }),
+  });
+  const mergedTask = makeTask(2, {
+    system_id: 2,
+    status: "done",
+    outcome: "merged",
+    mr: makeMr({ verdict: "approve", flow_state: "merged" }),
+  });
+  const r = makeReq([reviewTask, mergedTask], { systems: [s1, s2] });
+  const stages = multiStages(r, [reviewTask, mergedTask]);
+  assert.equal(stages[multiStageCut(r, [reviewTask, mergedTask], stages)]?.key, "merge");
+
+  const reviewCards = sysStageCards([reviewTask], r, s1);
+  const reviewStates = sysStages(r, s1, [reviewTask]);
+  assert.deepEqual(reviewCards.dev?.map((t) => t.id), [1]);
+  assert.deepEqual(reviewCards.review?.map((t) => t.id), [1]);
+  assert.equal(reviewCards.ci, undefined);
+  assert.equal(reviewCards.merge, undefined);
+  for (const key of ["ci", "merge"] as const) {
+    const state = reviewStates.find((s) => s.key === key)?.state || "idle";
+    assert.equal(state, "idle");
+    assert.equal(showStageSlot(key, state, reviewCards[key] || []), false);
+  }
+  assert.equal(showStageSlot("review", "live", reviewCards.review || []), true);
+
+  const mergedCards = sysStageCards([mergedTask], r, s2);
+  const mergedStates = sysStages(r, s2, [mergedTask]);
+  for (const key of ["ci", "merge"] as const) {
+    assert.equal(mergedCards[key]?.length, 1);
+    assert.equal(showStageSlot(key, mergedStates.find((s) => s.key === key)?.state || "idle", mergedCards[key] || []), true);
+  }
 });
 
 test("双仓部署按仓分别呈现，测试节点只出现一次且汇合在上线后", () => {
@@ -476,4 +516,118 @@ test("模型函数面对缺失 tasks/systems、坏 gate 值与非对象任务不
   assert.deepEqual(stageLinks({ cards: undefined as any, state: "idle" }, { cards: undefined as any, state: "ok" }), [
     { state: "ok", fromCard: false, toCard: false },
   ]);
+});
+
+test("阶段卡字段归一化：CI/合并/通知/测试/Bug 来源字段兜底", () => {
+  const r = normalizeReq({
+    id: 9,
+    code: "REQ-9",
+    title: "阶段卡",
+    req_type: "bug",
+    bug_round: "2",
+    bug_summary: "线上反馈",
+    parent_requirement_id: "3",
+    parent_code: "REQ-3",
+    parent_title: "父需求",
+    source_deploy: { environment: "test", ref: "main", sha: "a".repeat(40), status: "success", at: "2026-12-23T01:00:00Z" },
+    plan: { version: "2", time: "2026-12-23T01:00:00Z", chars: "1200" },
+    deploy: { environment: "prod", ref: "main", sha: "b".repeat(40), status: "success", at: "2026-12-23T02:00:00Z" },
+    notify: { at: "2026-12-23T03:00:00Z", ok: true, reason: "mr_merged", channel: "octo" },
+    test: {
+      status: "completed_with_failures",
+      pass_rate: "0.8",
+      total: "5",
+      passed: "4",
+      failed: "1",
+      not_run: "0",
+      running: "0",
+      started_at: "2026-12-23T02:01:00Z",
+      ended_at: "2026-12-23T02:05:00Z",
+      environment: "测试环境",
+      batch_id: "batch-1",
+    },
+    plan_reviews: [{ id: "4", status: "done", blockers: "1", created_at: "x", updated_at: "y" }],
+    tasks: [
+      {
+        id: 11,
+        code: "TASK-11",
+        title: "任务",
+        status: "running",
+        expert_name: "张三",
+        started_at: "2026-12-23T01:00:00Z",
+        finished_at: "2026-12-23T01:30:00Z",
+        merged_at: "2026-12-23T02:00:00Z",
+        merge_blocker: "ci:failed",
+        notify: { at: "2026-12-23T02:10:00Z", ok: false, reason: "ci_failed" },
+        ci: {
+          status: "failed",
+          pipeline_id: "78",
+          name: "verify",
+          url: "http://gitlab.test/p/78",
+          duration: "300",
+          updated_at: "2026-12-23T02:00:00Z",
+          failed_jobs: [{ name: "unit-test", stage: "test" }, null, "bad"],
+        },
+        mr: {
+          verdict: "approve",
+          gate: "ci:failed",
+          title: "MR 标题",
+          issues: "3",
+          blockers: "2",
+          suggestions: "1",
+          merge_commit_sha: "c".repeat(40),
+        },
+      },
+    ],
+  });
+  assert.equal(r.bug_summary, "线上反馈");
+  assert.equal(r.parent_code, "REQ-3");
+  assert.equal(r.parent_title, "父需求");
+  assert.equal(r.source_deploy?.environment, "test");
+  assert.equal(r.plan?.chars, 1200);
+  assert.equal(r.deploy?.ref, "main");
+  assert.equal(r.deploy?.status, "success");
+  assert.equal(r.notify?.ok, true);
+  assert.equal(r.notify?.channel, "octo");
+  const stages = reqStages(r);
+  assert.equal(stages.find((s) => s.key === "notify")?.state, "ok");
+  assert.notEqual(stages.find((s) => s.key === "notify")?.state, "idle");
+  assert.equal(stages[stageCut(r, r.tasks, stages)].key, "notify");
+  assert.equal(r.test?.status, "completed_with_failures");
+  assert.equal(r.test?.total, 5);
+  assert.equal(r.test?.passed, 4);
+  assert.equal(r.test?.failed, 1);
+  assert.equal(r.test?.not_run, 0);
+  assert.equal(r.test?.environment, "测试环境");
+  assert.equal(r.test?.batch_id, "batch-1");
+  assert.equal(r.plan_reviews?.[0].updated_at, "y");
+  const task = r.tasks[0];
+  assert.equal(task.expert_name, "张三");
+  assert.equal(task.started_at, "2026-12-23T01:00:00Z");
+  assert.equal(task.finished_at, "2026-12-23T01:30:00Z");
+  assert.equal(task.merged_at, "2026-12-23T02:00:00Z");
+  assert.equal(task.merge_blocker, "ci:failed");
+  assert.equal(task.notify?.ok, false);
+  assert.equal(task.ci?.status, "failed");
+  assert.equal(task.ci?.pipeline_id, 78);
+  assert.equal(task.ci?.duration, 300);
+  assert.deepEqual(task.ci?.failed_jobs, [{ name: "unit-test", stage: "test" }]);
+  assert.equal(task.mr?.title, "MR 标题");
+  assert.equal(task.mr?.blockers, 2);
+  assert.equal(task.mr?.suggestions, 1);
+  assert.equal(task.mr?.merge_commit_sha, "c".repeat(40));
+
+  const bad = normalizeReq({
+    id: 10,
+    tasks: [{ id: 12, ci: "bad", notify: 3, mr: { blockers: "x", suggestions: null } }],
+    plan: { version: 1, chars: "nope" },
+    source_deploy: { environment: "test" },
+  });
+  assert.equal(bad.tasks[0].ci, null);
+  assert.equal(bad.tasks[0].notify, null);
+  assert.equal(bad.tasks[0].mr?.blockers, undefined);
+  assert.equal(bad.tasks[0].mr?.suggestions, undefined);
+  assert.equal(bad.plan?.chars, null);
+  assert.equal(bad.source_deploy?.environment, "test");
+  assert.equal(bad.source_deploy?.sha, "");
 });
