@@ -9,6 +9,7 @@ import { useFocusTrap } from "@/lib/hooks/use-focus-trap";
 import { PresenceGate } from "@/lib/presence-gate";
 import { cn } from "@/lib/utils";
 import { confirmDiscard } from "../../lib/dirty";
+import { lockBodyScroll } from "@/lib/scrollLock";
 
 export interface DrawerProps {
   open: boolean;
@@ -63,11 +64,7 @@ export function Drawer({
 
   useEffect(() => {
     if (!open) return;
-    const prevOverflow = document.body.style.overflow;
-    document.body.style.overflow = "hidden";
-    return () => {
-      document.body.style.overflow = prevOverflow;
-    };
+    return lockBodyScroll();
   }, [open]);
 
   const offscreen = side === "right" ? "100%" : "-100%";
@@ -95,7 +92,7 @@ export function Drawer({
               transition={{ duration: 0.25, ease: EASE_OUT }}
               {...gate}
               className={cn(
-                "fixed inset-0 z-50 h-full w-full cursor-default bg-black/40 backdrop-blur-sm",
+                "fixed inset-0 z-[var(--z-drawer)] h-full w-full cursor-default bg-black/40 backdrop-blur-sm",
                 backdropClassName,
               )}
             />
@@ -119,7 +116,7 @@ export function Drawer({
               }
               {...gate}
               className={cn(
-                "fixed inset-y-0 z-50 flex w-80 max-w-[85vw] flex-col bg-background shadow-2xl outline-none",
+                "fixed inset-y-0 z-[var(--z-drawer)] flex w-80 max-w-[85vw] flex-col bg-background shadow-2xl outline-none",
                 side === "right"
                   ? "right-0 border-l border-border"
                   : "left-0 border-r border-border",

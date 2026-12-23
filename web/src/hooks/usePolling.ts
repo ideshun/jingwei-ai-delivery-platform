@@ -35,15 +35,14 @@ export function usePolling(
           const seq = ++seqRef.current;
           const guardMs = Math.max(30_000, ms + 5_000);
           runningRef.current = true;
-          let guard: number | undefined;
-          const release = () => {
-            if (guard !== undefined) window.clearTimeout(guard);
-            if (seq === seqRef.current) runningRef.current = false;
-          };
           // 单次 tick 最长耗时保险：挂起请求（例如 devtools block）不能让轮询永久锁死
-          guard = window.setTimeout(() => {
+          const guard = window.setTimeout(() => {
             if (seq === seqRef.current) runningRef.current = false;
           }, guardMs);
+          const release = () => {
+            window.clearTimeout(guard);
+            if (seq === seqRef.current) runningRef.current = false;
+          };
           (result as Promise<void>)
             .catch(() => {
               /* 错误由调用方在 fn 内处理，这里只防止 unhandled rejection */

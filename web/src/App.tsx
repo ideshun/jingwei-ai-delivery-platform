@@ -350,7 +350,7 @@ function AvatarMenu({
               {user.slice(0, 1)}
             </span>
           )}
-          <span className="hidden max-w-24 truncate text-[13px] sm:block">
+          <span className="hidden max-w-24 truncate text-[0.8125rem] sm:block">
             {user}
           </span>
           <ChevronDown className="size-3.5 text-muted-foreground" />
@@ -361,7 +361,7 @@ function AvatarMenu({
           <div className="truncate text-sm font-medium text-foreground">
             {user}
           </div>
-          <div className="text-[11px] text-muted-foreground">
+          <div className="text-[0.6875rem] text-muted-foreground">
             {t("app.brand")}
           </div>
         </div>
@@ -418,7 +418,37 @@ function Shell() {
   const [sidebarOpen, setSidebarOpen] = useState(readSidebarOpen);
   const [mobileFiltersOpen, setMobileFiltersOpen] = useState(false);
   const mainRef = useRef<HTMLElement>(null);
+  const headerRef = useRef<HTMLElement>(null);
+  const scrollRef = useRef<HTMLDivElement>(null);
   const prevPathRef = useRef(loc.pathname);
+
+  // 壳层高度由实际布局量出写入 CSS 变量（顶栏换行/缩放变化时不依赖 56px 估算）
+  useEffect(() => {
+    const root = document.documentElement;
+    const sync = () => {
+      if (headerRef.current) {
+        root.style.setProperty(
+          "--app-header-h",
+          `${Math.round(headerRef.current.getBoundingClientRect().height)}px`,
+        );
+      }
+      if (scrollRef.current) {
+        root.style.setProperty(
+          "--app-content-h",
+          `${Math.round(scrollRef.current.clientHeight)}px`,
+        );
+      }
+    };
+    sync();
+    const ro = new ResizeObserver(sync);
+    if (headerRef.current) ro.observe(headerRef.current);
+    if (scrollRef.current) ro.observe(scrollRef.current);
+    window.addEventListener("resize", sync);
+    return () => {
+      ro.disconnect();
+      window.removeEventListener("resize", sync);
+    };
+  }, []);
 
   const changeSidebarOpen = (next: boolean) => {
     setSidebarOpen(next);
@@ -434,6 +464,7 @@ function Shell() {
     if (prevPathRef.current === loc.pathname) return;
     prevPathRef.current = loc.pathname;
     window.scrollTo(0, 0);
+    scrollRef.current?.scrollTo({ top: 0 });
     mainRef.current?.focus({ preventScroll: true });
   }, [loc.pathname]);
 
@@ -498,7 +529,7 @@ function Shell() {
       <AnimatedSidebar
         collapsible="icon"
         ariaLabel={t("app.brand")}
-        panelClassName="bg-[#FBFAF6]"
+        panelClassName="bg-[var(--brand-warm)]"
       >
         <AnimatedSidebarHeader className="px-3 pb-1 pt-3">
           <SidebarBrand />
@@ -585,9 +616,13 @@ function Shell() {
         ref={mainRef}
         id="main-content"
         tabIndex={-1}
-        className="outline-none"
+        className="h-svh overflow-hidden outline-none"
       >
-        <header className="sticky top-0 z-40 flex flex-wrap items-center gap-2 border-b border-border bg-background/85 px-3 py-2 backdrop-blur-xl sm:px-4 lg:h-14 lg:flex-nowrap lg:py-0">
+        <header
+          ref={headerRef}
+          data-app-header=""
+          className="sticky top-0 z-[var(--z-header)] flex flex-wrap items-center gap-2 border-b border-border bg-background/85 px-3 py-2 backdrop-blur-xl sm:px-4 lg:h-14 lg:flex-nowrap lg:py-0"
+        >
           <AnimatedSidebarTrigger
             aria-label={t("app.toggleMenu")}
             className="text-muted-foreground transition-colors hover:bg-muted/60 hover:text-foreground"
@@ -630,7 +665,7 @@ function Shell() {
               <SlidersHorizontal className="size-4" aria-hidden="true" />
               {t("app.filters")}
               {projectId || groupId ? (
-                <span className="grid size-4 place-items-center rounded-full bg-primary text-[10px] text-primary-foreground">
+                <span className="grid size-4 place-items-center rounded-full bg-primary text-[0.625rem] text-primary-foreground">
                   {(projectId ? 1 : 0) + (groupId ? 1 : 0)}
                 </span>
               ) : null}
@@ -663,7 +698,11 @@ function Shell() {
           </div>
         </header>
 
-        <div className="flex-1">
+        <div
+          ref={scrollRef}
+          data-app-scroll=""
+          className="flex min-h-0 flex-1 flex-col overflow-y-auto [scrollbar-gutter:stable]"
+        >
           <ErrorBoundary key={loc.pathname}>
             <Suspense fallback={<RouteFallback />}>
               <Routes>
@@ -781,8 +820,8 @@ function SidebarTagline() {
   const { state } = useAnimatedSidebar();
   if (state === "collapsed") return null;
   return (
-    <div className="flex items-center gap-2 text-[11px] text-muted-foreground">
-      <span className="size-1.5 shrink-0 rounded-full bg-[#B8893B]" />
+    <div className="flex items-center gap-2 text-[0.6875rem] text-muted-foreground">
+      <span className="size-1.5 shrink-0 rounded-full bg-[var(--gold)]" />
       <span className="truncate">
         © {new Date().getFullYear()} 赵寒 · MIT License
       </span>
@@ -878,7 +917,7 @@ export default function App() {
       },
       { path: "/*", element: <Guard /> },
     ];
-    return (window as any).VEGA_HASH_ROUTER
+    return window.VEGA_HASH_ROUTER
       ? createHashRouter(routes)
       : createBrowserRouter(routes);
   }, []);

@@ -85,7 +85,7 @@ export interface PaginationProps
 }
 
 const CONTROL =
-  "relative inline-flex h-8 min-w-8 items-center justify-center rounded-full px-2 text-sm tabular-nums after:absolute after:-inset-1.5 after:content-[''] sm:h-9 sm:min-w-9 outline-none transition-[color,background-color,transform] duration-150 ease-out focus-visible:ring-2 focus-visible:ring-ring active:scale-[0.94] motion-reduce:active:scale-100";
+  "relative inline-flex h-8 min-w-8 items-center justify-center rounded-full px-2 text-sm tabular-nums after:absolute after:-inset-1.5 after:content-[''] sm:h-9 sm:min-w-9 outline-none transition-[color,background-color,transform] duration-150 ease-out focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-background active:scale-[0.94] motion-reduce:active:scale-100";
 
 export function Pagination({
   totalPages,
@@ -158,7 +158,7 @@ export function Pagination({
           go(target);
         },
       };
-      return renderLink ? renderLink(linkProps) : <a {...linkProps} />;
+      return renderLink ? renderLink(linkProps) : <a {...linkProps}>{shared.children}</a>;
     }
     return (
       <button type="button" disabled={disabled} onClick={() => go(target)} {...shared} />

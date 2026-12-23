@@ -20,9 +20,9 @@ export default function EmptyState({
         className,
       )}
     >
-      <div className="text-[13px] font-medium text-foreground">{title}</div>
+      <div className="text-[0.8125rem] font-medium text-foreground">{title}</div>
       {description ? (
-        <div className="max-w-[440px] break-words text-[12px] leading-5 text-muted-foreground">
+        <div className="max-w-[440px] break-words text-[0.75rem] leading-5 text-muted-foreground">
           {description}
         </div>
       ) : null}

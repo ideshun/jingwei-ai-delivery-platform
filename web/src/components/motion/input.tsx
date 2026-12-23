@@ -132,9 +132,9 @@ export const Input = forwardRef<HTMLInputElement, InputProps>(function Input(
         }
         className={cn(
           "relative h-11 overflow-hidden rounded-full border transition-colors duration-200",
-          "border-border",
-          focused && !hasError && "border-foreground/40 ring-2 ring-ring/40",
-          hasError && "border-destructive ring-2 ring-destructive/25",
+          "border-border-strong",
+          focused && !hasError && "border-primary ring-2 ring-primary ring-offset-2 ring-offset-background",
+          hasError && "border-destructive ring-2 ring-destructive ring-offset-2 ring-offset-background",
           disabled && "opacity-60",
           classNames?.field,
         )}

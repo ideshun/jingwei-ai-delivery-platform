@@ -61,7 +61,7 @@ export function QaNav() {
             key={item.to}
             to={item.to}
             className={cn(
-              "whitespace-nowrap rounded-lg px-3 py-1.5 text-[13px] transition-colors",
+              "whitespace-nowrap rounded-lg px-3 py-1.5 text-[0.8125rem] transition-colors",
               on
                 ? "bg-primary/10 font-medium text-primary"
                 : "text-muted-foreground hover:bg-muted hover:text-foreground",
@@ -173,14 +173,13 @@ export function useHiddenPolling(
       const seq = ++seqRef.current;
       const guardMs = Math.max(30_000, ms + 5_000);
       runningRef.current = true;
-      let guard: number | undefined;
-      const release = () => {
-        if (guard !== undefined) window.clearTimeout(guard);
-        if (seq === seqRef.current) runningRef.current = false;
-      };
-      guard = window.setTimeout(() => {
+      const guard = window.setTimeout(() => {
         if (seq === seqRef.current) runningRef.current = false;
       }, guardMs);
+      const release = () => {
+        window.clearTimeout(guard);
+        if (seq === seqRef.current) runningRef.current = false;
+      };
       Promise.resolve()
         .then(() => fnRef.current())
         .catch(() => {})
@@ -257,7 +256,7 @@ export function Card({
     <section className={cn("rounded-xl border border-border bg-card", className)}>
       {(title || extra) && (
         <header className="flex flex-wrap items-center justify-between gap-2 border-b border-border px-4 py-3">
-          <div className="text-[13px] font-medium text-foreground">{title}</div>
+          <div className="text-[0.8125rem] font-medium text-foreground">{title}</div>
           {extra}
         </header>
       )}
@@ -286,11 +285,11 @@ export function Kpi({
   };
   return (
     <div className="rounded-xl border border-border bg-card px-4 py-3">
-      <div className="text-[12px] text-muted-foreground">{label}</div>
-      <div className={cn("mt-1 text-[22px] font-semibold tabular-nums", toneCls[tone])}>
+      <div className="text-[0.75rem] text-muted-foreground">{label}</div>
+      <div className={cn("mt-1 text-[1.375rem] font-semibold tabular-nums", toneCls[tone])}>
         {value}
       </div>
-      {hint != null && <div className="mt-1 text-[12px] text-muted-foreground">{hint}</div>}
+      {hint != null && <div className="mt-1 text-[0.75rem] text-muted-foreground">{hint}</div>}
     </div>
   );
 }
@@ -517,7 +516,7 @@ export function Progress({
           <div className="h-full bg-danger" style={{ width: `${bad}%` }} />
         </div>
       </div>
-      <span className="min-w-0 truncate whitespace-nowrap text-[12px] tabular-nums text-muted-foreground">
+      <span className="min-w-0 truncate whitespace-nowrap text-[0.75rem] tabular-nums text-muted-foreground">
         {passed}/{total}
         {failed > 0 && (
           <span className="ml-1 text-danger">{t("qa.common.failedCount", { n: failed })}</span>
@@ -574,13 +573,13 @@ export function Hint({ children, tone = "info" }: { children: ReactNode; tone?: 
     success: "border-success/30 bg-success/10 text-success",
   };
   return (
-    <div className={cn("rounded-lg border px-3 py-2 text-[12px]", cls[tone])}>{children}</div>
+    <div className={cn("rounded-lg border px-3 py-2 text-[0.75rem]", cls[tone])}>{children}</div>
   );
 }
 
 export function Empty({ children }: { children: ReactNode }) {
   return (
-    <div className="py-8 text-center text-[13px] text-muted-foreground">{children}</div>
+    <div className="py-8 text-center text-[0.8125rem] text-muted-foreground">{children}</div>
   );
 }
 

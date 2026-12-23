@@ -72,11 +72,6 @@ const prefixToDb = (s: string | null | undefined) =>
     .filter(Boolean)
     .map((x) => (x === "*" ? "" : x));
 
-const linkClass =
-  "text-[13px] text-muted-foreground transition-colors hover:text-foreground";
-const dangerLinkClass =
-  "text-[13px] text-destructive transition-colors hover:text-destructive/80";
-
 const empty = {
   group_id: null as number | null,
   gitlab_project_id: "",
@@ -415,7 +410,7 @@ export default function Systems() {
       const reqs = await api<unknown[]>(`/api/requirements?system_id=${r.id}`);
       if (reqs.length > 0) {
         setDeleteBlocked((prev) => ({ ...prev, [r.id]: reqs.length }));
-        toast.error(t("systems.deleteHasRequirements", { n: reqs.length }));
+        toast.error(t("systems.deleteHasRequirements", { n: reqs.length, count: reqs.length }));
         return;
       }
     } catch (e: any) {
@@ -444,7 +439,7 @@ export default function Systems() {
       dataIndex: "path",
       width: 160,
       sortable: true,
-      render: (v) => <span className="font-mono text-[12px]">{v}</span>,
+      render: (v) => <span className="font-mono text-[0.75rem]">{v}</span>,
     },
     {
       title: t("systems.colGroup"),
@@ -471,7 +466,7 @@ export default function Systems() {
       dataIndex: "gitlab_project_id",
       width: 88,
       sortable: true,
-      render: (v) => <span className="font-mono text-[12px]">{v}</span>,
+      render: (v) => <span className="font-mono text-[0.75rem]">{v}</span>,
     },
     {
       title: t("systems.colPrefix"),
@@ -484,7 +479,7 @@ export default function Systems() {
       title: `${t("systems.colDefaultBranch")} → ${t("systems.colMrTarget")}`,
       width: 120,
       render: (_, r) => (
-        <span className="font-mono text-[12px]">
+        <span className="font-mono text-[0.75rem]">
           {r.default_branch} → {r.mr_target_branch}
         </span>
       ),
@@ -573,7 +568,7 @@ export default function Systems() {
             ? [
                 {
                   label: deleteBlocked[r.id]
-                    ? t("systems.deleteBlocked", { n: deleteBlocked[r.id] })
+                    ? t("systems.deleteBlocked", { n: deleteBlocked[r.id], count: deleteBlocked[r.id] })
                     : t("common.delete"),
                   icon: <Trash2 />,
                   destructive: true,
@@ -786,10 +781,10 @@ export default function Systems() {
               ) : null}
 
               <div className="sm:col-span-2">
-                <div className="text-[13px] font-medium text-foreground">
+                <div className="text-[0.8125rem] font-medium text-foreground">
                   {t("systems.deployTitle")}
                 </div>
-                <p className="m-0 mt-1 text-[12px] text-muted-foreground">
+                <p className="m-0 mt-1 text-[0.75rem] text-muted-foreground">
                   {t("systems.deployHint")}
                 </p>
                 <div className="mt-2">
@@ -867,7 +862,7 @@ export default function Systems() {
                     </div>
                   </div>
                 ) : (
-                  <p className="mt-2 text-[12px] text-muted-foreground">
+                  <p className="mt-2 text-[0.75rem] text-muted-foreground">
                     {t("systems.deploySaveFirst")}
                   </p>
                 )}
@@ -1036,7 +1031,7 @@ export default function Systems() {
             {saveError ? (
               <div
                 role="alert"
-                className="mx-6 mb-2 flex items-start gap-2 rounded-lg border border-danger/30 bg-danger/5 px-3 py-2 text-[13px] text-danger"
+                className="mx-6 mb-2 flex items-start gap-2 rounded-lg border border-danger/30 bg-danger/5 px-3 py-2 text-[0.8125rem] text-danger"
               >
                 <AlertCircle className="mt-0.5 size-4 shrink-0" />
                 <span className="min-w-0 flex-1 break-words">{saveError}</span>

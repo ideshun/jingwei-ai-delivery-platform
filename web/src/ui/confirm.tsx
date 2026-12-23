@@ -37,7 +37,7 @@ export function ConfirmHost() {
               {opts.title}
             </h2>
             {opts.description ? (
-              <p className="mt-2 text-[13px] leading-relaxed text-muted-foreground">
+              <p className="mt-2 text-[0.8125rem] leading-relaxed text-muted-foreground">
                 {opts.description}
               </p>
             ) : null}

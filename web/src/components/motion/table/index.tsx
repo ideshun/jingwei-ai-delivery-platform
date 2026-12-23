@@ -41,7 +41,7 @@ const DEFAULT_ROOT_FONT_SIZE = 16;
  * lays a rem column out against that size and a floor computed from 16 would
  * fall short by the same factor.
  */
-function useRootFontSize() {
+export function useRootFontSize() {
   const [size, setSize] = useState(DEFAULT_ROOT_FONT_SIZE);
   useEffect(() => {
     const measured = Number.parseFloat(

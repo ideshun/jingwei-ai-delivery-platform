@@ -52,10 +52,7 @@ export function emptyEnvVarRow(uid = nextEnvVarUid()): EnvVarRow {
   };
 }
 
-export function envVarsToRows(
-  vars: QaVar[],
-  makeUid: () => string = nextEnvVarUid,
-): EnvVarRow[] {
+export function envVarsToRows(vars: QaVar[], makeUid: () => string = nextEnvVarUid): EnvVarRow[] {
   return vars.map((v) => ({
     uid: makeUid(),
     id: v.id ?? "",

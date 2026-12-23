@@ -4,7 +4,6 @@ import { useTranslation } from "react-i18next";
 import { Plus } from "lucide-react";
 import Page from "../../ui/Page";
 import DataTable, { type DataTableColumn } from "../../ui/DataTable";
-import Badge from "../../ui/Badge";
 import SearchSelect from "../../ui/SearchSelect";
 import { Button } from "../../components/motion/button/index";
 import { Input } from "../../components/motion/input";
@@ -18,7 +17,6 @@ import InlineError from "../../ui/InlineError";
 import EmptyState from "../../ui/EmptyState";
 import { qa, type QaFeature, type QaSystem } from "../../qa";
 import {
-  Hint,
   QueryState,
   QaNav,
   RefreshButton,
@@ -147,7 +145,7 @@ export default function QaFeatures() {
             {r.name}
           </Link>
           {r.description && (
-            <div className="max-w-[420px] truncate text-[12px] text-muted-foreground">
+            <div className="max-w-[420px] truncate text-[0.75rem] text-muted-foreground">
               {r.description}
             </div>
           )}
@@ -261,7 +259,7 @@ export default function QaFeatures() {
           placeholder={t("qa.features.search")}
           className="w-[220px]"
         />
-        <span className="ml-auto text-[12px] text-muted-foreground">
+        <span className="ml-auto text-[0.75rem] text-muted-foreground">
           {t("qa.projects.count", { n: rows.length })}
         </span>
       </Toolbar>
@@ -295,7 +293,7 @@ export default function QaFeatures() {
           >
             <h2 className="m-0 text-lg font-semibold text-foreground">{t("qa.feature.new")}</h2>
             <div>
-              <div className="mb-1 text-[12px] text-muted-foreground">
+              <div className="mb-1 text-[0.75rem] text-muted-foreground">
                 {t("qa.projects.colSystem")}
               </div>
               <SearchSelect
@@ -312,7 +310,7 @@ export default function QaFeatures() {
               autoFocus
             />
             <div>
-              <div className="mb-1 text-[12px] text-muted-foreground">
+              <div className="mb-1 text-[0.75rem] text-muted-foreground">
                 {t("qa.common.description")}
               </div>
               <Textarea

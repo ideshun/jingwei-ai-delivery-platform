@@ -58,7 +58,6 @@ import {
   type PlanReviewSummary,
   type Req,
   type StageFlowRef,
-  type StageLink,
   type St,
   type Sys,
   type Task,
@@ -130,7 +129,7 @@ function reviewResultText(review: PlanReviewSummary | null): string {
   if (review.status === "running") return i18n.t("workbench.planReview.running");
   if (review.status === "done")
     return (Number(review.blockers) || 0) > 0
-      ? i18n.t("workbench.planReview.blockers", { n: review.blockers })
+      ? i18n.t("workbench.planReview.blockers", { n: review.blockers, count: review.blockers })
       : i18n.t("workbench.planReview.passed");
   if (review.status === "failed") return i18n.t("workbench.planReview.failed");
   return i18n.t("workbench.planReview.incomplete");
@@ -444,15 +443,11 @@ function TaskStageCard({
 }) {
   const { t } = useTranslation();
   const openTask = () => (task.can_open ? ctx.onOpenTask(task) : toast.info(t("errors.denied")));
-  const openReq = () => (r.can_open ? ctx.onOpenReq(r) : toast.info(t("errors.denied")));
   const err = errorStage(task, r, sys) === stage ? task.error : null;
   const timeTitle = t("workbench.createdUpdated", {
     created: fullT(task.created_at),
     updated: fullT(task.updated_at),
   });
-  const sysOwners = Array.isArray(sys?.owners) ? sys.owners : [];
-  const reqOwners = Array.isArray(r.owners) ? r.owners : [];
-  const owners = sysOwners.length ? sysOwners : reqOwners;
 
   if (stage === "dev") {
     const failed = task.status === "failed" || task.outcome === "failed";
@@ -765,9 +760,6 @@ function StageCard({
     onClick: openReq,
     denied: !req.can_open,
   });
-  const sysOwners = Array.isArray(sys?.owners) ? sys.owners : [];
-  const reqOwners = Array.isArray(req.owners) ? req.owners : [];
-  const owners = sysOwners.length ? sysOwners : reqOwners;
 
   if (stage === "doc") {
     const doc = req.doc;
@@ -1821,7 +1813,6 @@ function layout(
   let top = LANE_HEAD_H + 8;
   rows.forEach((row, ri) => {
     const rework = row.find((d) => (d.datum as any).kind === "rework");
-    const historical = row.some((d) => !!(d.datum as any).historical);
     const hs = row.map((d) => heights[d.id] || 80);
     const reworkH = rework ? heights[rework.id] || 60 : 0;
     const rowH = Math.max(...hs);
@@ -2273,7 +2264,25 @@ export default function WorkbenchFlow({
     let ro: ResizeObserver | undefined;
     let detachPan: (() => void) | undefined;
     let hintTimer: number | undefined;
+    let io: IntersectionObserver | undefined;
+    let resolveVisible: (() => void) | undefined;
     (async () => {
+      // G6 整包约 1.4MB：画布滚进视口才动态 import，首屏/视口外不下载也不建图
+      await new Promise<void>((resolve) => {
+        if (typeof IntersectionObserver === "undefined") {
+          resolve();
+          return;
+        }
+        resolveVisible = resolve;
+        io = new IntersectionObserver((entries) => {
+          if (!entries.some((e) => e.isIntersecting)) return;
+          io?.disconnect();
+          io = undefined;
+          resolve();
+        });
+        io.observe(host);
+      });
+      if (disposed) return;
       const [{ Graph, ExtensionCategory, register }, { ReactNode }] = await Promise.all([
         import("@antv/g6"),
         import("@antv/g6-extension-react"),
@@ -2512,6 +2521,8 @@ export default function WorkbenchFlow({
 
     return () => {
       disposed = true;
+      io?.disconnect();
+      resolveVisible?.();
       ro?.disconnect();
       detachPan?.();
       window.clearTimeout(hintTimer);

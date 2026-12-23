@@ -368,7 +368,7 @@ export default function Requirements() {
       dataIndex: "code",
       width: 160,
       sortable: true,
-      render: (v) => <span className="font-mono text-[12px]">{v}</span>,
+      render: (v) => <span className="font-mono text-[0.75rem]">{v}</span>,
     },
     {
       title: t("requirements.colType"),
@@ -458,7 +458,7 @@ export default function Requirements() {
               setTagDraft(v || []);
               setTagging(r);
             }}
-            className="w-full truncate text-left text-[12px] text-muted-foreground transition-colors hover:text-foreground"
+            className="w-full truncate text-left text-[0.75rem] text-muted-foreground transition-colors hover:text-foreground"
           >
             {(v || []).join("、") || t("requirements.tagPlaceholder")}
           </button>
@@ -484,7 +484,7 @@ export default function Requirements() {
       title: t("requirements.colActions"),
       width: 128,
       render: (_, r) => (
-        <div className="flex items-center gap-2 text-[12px]">
+        <div className="flex items-center gap-2 text-[0.75rem]">
           {r.can_claim ? (
             <button
               type="button"
@@ -686,7 +686,7 @@ export default function Requirements() {
                 />
               </Field>
               {formLocked ? (
-                <div className="rounded-lg bg-muted px-3 py-2 text-[12px] text-muted-foreground">
+                <div className="rounded-lg bg-muted px-3 py-2 text-[0.75rem] text-muted-foreground">
                   {t("requirements.linkedLocked")}
                 </div>
               ) : (
@@ -723,7 +723,7 @@ export default function Requirements() {
                                   )
                                 }
                                 className={
-                                  "rounded-full border px-2.5 py-1 text-[11.5px] transition-colors " +
+                                  "rounded-full border px-2.5 py-1 text-[0.6875rem] transition-colors " +
                                   (on
                                     ? "border-primary/40 bg-primary/10 text-primary"
                                     : "border-border bg-card text-muted-foreground hover:border-primary/40 hover:text-foreground")
@@ -735,13 +735,13 @@ export default function Requirements() {
                           })}
                         </div>
                       ) : (
-                        <p className="m-0 text-[12px] text-muted-foreground">
+                        <p className="m-0 text-[0.75rem] text-muted-foreground">
                           {t("requirements.linkedNoMatch")}
                         </p>
                       )}
                     </div>
                   ) : (
-                    <p className="m-0 text-[12px] text-muted-foreground">
+                    <p className="m-0 text-[0.75rem] text-muted-foreground">
                       {t("requirements.linkedEmpty")}
                     </p>
                   )}
@@ -820,7 +820,7 @@ export default function Requirements() {
             <h2 className="m-0 text-lg font-semibold tracking-[-0.01em] text-foreground">
               {t("requirements.colTag")}
             </h2>
-            <p className="m-0 mt-1 font-mono text-[12px] text-muted-foreground">
+            <p className="m-0 mt-1 font-mono text-[0.75rem] text-muted-foreground">
               {tagging?.code}
             </p>
             <div className="mt-4">

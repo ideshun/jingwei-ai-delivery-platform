@@ -3,6 +3,7 @@ import { Link, useNavigate, useParams, useSearchParams } from "react-router-dom"
 import { useTranslation } from "react-i18next";
 import { ArrowLeft, Play, Trash2 } from "lucide-react";
 import Page from "../../ui/Page";
+import { mergeSearchParams } from "../../lib/searchParams";
 import DataTable, { type DataTableColumn } from "../../ui/DataTable";
 import Badge from "../../ui/Badge";
 import SearchSelect from "../../ui/SearchSelect";
@@ -29,7 +30,6 @@ import {
   Hint,
   Progress,
   QaNav,
-  QueryState,
   RefreshButton,
   ReqLink,
   StageBadge,
@@ -139,7 +139,7 @@ export default function QaTaskDetail() {
         `/api/tasks/${taskId}/run`,
         { method: "POST", body: JSON.stringify({}) },
       );
-      toast.success(t("qa.tasks.runStarted", { n: r.batches.length }));
+      toast.success(t("qa.tasks.runStarted", { n: r.batches.length, count: r.batches.length }));
       const bid = r.batches?.[0]?.batch_id || r.batch_id;
       if (bid) nav(`/qa/executions/${bid}`);
     } catch (e: any) {
@@ -178,7 +178,7 @@ export default function QaTaskDetail() {
           onRetry={() => task.reload()}
         />
         <div className="mt-3">
-          <Link to="/qa/tasks" className="text-[13px] text-primary hover:underline">
+          <Link to="/qa/tasks" className="text-[0.8125rem] text-primary hover:underline">
             {t("qa.taskDetail.back")}
           </Link>
         </div>
@@ -228,7 +228,7 @@ export default function QaTaskDetail() {
             {t("qa.common.delete")}
           </Button>
           <RefreshButton loading={task.loading} onClick={task.reload} />
-          <Link to="/qa/tasks" className="inline-flex items-center gap-1 text-[13px] text-primary hover:underline">
+          <Link to="/qa/tasks" className="inline-flex items-center gap-1 text-[0.8125rem] text-primary hover:underline">
             <ArrowLeft className="size-3.5" />
             {t("qa.taskDetail.back")}
           </Link>
@@ -237,10 +237,10 @@ export default function QaTaskDetail() {
     >
       <QaNav />
       {tk?.description && (
-        <div className="mb-3 text-[13px] text-muted-foreground">{tk.description}</div>
+        <div className="mb-3 text-[0.8125rem] text-muted-foreground">{tk.description}</div>
       )}
       {tk?.last_batch_id && (
-        <div className="mb-3 text-[12px] text-muted-foreground">
+        <div className="mb-3 text-[0.75rem] text-muted-foreground">
           {t("qa.taskDetail.lastBatch")}：
           <Link to={`/qa/executions/${tk.last_batch_id}`} className="text-primary hover:underline">
             {tk.last_batch_id.slice(0, 8)}
@@ -248,7 +248,13 @@ export default function QaTaskDetail() {
         </div>
       )}
 
-      <Tabs value={tab} onValueChange={(k) => setSp({ tab: k }, { replace: true })} variant="segment">
+      <Tabs
+        value={tab}
+        onValueChange={(k) =>
+          setSp((prev) => mergeSearchParams(prev, { tab: k === "cases" ? null : k }))
+        }
+        variant="segment"
+      >
         <TabsList className="mb-3">
           <TabsTrigger value="cases">{t("qa.taskDetail.tabCases")}</TabsTrigger>
           <TabsTrigger value="features">{t("qa.taskDetail.tabFeatures")}</TabsTrigger>
@@ -335,7 +341,7 @@ function CasesTab({ taskId }: { taskId: string }) {
       title: t("qa.taskDetail.colStage"),
       width: 90,
       render: (_v, c) => (
-        <span className="text-[12px]">
+        <span className="text-[0.75rem]">
           <StageBadge stage={c.effective_stage} />
         </span>
       ),
@@ -354,7 +360,7 @@ function CasesTab({ taskId }: { taskId: string }) {
   return (
     <>
       <Toolbar>
-        <span className="text-[12px] text-muted-foreground">
+        <span className="text-[0.75rem] text-muted-foreground">
           {t("qa.taskDetail.caseHint", { n: cases.data.length })}
         </span>
       </Toolbar>
@@ -458,7 +464,7 @@ function TaskBatchesTab({ task }: { task: QaTask }) {
     {
       title: t("qa.taskDetail.colStarted"),
       width: 140,
-      render: (_v, b) => <span className="text-[12px]">{fmtWhen(b.created_at)}</span>,
+      render: (_v, b) => <span className="text-[0.75rem]">{fmtWhen(b.created_at)}</span>,
     },
     {
       title: t("qa.batch.environment"),
@@ -478,7 +484,7 @@ function TaskBatchesTab({ task }: { task: QaTask }) {
     {
       title: t("qa.batch.duration"),
       width: 90,
-      render: (_v, b) => <span className="tabular-nums text-[12px]">{dur(b.duration_ms)}</span>,
+      render: (_v, b) => <span className="tabular-nums text-[0.75rem]">{dur(b.duration_ms)}</span>,
     },
     {
       title: t("qa.common.actions"),
@@ -487,7 +493,7 @@ function TaskBatchesTab({ task }: { task: QaTask }) {
         <Link
           to={`/qa/executions/${b.id}`}
           onClick={(e) => e.stopPropagation()}
-          className="text-[12px] text-primary hover:underline"
+          className="text-[0.75rem] text-primary hover:underline"
         >
           {t("qa.taskDetail.view")}
         </Link>
@@ -497,7 +503,7 @@ function TaskBatchesTab({ task }: { task: QaTask }) {
   return (
     <>
       <Toolbar>
-        <Link to={`/qa/executions?task_id=${task.id}`} className="text-[12px] text-primary hover:underline">
+        <Link to={`/qa/executions?task_id=${task.id}`} className="text-[0.75rem] text-primary hover:underline">
           {t("qa.taskDetail.allBatches")}
         </Link>
       </Toolbar>
@@ -607,7 +613,7 @@ function TaskFlowTab({ task }: { task: QaTask }) {
       <Card
         title={t("qa.taskDetail.flowTitle")}
         extra={
-          <Link to="/qa/flows" className="text-[12px] text-primary hover:underline">
+          <Link to="/qa/flows" className="text-[0.75rem] text-primary hover:underline">
             {t("qa.flows.title")}
           </Link>
         }
@@ -621,11 +627,11 @@ function TaskFlowTab({ task }: { task: QaTask }) {
               <li key={f.id} className="flex flex-wrap items-center gap-2 px-4 py-2.5">
                 <Link
                   to={`/qa/flows/${f.id}`}
-                  className="text-[13px] font-medium text-foreground hover:text-primary hover:underline"
+                  className="text-[0.8125rem] font-medium text-foreground hover:text-primary hover:underline"
                 >
                   {f.name}
                 </Link>
-                <span className="text-[12px] text-muted-foreground">
+                <span className="text-[0.75rem] text-muted-foreground">
                   {t("qa.taskDetail.flowNodes", { n: f.node_count, e: f.edge_count })}
                 </span>
                 <Button
@@ -732,7 +738,7 @@ function TaskTagsTab({ task }: { task: QaTask }) {
                 type="button"
                 onClick={() => toggle(tag.id)}
                 className={
-                  "rounded-full border px-3 py-1 text-[12px] transition-colors " +
+                  "rounded-full border px-3 py-1 text-[0.75rem] transition-colors " +
                   (on
                     ? "border-primary bg-primary/10 text-primary"
                     : "border-border text-muted-foreground hover:border-(--color-border-strong) hover:text-foreground")
@@ -831,7 +837,7 @@ function TaskScheduleTab({ taskId }: { taskId: string }) {
           onChange={setTimezone}
           classNames={{ field: "rounded-lg" }}
         />
-        <label className="flex items-center gap-2 text-[13px] text-foreground">
+        <label className="flex items-center gap-2 text-[0.8125rem] text-foreground">
           <Switch checked={enabled} onCheckedChange={setEnabled} />
           {t("qa.taskDetail.scheduleEnabled")}
         </label>
@@ -846,7 +852,7 @@ function TaskScheduleTab({ taskId }: { taskId: string }) {
           )}
         </div>
         {s && (
-          <div className="space-y-1 text-[12px] text-muted-foreground">
+          <div className="space-y-1 text-[0.75rem] text-muted-foreground">
             <div>
               {t("qa.taskDetail.nextRun")}：{fmtWhen(s.next_run_at)}
             </div>
@@ -936,7 +942,7 @@ function TaskSignoffTab({ taskId }: { taskId: string }) {
         ) : null}
         {actionError ? <InlineError message={actionError} /> : null}
         {s.signed && s.signoff ? (
-          <div className="space-y-1 text-[13px]">
+          <div className="space-y-1 text-[0.8125rem]">
             <div className="flex items-center gap-2">
               <Badge tone={s.stale ? "warning" : "success"}>
                 {s.stale ? t("qa.taskDetail.signedStale") : t("qa.taskDetail.signedOk")}
@@ -945,11 +951,11 @@ function TaskSignoffTab({ taskId }: { taskId: string }) {
                 {s.signoff.signed_by_name || "—"} · {fmtWhen(s.signoff.signed_at)}
               </span>
             </div>
-            <div className="text-[12px] text-muted-foreground">
+            <div className="text-[0.75rem] text-muted-foreground">
               {t("qa.taskDetail.signedCases", { n: s.signoff.case_count })} ·{" "}
               <span className="font-mono">{s.signoff.case_hash.slice(0, 12)}</span>
             </div>
-            {s.signoff.note && <div className="text-[12px] text-foreground">{s.signoff.note}</div>}
+            {s.signoff.note && <div className="text-[0.75rem] text-foreground">{s.signoff.note}</div>}
             {s.stale && <Hint tone="warning">{t("qa.taskDetail.staleHint")}</Hint>}
           </div>
         ) : (
@@ -970,7 +976,7 @@ function TaskSignoffTab({ taskId }: { taskId: string }) {
               {t("qa.taskDetail.revoke")}
             </Button>
           )}
-          <span className="text-[12px] text-muted-foreground">
+          <span className="text-[0.75rem] text-muted-foreground">
             {t("qa.taskDetail.caseCountNow", { n: s.current_case_count })}
           </span>
         </div>
@@ -1114,7 +1120,7 @@ function EditTaskModal({
           />
           <div className="grid grid-cols-2 gap-3">
             <div>
-              <div className="mb-1 text-[12px] text-muted-foreground">{t("qa.tasks.envLabel")}</div>
+              <div className="mb-1 text-[0.75rem] text-muted-foreground">{t("qa.tasks.envLabel")}</div>
               <SearchSelect
                 value={form.environment_name || null}
                 onChange={(v) => setForm({ ...form, environment_name: v == null ? "" : String(v) })}
@@ -1135,7 +1141,7 @@ function EditTaskModal({
             />
           </div>
           <div className="space-y-2 rounded-lg border border-border p-3">
-            <label className="flex items-center gap-2 text-[13px]">
+            <label className="flex items-center gap-2 text-[0.8125rem]">
               <Switch
                 checked={form.gate_enabled}
                 onCheckedChange={(v) => setForm({ ...form, gate_enabled: v })}
@@ -1153,7 +1159,7 @@ function EditTaskModal({
                   placeholder="0.9"
                   classNames={{ field: "rounded-lg" }}
                 />
-                <label className="flex h-9 items-center gap-2 text-[13px]">
+                <label className="flex h-9 items-center gap-2 text-[0.8125rem]">
                   <Switch
                     checked={form.gate_fail_on_p0}
                     onCheckedChange={(v) => setForm({ ...form, gate_fail_on_p0: v })}

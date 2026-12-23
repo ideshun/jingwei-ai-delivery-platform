@@ -292,7 +292,7 @@ export default function ProfileModal({
                 placeholder={t("profileModal.emailPlaceholder")}
                 classNames={{ field: "rounded-lg" }}
               />
-              <div className="grid gap-1.5 rounded-lg bg-muted/50 px-3 py-2 text-[13px]">
+              <div className="grid gap-1.5 rounded-lg bg-muted/50 px-3 py-2 text-[0.8125rem]">
                 <div className="flex justify-between gap-3">
                   <span className="text-muted-foreground">
                     {t("profileModal.loginLabel")}
@@ -375,7 +375,7 @@ export default function ProfileModal({
                 {testResult && (
                   <span
                     role="status"
-                    className={`text-[13px] ${
+                    className={`text-[0.8125rem] ${
                       testResult.ok ? "text-emerald-600" : "text-destructive"
                     }`}
                   >

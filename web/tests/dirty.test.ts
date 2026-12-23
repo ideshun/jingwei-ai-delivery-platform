@@ -8,7 +8,10 @@ test("isDeepEqual 比较嵌套对象与数组（表单 dirty 基线）", () => {
     tags: ["x", "y"],
     nested: { ids: [1, 2], enabled: true },
   };
-  assert.equal(isDeepEqual(base, { ...base, tags: ["x", "y"], nested: { ids: [1, 2], enabled: true } }), true);
+  assert.equal(
+    isDeepEqual(base, { ...base, tags: ["x", "y"], nested: { ids: [1, 2], enabled: true } }),
+    true,
+  );
   assert.equal(isDeepEqual(base, { ...base, name: "b" }), false);
   assert.equal(isDeepEqual(base, { ...base, tags: ["x"] }), false);
   assert.equal(isDeepEqual(base, { ...base, nested: { ids: [1, 3], enabled: true } }), false);

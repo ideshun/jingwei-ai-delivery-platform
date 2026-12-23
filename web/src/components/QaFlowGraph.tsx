@@ -125,12 +125,13 @@ export default function QaFlowGraph({
           <Zap className="size-3.5" />
           {t("qa.flows.autoLayout")}
         </Button>
-        <span className="text-[12px] text-muted-foreground">
+        <span className="text-[0.75rem] text-muted-foreground">
           {connectFrom
             ? t("qa.flows.connectHintActive")
             : t("qa.flows.connectHint")}
         </span>
       </div>
+      {/* eslint-disable-next-line jsx-a11y/click-events-have-key-events, jsx-a11y/no-static-element-interactions -- 画布空白点击仅取消连线，节点与连线自身可键盘操作 */}
       <div
         className="relative min-h-[360px] w-full overflow-auto rounded-lg border border-border bg-card"
         style={{
@@ -227,8 +228,8 @@ export default function QaFlowGraph({
                 aria-label={t("qa.flows.nodeAria", { name: node.name })}
                 aria-pressed={connectFrom ? selected : undefined}
                 className={cn(
-                  "absolute rounded-lg border bg-card px-2.5 py-2 shadow-sm outline-none focus-visible:ring-2 focus-visible:ring-ring",
-                  selected ? "border-primary ring-1 ring-primary/30" : "border-border",
+                  "absolute rounded-lg border bg-card px-2.5 py-2 shadow-sm outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-background",
+                  selected ? "border-primary ring-1 ring-primary" : "border-border",
                   disabled ? "" : "cursor-grab active:cursor-grabbing",
                 )}
                 style={{ left: node.x ?? 0, top: node.y ?? 0, width: NODE_W, minHeight: NODE_H }}
@@ -296,26 +297,26 @@ export default function QaFlowGraph({
                   }}
                 >
                   <div className="flex flex-wrap items-center gap-1.5">
-                    <span className="truncate text-[13px] font-medium text-foreground">
+                    <span className="truncate text-[0.8125rem] font-medium text-foreground">
                       {node.name}
                     </span>
                     {node.priority ? (
-                      <span className="rounded bg-muted px-1 text-[10px] text-muted-foreground">
+                      <span className="rounded bg-muted px-1 text-[0.625rem] text-muted-foreground">
                         {node.priority}
                       </span>
                     ) : null}
                     {node.condition ? (
-                      <span className="rounded bg-violet/10 px-1 text-[10px] text-violet">
+                      <span className="rounded bg-violet/10 px-1 text-[0.625rem] text-violet">
                         {t("qa.flows.conditionBadge")}
                       </span>
                     ) : null}
                     {(node.repeat_count ?? 1) > 1 ? (
-                      <span className="rounded bg-primary/10 px-1 text-[10px] text-primary">
+                      <span className="rounded bg-primary/10 px-1 text-[0.625rem] text-primary">
                         ×{node.repeat_count}
                       </span>
                     ) : null}
                   </div>
-                  <div className="mt-0.5 truncate text-[11px] text-muted-foreground">
+                  <div className="mt-0.5 truncate text-[0.6875rem] text-muted-foreground">
                     {node.feature_name || "—"}
                   </div>
                 </div>

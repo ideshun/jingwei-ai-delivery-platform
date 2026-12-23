@@ -321,7 +321,7 @@ export default function Projects() {
       sortable: true,
       render: (v) =>
         v ? (
-          <span className="inline-flex rounded-md bg-secondary px-1.5 py-0.5 font-mono text-[11px] text-foreground">
+          <span className="inline-flex rounded-md bg-secondary px-1.5 py-0.5 font-mono text-[0.6875rem] text-foreground">
             {v}
           </span>
         ) : (
@@ -335,7 +335,7 @@ export default function Projects() {
       sortable: true,
       render: (v) =>
         v ? (
-          <span className="font-mono text-[12px]">{v}</span>
+          <span className="font-mono text-[0.75rem]">{v}</span>
         ) : (
           <span className="text-muted-foreground">—</span>
         ),
@@ -357,7 +357,7 @@ export default function Projects() {
       key: "actions",
       width: 160,
       render: (_, r) => (
-        <div className="flex items-center gap-2 text-[12px]">
+        <div className="flex items-center gap-2 text-[0.75rem]">
           <button
             type="button"
             onClick={() => openEnvs(r)}
@@ -408,7 +408,7 @@ export default function Projects() {
         <span className="flex min-w-0 items-center gap-1.5">
           <span className="truncate">{r.name}</span>
           {r.is_default && (
-            <span className="shrink-0 rounded bg-secondary px-1.5 py-0.5 text-[11px] text-muted-foreground">
+            <span className="shrink-0 rounded bg-secondary px-1.5 py-0.5 text-[0.6875rem] text-muted-foreground">
               {t("qa.env.default")}
             </span>
           )}
@@ -419,7 +419,7 @@ export default function Projects() {
       key: "base_url",
       header: t("qa.env.baseUrl"),
       cell: (r) => (
-        <span className="truncate font-mono text-[12px]">{r.base_url || "—"}</span>
+        <span className="truncate font-mono text-[0.75rem]">{r.base_url || "—"}</span>
       ),
     },
     {
@@ -433,7 +433,7 @@ export default function Projects() {
       header: t("common.actions"),
       width: "180px",
       cell: (r) => (
-        <div className="flex items-center gap-2 text-[12px]">
+        <div className="flex items-center gap-2 text-[0.75rem]">
           <button
             type="button"
             onClick={() => openVars(r)}
@@ -832,10 +832,10 @@ export default function Projects() {
                       clearVarError(r.uid);
                     }}
                     disabled={!!r.id}
-                    classNames={{ field: "rounded-lg font-mono text-[12px]" }}
+                    classNames={{ field: "rounded-lg font-mono text-[0.75rem]" }}
                   />
                   {varErrors[r.uid] ? (
-                    <div role="alert" className="mt-1 text-[11px] leading-4 text-destructive">
+                    <div role="alert" className="mt-1 text-[0.6875rem] leading-4 text-destructive">
                       {t(ENV_VAR_KEY_ERROR_KEYS[varErrors[r.uid]])}
                     </div>
                   ) : null}
@@ -867,7 +867,7 @@ export default function Projects() {
                     setVarRows((rs) => rs.filter((x) => x.uid !== r.uid));
                     clearVarError(r.uid);
                   }}
-                  className="text-[12px] text-destructive hover:underline"
+                  className="text-[0.75rem] text-destructive hover:underline"
                 >
                   {t("common.delete")}
                 </button>

@@ -8,7 +8,7 @@ import { useGroup } from "../group";
 import { qa, type QaBatch, type QaFeature, type QaTask, type QaTaskList } from "../qa";
 import type { MsgKey } from "../i18n";
 import DataTable, { type DataTableColumn } from "../ui/DataTable";
-import Badge, { type BadgeTone } from "../ui/Badge";
+import Badge from "../ui/Badge";
 import SearchSelect from "../ui/SearchSelect";
 import MiniTable from "../ui/MiniTable";
 import { Field, useForm } from "../ui/form";
@@ -73,7 +73,7 @@ export default function QaTasks() {
   const { t } = useTranslation();
   const nav = useNavigate();
   const { groupId, projectId } = useGroup();
-  const [sp, setSp] = useSearchParams();
+  const [sp] = useSearchParams();
   const requirementId = sp.get("requirement_id");
   const [rows, setRows] = useState<QaTask[]>([]);
   const [total, setTotal] = useState(0);
@@ -260,7 +260,7 @@ export default function QaTasks() {
         `/api/tasks/${task.id}/run`,
         { method: "POST" },
       );
-      toast.success(t("qa.tasks.runStarted", { n: r.batches.length }));
+      toast.success(t("qa.tasks.runStarted", { n: r.batches.length, count: r.batches.length }));
       nav(`/qa/executions/${r.batch_id}`);
     } catch (e: any) {
       toast.error(e.message);
@@ -450,7 +450,7 @@ export default function QaTasks() {
       render: (_, r) =>
         r.last_run_at ? (
           <span className="flex flex-wrap items-center gap-1.5">
-            <span className="font-mono text-[12px]" title={timeTitle(r.last_run_at)}>
+            <span className="font-mono text-[0.75rem]" title={timeTitle(r.last_run_at)}>
               {fmtTime(r.last_run_at)}
             </span>
             {r.last_batch_status && <BatchStatus status={r.last_batch_status} />}
@@ -472,7 +472,7 @@ export default function QaTasks() {
       width: 150,
       sortable: true,
       render: (v) => (
-        <span className="font-mono text-[12px]" title={timeTitle(v)}>
+        <span className="font-mono text-[0.75rem]" title={timeTitle(v)}>
           {fmtTime(v)}
         </span>
       ),
@@ -481,7 +481,7 @@ export default function QaTasks() {
       title: t("qa.common.actions"),
       width: 150,
       render: (_, r) => (
-        <div className="flex flex-wrap items-center gap-2 text-[12px]">
+        <div className="flex flex-wrap items-center gap-2 text-[0.75rem]">
           <button
             type="button"
             onClick={() => runTask(r)}
@@ -567,14 +567,14 @@ export default function QaTasks() {
       key: "cases",
       header: t("qa.tasks.colCases"),
       width: "84px",
-      cell: (b) => <span className="font-mono text-[12px]">{b.passed}/{b.total}</span>,
+      cell: (b) => <span className="font-mono text-[0.75rem]">{b.passed}/{b.total}</span>,
     },
     {
       key: "created_at",
       header: t("qa.tasks.colCreated"),
       width: "150px",
       cell: (b) => (
-        <span className="font-mono text-[12px]" title={timeTitle(b.created_at)}>
+        <span className="font-mono text-[0.75rem]" title={timeTitle(b.created_at)}>
           {fmtTime(b.created_at)}
         </span>
       ),
@@ -600,7 +600,7 @@ export default function QaTasks() {
     >
       <QaNav />
       {requirementId && (
-        <div className="mb-3 flex items-center gap-2 text-[12px]">
+        <div className="mb-3 flex items-center gap-2 text-[0.75rem]">
           <Badge tone="info">{t("qa.tasks.reqFilter", { id: requirementId })}</Badge>
           <Link to="/qa/tasks" className="text-primary hover:underline">
             {t("qa.tasks.clearFilter")}
@@ -764,7 +764,7 @@ export default function QaTasks() {
                               <span className="flex w-full items-center justify-between gap-2">
                                 <span className="truncate">{feature.name}</span>
                                 {!feature.can_manage && (
-                                  <span className="shrink-0 text-[11px] text-muted-foreground">
+                                  <span className="shrink-0 text-[0.6875rem] text-muted-foreground">
                                     {t("qa.tasks.noPermission")}
                                   </span>
                                 )}
@@ -870,7 +870,7 @@ export default function QaTasks() {
                               <span className="flex w-full items-center justify-between gap-2">
                                 <span className="truncate">{feature.name}</span>
                                 {!feature.can_manage && (
-                                  <span className="shrink-0 text-[11px] text-muted-foreground">
+                                  <span className="shrink-0 text-[0.6875rem] text-muted-foreground">
                                     {t("qa.tasks.noPermission")}
                                   </span>
                                 )}

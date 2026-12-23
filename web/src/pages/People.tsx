@@ -5,7 +5,6 @@ import { api, isAdmin } from "../api";
 import ErrorState from "../ui/ErrorState";
 import InlineError from "../ui/InlineError";
 import EmptyState from "../ui/EmptyState";
-import type { MsgKey } from "../i18n";
 import { useGroup } from "../group";
 import { ROLES, roleLabel } from "../lib/roles";
 import { useAmEnabled } from "../am";
@@ -13,7 +12,7 @@ import Page from "../Page";
 import PersonAvatar from "../components/PersonAvatar";
 import AvatarPicker from "../components/AvatarPicker";
 import DataTable, { type DataTableColumn } from "../ui/DataTable";
-import Badge, { type BadgeTone } from "../ui/Badge";
+import Badge from "../ui/Badge";
 import EffortSelect from "../ui/EffortSelect";
 import AutoCompactSelect, { useAutoCompactHint } from "../ui/AutoCompactSelect";
 import { confirm } from "../ui/confirm";
@@ -312,14 +311,14 @@ export default function People() {
       dataIndex: "username",
       width: 105,
       sortable: true,
-      render: (v) => <span className="font-mono text-[12px]">{v || "—"}</span>,
+      render: (v) => <span className="font-mono text-[0.75rem]">{v || "—"}</span>,
     },
     {
       title: t("people.colGitlab"),
       dataIndex: "gitlab_username",
       width: 105,
       sortable: true,
-      render: (v) => <span className="font-mono text-[12px]">{v}</span>,
+      render: (v) => <span className="font-mono text-[0.75rem]">{v}</span>,
     },
     { title: t("people.colEmail"), dataIndex: "gitlab_email", width: 145, sortable: true },
     {
@@ -327,7 +326,7 @@ export default function People() {
       dataIndex: "octo_uid",
       width: 95,
       render: (v) =>
-        v ? <span className="font-mono text-[12px]">{v}</span> : (
+        v ? <span className="font-mono text-[0.75rem]">{v}</span> : (
           <Badge>{t("people.unbound")}</Badge>
         ),
     },
@@ -523,7 +522,7 @@ export default function People() {
                           {a.username}
                         </Badge>
                         <span
-                          className="min-w-0 flex-1 truncate font-mono text-[11px] text-muted-foreground"
+                          className="min-w-0 flex-1 truncate font-mono text-[0.6875rem] text-muted-foreground"
                           title={a.base_url}
                         >
                           {a.base_url}

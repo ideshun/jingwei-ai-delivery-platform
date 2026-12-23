@@ -34,9 +34,11 @@ async function copyToClipboard(text: string): Promise<boolean> {
 export default function CopyText({
   value,
   className,
+  onCopy,
 }: {
   value: string;
   className?: string;
+  onCopy?: () => void;
 }) {
   const { t } = useTranslation();
   const [copied, setCopied] = useState(false);
@@ -46,6 +48,7 @@ export default function CopyText({
     const ok = await copyToClipboard(value);
     if (ok) {
       setCopied(true);
+      onCopy?.();
       window.setTimeout(() => setCopied(false), 1500);
       return;
     }
@@ -70,7 +73,7 @@ export default function CopyText({
     >
       <code
         ref={codeRef}
-        className="min-w-0 flex-1 break-all font-mono text-[12px] leading-5 text-foreground"
+        className="min-w-0 flex-1 break-all font-mono text-[0.75rem] leading-5 text-foreground"
       >
         {value}
       </code>

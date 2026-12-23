@@ -6,7 +6,7 @@ import {
   type ReactNode,
 } from "react";
 import { useTranslation } from "react-i18next";
-import { Table, type SortState, type TableColumn } from "../components/motion/table";
+import { Table, useRootFontSize, type SortState, type TableColumn } from "../components/motion/table";
 import { Pagination } from "../components/motion/pagination";
 import {
   Popover,
@@ -85,6 +85,9 @@ export default function DataTable<T extends object>({
   fill = false,
 }: DataTableProps<T>) {
   const { t } = useTranslation();
+  const rootFontSize = useRootFontSize();
+  // 行高随根字号缩放（等价 rem 实测），用户调大浏览器字号时行高同步增长
+  const resolvedRowHeight = Math.max(1, Math.round(rowHeight * (rootFontSize / 16)));
   const [page, setPage] = useState(1);
   const [pageSize, setPageSize] = useState(() =>
     readStoredPageSize(pageSizeOptions, defaultPageSize),
@@ -315,7 +318,7 @@ export default function DataTable<T extends object>({
         data={pageRows}
         columns={tableColumns}
         getRowId={(row) => getRowId(row)}
-        rowHeight={rowHeight}
+        rowHeight={resolvedRowHeight}
         height={height}
         loading={loading && dataSource.length === 0}
         sort={sort}
@@ -394,7 +397,7 @@ export default function DataTable<T extends object>({
       {tip ? (
         <div
           role="tooltip"
-          className="pointer-events-none fixed z-[70] max-w-[300px] rounded-lg bg-foreground px-2.5 py-1.5 text-[11px] leading-4 break-words text-background shadow-lg"
+          className="pointer-events-none fixed z-[var(--z-popover)] max-w-[300px] rounded-lg bg-foreground px-2.5 py-1.5 text-[0.6875rem] leading-4 break-words text-background shadow-lg"
           style={{
             left: tip.x,
             top: tip.y,

@@ -1,7 +1,7 @@
 import { useCallback, useState } from "react";
 import { Plus, Trash2 } from "lucide-react";
 import { useTranslation } from "react-i18next";
-import { api, isAdmin } from "../api";
+import { api, apiBaseUrl, isAdmin } from "../api";
 import { usePolling } from "../hooks/usePolling";
 import ErrorState from "../ui/ErrorState";
 import InlineError from "../ui/InlineError";
@@ -11,7 +11,7 @@ import DataTable, { type DataTableColumn } from "../ui/DataTable";
 import Badge from "../ui/Badge";
 import CopyText from "../ui/CopyText";
 import { confirm } from "../ui/confirm";
-import { Field, useForm } from "../ui/form";
+import { useForm } from "../ui/form";
 import { toast } from "../ui/toast";
 import { Button } from "../components/motion/button/index";
 import {
@@ -37,6 +37,7 @@ export default function Nodes() {
   const [created, setCreated] = useState<{ token: string; name: string } | null>(
     null,
   );
+  const [tokenCopied, setTokenCopied] = useState(false);
   const form = useForm({ name: "" });
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
@@ -75,6 +76,7 @@ export default function Nodes() {
       });
       setOpen(false);
       load();
+      setTokenCopied(false);
       setCreated(d);
     } catch (e: any) {
       setSaveError(e?.message || t("common.saveFailed"));
@@ -105,7 +107,7 @@ export default function Nodes() {
       title: t("nodes.colName"),
       dataIndex: "name",
       sortable: true,
-      render: (v) => <span className="font-mono text-[12px]">{v}</span>,
+      render: (v) => <span className="font-mono text-[0.75rem]">{v}</span>,
     },
     {
       title: t("common.status"),
@@ -126,7 +128,7 @@ export default function Nodes() {
       sortable: true,
       render: (v) =>
         v ? (
-          <Tooltip content={t("nodes.runningTip", { n: v })}>
+          <Tooltip content={t("nodes.runningTip", { n: v, count: v })}>
             <span className="inline-flex">
               <Badge tone="info">{t("nodes.runningTag", { n: v })}</Badge>
             </span>
@@ -142,7 +144,7 @@ export default function Nodes() {
       sortable: true,
       render: (v) =>
         v ? (
-          <span className="font-mono text-[12px]" title={timeTitle(v)}>
+          <span className="font-mono text-[0.75rem]" title={timeTitle(v)}>
             {fmtTime(v)}
           </span>
         ) : (
@@ -165,6 +167,20 @@ export default function Nodes() {
         ) : null,
     },
   ];
+
+  const closeCreated = async () => {
+    if (!created) return;
+    if (!tokenCopied) {
+      const ok = await confirm({
+        title: t("nodes.closeUncopiedTitle"),
+        description: t("nodes.closeUncopiedDesc"),
+        confirmText: t("nodes.closeAnyway"),
+        danger: true,
+      });
+      if (!ok) return;
+    }
+    setCreated(null);
+  };
 
   return (
     <Page
@@ -293,7 +309,7 @@ export default function Nodes() {
       <CenterMorphModal
         open={!!created}
         onOpenChange={(next) => {
-          if (!next) setCreated(null);
+          if (!next) void closeCreated();
         }}
       >
         <CenterMorphModalContent
@@ -306,11 +322,16 @@ export default function Nodes() {
             </h2>
             {created ? (
               <div className="mt-4 flex flex-col gap-2">
-                <span className="text-[13px] text-muted-foreground">
+                <span className="text-[0.8125rem] text-muted-foreground">
                   {t("nodes.startCommand")}
                 </span>
                 <CopyText
-                  value={`VEGA_API_URL=http://<api地址>:8000 VEGA_RUNNER_TOKEN=${created.token} VEGA_RUNNER_NAME=${created.name} python -m vega.runner`}
+                  value={t("nodes.startCommandValue", {
+                    apiUrl: apiBaseUrl(),
+                    token: created.token,
+                    name: created.name,
+                  })}
+                  onCopy={() => setTokenCopied(true)}
                 />
               </div>
             ) : null}
@@ -318,7 +339,7 @@ export default function Nodes() {
               <Button
                 size="sm"
                 className="rounded-lg"
-                onClick={() => setCreated(null)}
+                onClick={() => void closeCreated()}
               >
                 {t("common.close")}
               </Button>

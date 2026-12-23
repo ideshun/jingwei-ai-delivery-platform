@@ -12,7 +12,9 @@ export function isDeepEqual(a: unknown, b: unknown): boolean {
     const ak = Object.keys(ao);
     const bk = Object.keys(bo);
     if (ak.length !== bk.length) return false;
-    return ak.every((key) => Object.prototype.hasOwnProperty.call(bo, key) && isDeepEqual(ao[key], bo[key]));
+    return ak.every(
+      (key) => Object.prototype.hasOwnProperty.call(bo, key) && isDeepEqual(ao[key], bo[key]),
+    );
   }
   return false;
 }

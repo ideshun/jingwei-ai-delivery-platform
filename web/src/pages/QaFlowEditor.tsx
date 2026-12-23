@@ -37,6 +37,7 @@ import QaFlowGraph from "../components/QaFlowGraph";
 import { dagLayers, type QaFlowNodeView } from "../lib/qaFlow";
 import DataTable, { type DataTableColumn } from "../ui/DataTable";
 import Badge from "../ui/Badge";
+import SearchSelect from "../ui/SearchSelect";
 import { toast } from "../ui/toast";
 import { confirm } from "../ui/confirm";
 import { Button } from "../components/motion/button/index";
@@ -616,7 +617,7 @@ export default function QaFlowEditor() {
           <button
             type="button"
             className={cn(
-              "flex items-center gap-1.5 rounded-md px-2.5 py-1.5 text-[12px] transition-colors",
+              "flex items-center gap-1.5 rounded-md px-2.5 py-1.5 text-[0.75rem] transition-colors",
               view === "graph" ? "bg-primary/10 text-primary" : "text-muted-foreground",
             )}
             onClick={() => setView("graph")}
@@ -627,7 +628,7 @@ export default function QaFlowEditor() {
           <button
             type="button"
             className={cn(
-              "flex items-center gap-1.5 rounded-md px-2.5 py-1.5 text-[12px] transition-colors",
+              "flex items-center gap-1.5 rounded-md px-2.5 py-1.5 text-[0.75rem] transition-colors",
               view === "table" ? "bg-primary/10 text-primary" : "text-muted-foreground",
             )}
             onClick={() => setView("table")}
@@ -667,7 +668,7 @@ export default function QaFlowEditor() {
         <CenterMorphModalContent ariaLabel={t("qa.flows.pickCases")} className="max-w-[720px]">
           <div className="flex max-h-[80vh] flex-col p-6">
             <h2 className="m-0 text-lg font-semibold text-foreground">{t("qa.flows.pickCases")}</h2>
-            <p className="mt-1 text-[12px] text-muted-foreground">{t("qa.flows.pickHint")}</p>
+            <p className="mt-1 text-[0.75rem] text-muted-foreground">{t("qa.flows.pickHint")}</p>
             <Input
               value={pickQuery}
               onChange={setPickQuery}
@@ -686,7 +687,7 @@ export default function QaFlowEditor() {
               ) : (
                 pickerGroups.map(([group, items]) => (
                   <div key={group} className="border-b border-border last:border-b-0">
-                    <div className="bg-muted/40 px-3 py-1.5 text-[11px] font-medium text-muted-foreground">
+                    <div className="bg-muted/40 px-3 py-1.5 text-[0.6875rem] font-medium text-muted-foreground">
                       {group}
                     </div>
                     {items.map((item) => {
@@ -708,7 +709,7 @@ export default function QaFlowEditor() {
                           />
                           <span className="min-w-0 flex-1 truncate">{item.name}</span>
                           {item.priority ? (
-                            <span className="text-[11px] text-muted-foreground">{item.priority}</span>
+                            <span className="text-[0.6875rem] text-muted-foreground">{item.priority}</span>
                           ) : null}
                         </label>
                       );
@@ -718,7 +719,7 @@ export default function QaFlowEditor() {
               )}
             </div>
             <div className="mt-4 flex items-center justify-between">
-              <span className="text-[12px] text-muted-foreground">
+              <span className="text-[0.75rem] text-muted-foreground">
                 {t("qa.flows.pickedCount", { n: picked.length })}
               </span>
               <div className="flex gap-2">
@@ -756,22 +757,25 @@ export default function QaFlowEditor() {
                   onChange={setVariable}
                   placeholder={t("qa.flows.conditionVarPlaceholder")}
                 />
-                <label className="flex flex-col gap-1.5">
-                  <span className="px-1 text-sm font-medium text-foreground">
-                    {t("qa.flows.conditionOp")}
-                  </span>
-                  <select
-                    value={op}
-                    onChange={(event) => setOp(event.target.value as QaFlowConditionOp)}
-                    className="h-9 rounded-lg border border-border bg-card px-2 text-sm outline-none focus-visible:border-primary"
+                <div className="flex flex-col gap-1.5">
+                  <label
+                    htmlFor="qa-flow-condition-op"
+                    className="px-1 text-sm font-medium text-foreground"
                   >
-                    {OPS.map((item) => (
-                      <option key={item.value} value={item.value}>
-                        {item.label}
-                      </option>
-                    ))}
-                  </select>
-                </label>
+                    {t("qa.flows.conditionOp")}
+                  </label>
+                  <SearchSelect
+                    id="qa-flow-condition-op"
+                    value={op}
+                    onChange={(v) =>
+                      setOp((v == null || v === "" ? "eq" : String(v)) as QaFlowConditionOp)
+                    }
+                    options={OPS.map((item) => ({ value: item.value, label: item.label }))}
+                    placeholder={t("qa.flows.conditionOp")}
+                    searchPlaceholder={t("common.search")}
+                    className="h-9 rounded-lg border border-border bg-card px-2 text-sm"
+                  />
+                </div>
               </div>
               <Input
                 label={t("qa.flows.conditionValue")}
@@ -845,7 +849,7 @@ export default function QaFlowEditor() {
             <h2 className="m-0 text-lg font-semibold text-foreground">
               {t("qa.flows.multiBatchesTitle")}
             </h2>
-            <p className="mt-1 text-[13px] text-muted-foreground">
+            <p className="mt-1 text-[0.8125rem] text-muted-foreground">
               {t("qa.flows.multiBatchesDesc", { n: runResult?.batches.length ?? 0 })}
             </p>
             <ul className="m-0 mt-4 flex list-none flex-col gap-2 p-0">
@@ -855,10 +859,10 @@ export default function QaFlowEditor() {
                   className="flex items-center justify-between gap-3 rounded-lg border border-border bg-card px-3 py-2"
                 >
                   <span className="flex min-w-0 items-center gap-2">
-                    <span className="truncate text-[13px] font-medium">
+                    <span className="truncate text-[0.8125rem] font-medium">
                       {envLabel(t, batch.environment_name)}
                     </span>
-                    <span className="font-mono text-[11px] text-muted-foreground">
+                    <span className="font-mono text-[0.6875rem] text-muted-foreground">
                       {batch.batch_id.slice(0, 8)}
                     </span>
                   </span>
@@ -924,7 +928,7 @@ export default function QaFlowEditor() {
                         {t("qa.flows.rollback")}
                       </Button>
                     </div>
-                    <div className="mt-1 flex flex-wrap gap-2 text-[11px] text-muted-foreground">
+                    <div className="mt-1 flex flex-wrap gap-2 text-[0.6875rem] text-muted-foreground">
                       <ChangeSourceBadge source={item.change_source} />
                       <span>
                         {item.node_count} {t("qa.flows.nodes")} / {item.edge_count}{" "}

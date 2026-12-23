@@ -23,7 +23,7 @@ export default function InlineError({
     <div
       role="alert"
       className={cn(
-        "flex items-start gap-2 rounded-lg border border-danger/30 bg-danger/5 px-3 py-2 text-[13px] leading-5 text-danger",
+        "flex items-start gap-2 rounded-lg border border-danger/30 bg-danger/5 px-3 py-2 text-[0.8125rem] leading-5 text-danger",
         className,
       )}
     >
@@ -33,7 +33,7 @@ export default function InlineError({
         <button
           type="button"
           onClick={onRetry}
-          className="shrink-0 rounded-md border border-danger/30 px-2 py-0.5 text-[12px] font-medium text-danger transition-colors hover:bg-danger/10"
+          className="shrink-0 rounded-md border border-danger/30 px-2 py-0.5 text-[0.75rem] font-medium text-danger transition-colors hover:bg-danger/10"
         >
           {retryLabel ?? t("common.retry")}
         </button>

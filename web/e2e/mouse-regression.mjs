@@ -35,9 +35,7 @@ function loadPlaywright() {
       // try next
     }
   }
-  throw new Error(
-    "未找到 playwright：请安装 playwright，或用 PLAYWRIGHT_MODULE 指向其模块入口",
-  );
+  throw new Error("未找到 playwright：请安装 playwright，或用 PLAYWRIGHT_MODULE 指向其模块入口");
 }
 
 const WEB = process.env.VEGA_WEB_URL || "http://127.0.0.1:5173";
@@ -64,18 +62,23 @@ function readDotEnv() {
   );
 }
 const dotenv = readDotEnv();
-const username = process.env.VEGA_E2E_USERNAME || dotenv.VEGA_ADMIN_USERNAME;
+let username = process.env.VEGA_E2E_USERNAME || dotenv.VEGA_ADMIN_USERNAME;
 const password = process.env.VEGA_E2E_PASSWORD || dotenv.VEGA_ADMIN_PASSWORD;
-if (!username || !password) {
-  throw new Error("缺少登录凭据：设置 VEGA_E2E_USERNAME / VEGA_E2E_PASSWORD 或仓库根 .env");
+// CI 无后端/凭据：显式 VEGA_E2E_MOCK=1 或未配置凭据时走本地 mock 登录态（不请求后端）。
+const mockAuth = process.env.VEGA_E2E_MOCK === "1" || !username || !password;
+let login;
+if (mockAuth) {
+  username = username || "e2e-admin";
+  login = { token: "mock-token", person_id: 1, is_admin: true };
+} else {
+  const loginRes = await fetch(`${WEB}/api/auth/login`, {
+    method: "POST",
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify({ username, password }),
+  });
+  if (!loginRes.ok) throw new Error(`登录失败（HTTP ${loginRes.status}）`);
+  login = await loginRes.json();
 }
-const loginRes = await fetch(`${WEB}/api/auth/login`, {
-  method: "POST",
-  headers: { "content-type": "application/json" },
-  body: JSON.stringify({ username, password }),
-});
-if (!loginRes.ok) throw new Error(`登录失败（HTTP ${loginRes.status}）`);
-const login = await loginRes.json();
 
 const PROJECTS = [
   { id: 1, code: "PA", name: "项目甲" },
@@ -119,7 +122,8 @@ const PEOPLE = [
 const { chromium } = loadPlaywright();
 let browser;
 try {
-  browser = await chromium.launch({ channel: "chrome", headless: true });
+  const channel = process.env.PLAYWRIGHT_CHANNEL ?? (process.env.CI ? undefined : "chrome");
+  browser = await chromium.launch({ ...(channel ? { channel } : {}), headless: true });
   const context = await browser.newContext({
     viewport: { width: 1440, height: 900 },
     locale: "zh-CN",
@@ -133,6 +137,27 @@ try {
     { tok: login.token, me: login.person_id, admin: login.is_admin },
   );
   const page = await context.newPage();
+  if (mockAuth) {
+    // Mock 模式兜底：未单测 mock 的壳层接口也返回安全形状，避免无后端时 401 踢回登录页。
+    await page.route(/\/api\//, (r) => {
+      const pathname = new URL(r.request().url()).pathname;
+      if (pathname === "/api/status")
+        return r.fulfill({
+          json: { runners: { online: 1, total: 1 }, queue: { running: 0, queued: 0 }, am: false },
+        });
+      if (pathname === "/api/llm/options")
+        return r.fulfill({
+          json: {
+            default_model: "mock-model",
+            default_context_window: 200000,
+            context_windows: {},
+          },
+        });
+      if (pathname === "/api/am/status" || pathname === "/api/integrations/ai-ball")
+        return r.fulfill({ json: { enabled: false } });
+      return r.fulfill({ json: {} });
+    });
+  }
   page.on("pageerror", (e) => errors.push(`pageerror: ${e.message}`));
   await page.route(/\/api\/projects(?:\?|$)/, (r) => r.fulfill({ json: PROJECTS }));
   await page.route(/\/api\/groups(?:\?|$)/, (r) => r.fulfill({ json: GROUPS }));
@@ -161,11 +186,15 @@ try {
     }),
   );
   await page.route(/\/api\/llm\/options(?:\?|$)/, (r) =>
-    r.fulfill({ json: { default_model: "mock-model", default_context_window: 200000, context_windows: {} } }),
+    r.fulfill({
+      json: { default_model: "mock-model", default_context_window: 200000, context_windows: {} },
+    }),
   );
 
   const visibleContent = () =>
-    page.locator('[data-combobox-content][aria-hidden="false"], [data-multi-select-content][aria-hidden="false"]');
+    page.locator(
+      '[data-combobox-content][aria-hidden="false"], [data-multi-select-content][aria-hidden="false"]',
+    );
   const clickOption = async (text) => {
     const options = visibleContent().locator('[role="option"]');
     const target = options.filter({ hasText: text }).first();
@@ -237,7 +266,9 @@ try {
   // Workbench 页内 SearchSelect 点击选择 + 清除
   const pageSystemCombo = page.getByPlaceholder("系统", { exact: true });
   await openCombo(pageSystemCombo);
-  const workbenchSystemOptions = await visibleContent().locator('[role="option"]').allTextContents();
+  const workbenchSystemOptions = await visibleContent()
+    .locator('[role="option"]')
+    .allTextContents();
   check(
     "Workbench 页面系统下拉列出壳层系统",
     workbenchSystemOptions.some((t) => t.includes("sys-C1")) &&
@@ -265,7 +296,9 @@ try {
     const portal = document.querySelector("[data-popover-portal]");
     const active = document.activeElement;
     return {
-      triggerExpanded: document.querySelector('header button[aria-haspopup="dialog"]')?.getAttribute("aria-expanded"),
+      triggerExpanded: document
+        .querySelector('header button[aria-haspopup="dialog"]')
+        ?.getAttribute("aria-expanded"),
       inPortal: Boolean(portal && active && portal.contains(active)),
       text: active?.textContent?.trim() ?? "",
       tag: active?.tagName,
@@ -273,14 +306,19 @@ try {
   });
   check(
     "Popover 打开后焦点进入面板首个可聚焦元素",
-    popoverFocus.inPortal && popoverFocus.tag === "BUTTON" && popoverFocus.text.includes("个人设置"),
+    popoverFocus.inPortal &&
+      popoverFocus.tag === "BUTTON" &&
+      popoverFocus.text.includes("个人设置"),
     JSON.stringify(popoverFocus),
   );
   await page.keyboard.press("Escape");
   await page.waitForTimeout(300);
   const popoverAfterEsc = await page.evaluate(() => ({
-    expanded: document.querySelector('header button[aria-haspopup="dialog"]')?.getAttribute("aria-expanded"),
-    activeIsTrigger: document.activeElement === document.querySelector('header button[aria-haspopup="dialog"]'),
+    expanded: document
+      .querySelector('header button[aria-haspopup="dialog"]')
+      ?.getAttribute("aria-expanded"),
+    activeIsTrigger:
+      document.activeElement === document.querySelector('header button[aria-haspopup="dialog"]'),
   }));
   check(
     "Popover Esc 只关气泡并把焦点还给触发器",
@@ -315,7 +353,11 @@ try {
   let modal = page.locator('[role="dialog"]').filter({ hasText: "新建人员" }).last();
   check("新建人员弹窗打开（鼠标点击）", await modal.isVisible());
 
-  const effortFor = await modal.locator("label").filter({ hasText: /^思考等级$/ }).first().getAttribute("for");
+  const effortFor = await modal
+    .locator("label")
+    .filter({ hasText: /^思考等级$/ })
+    .first()
+    .getAttribute("for");
   const effortInput = modal.locator(`input[id="${effortFor}"]`);
   await openCombo(effortInput);
   await clickOption("高（high · claude 默认）");
@@ -330,25 +372,34 @@ try {
     (await effortInput.inputValue()) === "未设置（继承研发组，最终跟随模型默认）",
   );
 
-  const rolesFor = await modal.locator("label").filter({ hasText: /^角色$/ }).first().getAttribute("for");
+  const rolesFor = await modal
+    .locator("label")
+    .filter({ hasText: /^角色$/ })
+    .first()
+    .getAttribute("for");
   const rolesInput = modal.locator(`input[id="${rolesFor}"]`);
   await openCombo(rolesInput);
   await clickOption("开发");
   check(
     "MultiSelect 点击选中「开发」出现 chip",
-    (await modal.locator('[data-multi-select-remove]').count()) === 1 &&
-      (await modal.locator('[data-multi-select-remove]').first().getAttribute("aria-label")) === "Remove 开发",
+    (await modal.locator("[data-multi-select-remove]").count()) === 1 &&
+      (await modal.locator("[data-multi-select-remove]").first().getAttribute("aria-label")) ===
+        "Remove 开发",
   );
   await clickOption("测试");
-  check("MultiSelect 继续点击多选「测试」", (await modal.locator('[data-multi-select-remove]').count()) === 2);
+  check(
+    "MultiSelect 继续点击多选「测试」",
+    (await modal.locator("[data-multi-select-remove]").count()) === 2,
+  );
   await page.keyboard.press("Escape");
   await page.waitForTimeout(150);
   await modal.locator('[data-multi-select-remove][aria-label="Remove 开发"]').click();
   await page.waitForTimeout(200);
   check(
     "MultiSelect 点击 chip 移除按钮删除「开发」",
-    (await modal.locator('[data-multi-select-remove]').count()) === 1 &&
-      (await modal.locator('[data-multi-select-remove]').first().getAttribute("aria-label")) === "Remove 测试",
+    (await modal.locator("[data-multi-select-remove]").count()) === 1 &&
+      (await modal.locator("[data-multi-select-remove]").first().getAttribute("aria-label")) ===
+        "Remove 测试",
   );
   check("移除后弹窗仍在且未触发 dirty 确认", await modal.isVisible());
 
@@ -358,11 +409,20 @@ try {
   await page.getByRole("button", { name: "新建系统" }).click();
   await page.waitForTimeout(650);
   modal = page.locator('[role="dialog"]').filter({ hasText: "新建系统" }).last();
-  // 打开弹窗时焦点陷阱会聚焦首个控件（研发组下拉）并展开，先 Esc 收起
-  await page.keyboard.press("Escape");
-  await page.waitForTimeout(150);
+  // 首焦点落在已 autoFocus 的 GitLab 项目输入框时没有展开下拉，盲按 Esc 会直接关掉模态；
+  // 仅在焦点控件确实展开下拉时才 Esc 收起（专项 C 后下拉内嵌 trigger，aria-expanded 在焦点 input 上）。
+  if (
+    (await page.evaluate(() => document.activeElement?.getAttribute("aria-expanded"))) === "true"
+  ) {
+    await page.keyboard.press("Escape");
+    await page.waitForTimeout(150);
+  }
 
-  const teamFor = await modal.locator("label").filter({ hasText: /agent-memory 团队/ }).first().getAttribute("for");
+  const teamFor = await modal
+    .locator("label")
+    .filter({ hasText: /agent-memory 团队/ })
+    .first()
+    .getAttribute("for");
   const teamInput = modal.locator(`input[id="${teamFor}"]`);
   await openCombo(teamInput);
   await page.waitForTimeout(250);
@@ -373,12 +433,13 @@ try {
     JSON.stringify(teamOptions),
   );
   await clickOption("团队一");
-  check(
-    "AmSelect 点击选择团队一",
-    (await teamInput.inputValue()).includes("团队一"),
-  );
+  check("AmSelect 点击选择团队一", (await teamInput.inputValue()).includes("团队一"));
 
-  const agentFor = await modal.locator("label").filter({ hasText: /agent-memory 专家/ }).first().getAttribute("for");
+  const agentFor = await modal
+    .locator("label")
+    .filter({ hasText: /agent-memory 专家/ })
+    .first()
+    .getAttribute("for");
   const agentInput = modal.locator(`input[id="${agentFor}"]`);
   await openCombo(agentInput);
   await page.waitForTimeout(300);
@@ -408,5 +469,7 @@ const out = {
   at: new Date().toISOString(),
 };
 if (process.env.E2E_OUT) fs.writeFileSync(process.env.E2E_OUT, JSON.stringify(out, null, 2));
-console.log(`\n${out.ok ? "OK" : "FAILED"}: ${checks.filter((c) => c.ok).length}/${checks.length} checks`);
+console.log(
+  `\n${out.ok ? "OK" : "FAILED"}: ${checks.filter((c) => c.ok).length}/${checks.length} checks`,
+);
 if (!out.ok) process.exitCode = 1;

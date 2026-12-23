@@ -274,20 +274,20 @@ export default function Workbench() {
                       onClick={() =>
                         r.can_open ? nav(`/reqs/${r.id}`) : toast.info(t("errors.denied"))
                       }
-                      className="min-w-0 truncate text-left text-[13px] font-medium text-foreground hover:underline"
+                      className="min-w-0 truncate text-left text-[0.8125rem] font-medium text-foreground hover:underline"
                     >
                       {r.title || r.code}
                     </button>
-                    <span className="font-mono text-[11px] text-muted-foreground">{r.code}</span>
+                    <span className="font-mono text-[0.6875rem] text-muted-foreground">{r.code}</span>
                     <Badge>{REQ_STATUS_LABEL[r.status] ? t(REQ_STATUS_LABEL[r.status]) : r.status}</Badge>
-                    <span className="ml-auto text-[11.5px] text-muted-foreground">
-                      {r.system_name} · {t("workbench.taskCount", { n: r.tasks.length })}
+                    <span className="ml-auto text-[0.6875rem] text-muted-foreground">
+                      {r.system_name} · {t("workbench.taskCount", { n: r.tasks.length, count: r.tasks.length })}
                     </span>
                   </div>
                   {r.tasks.length > 0 ? (
                     <ul className="m-0 mt-2 flex list-none flex-col gap-1 border-t border-border pt-2 p-0">
                       {r.tasks.map((task) => (
-                        <li key={task.id} className="flex flex-wrap items-center gap-2 text-[12px]">
+                        <li key={task.id} className="flex flex-wrap items-center gap-2 text-[0.75rem]">
                           <button
                             type="button"
                             onClick={() =>
@@ -299,7 +299,7 @@ export default function Workbench() {
                           >
                             {task.title || task.code}
                           </button>
-                          <span className="font-mono text-[11px] text-muted-foreground">{task.code}</span>
+                          <span className="font-mono text-[0.6875rem] text-muted-foreground">{task.code}</span>
                           <span className="text-muted-foreground">
                             {TASK_STATUS_LABEL[task.status] ? t(TASK_STATUS_LABEL[task.status]) : task.status}
                           </span>

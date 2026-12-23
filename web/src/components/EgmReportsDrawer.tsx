@@ -202,17 +202,17 @@ export default function EgmReportsDrawer({
           </div>
         </div>
 
-        <div className="flex flex-wrap items-baseline justify-between gap-x-4 gap-y-1 border-b border-border px-5 py-2 text-[12px] tabular-nums text-muted-foreground">
+        <div className="flex flex-wrap items-baseline justify-between gap-x-4 gap-y-1 border-b border-border px-5 py-2 text-[0.75rem] tabular-nums text-muted-foreground">
           <div className="flex flex-wrap items-baseline gap-x-4 gap-y-1">
             <span>{t("systems.egm.total", { n: reports.length })}</span>
             <span>
-              <b className="text-[14px] font-semibold text-success">{count("done")}</b>{" "}
+              <b className="text-[0.875rem] font-semibold text-success">{count("done")}</b>{" "}
               {t("systems.egm.done")}
             </span>
             <span>
               <b
                 className={cn(
-                  "text-[14px] font-semibold",
+                  "text-[0.875rem] font-semibold",
                   count("failed") ? "text-danger" : "text-foreground",
                 )}
               >
@@ -222,7 +222,7 @@ export default function EgmReportsDrawer({
             </span>
             {count("running") ? (
               <span>
-                <b className="text-[14px] font-semibold text-primary">{count("running")}</b>{" "}
+                <b className="text-[0.875rem] font-semibold text-primary">{count("running")}</b>{" "}
                 {t("systems.egm.running")}
               </span>
             ) : null}
@@ -231,7 +231,7 @@ export default function EgmReportsDrawer({
             type="button"
             disabled={reports.length === 0}
             onClick={clearAll}
-            className="text-[12px] text-destructive transition-colors hover:text-destructive/80 disabled:pointer-events-none disabled:opacity-40"
+            className="text-[0.75rem] text-destructive transition-colors hover:text-destructive/80 disabled:pointer-events-none disabled:opacity-40"
           >
             {t("systems.egm.clearAll")}
           </button>
@@ -265,12 +265,12 @@ export default function EgmReportsDrawer({
                   >
                     <span className="flex items-center gap-2">
                       <span className={cn("size-1.5 shrink-0 rounded-full", st?.dot ?? "bg-muted-foreground")} />
-                      <span className="text-[13px] font-medium">{kindLabel(r.kind)}</span>
-                      <span className="ml-auto text-[11px] tabular-nums text-muted-foreground">
+                      <span className="text-[0.8125rem] font-medium">{kindLabel(r.kind)}</span>
+                      <span className="ml-auto text-[0.6875rem] tabular-nums text-muted-foreground">
                         {fmtTime(r.created_at)}
                       </span>
                     </span>
-                    <span className="pl-3.5 text-[11px] text-muted-foreground">
+                    <span className="pl-3.5 text-[0.6875rem] text-muted-foreground">
                       {st ? t(st.text) : r.status}
                     </span>
                   </button>
@@ -330,7 +330,7 @@ export default function EgmReportsDrawer({
                     type="button"
                     disabled={current.status === "running"}
                     onClick={() => removeOne(current)}
-                    className="shrink-0 text-[12px] text-destructive transition-colors hover:text-destructive/80 disabled:pointer-events-none disabled:opacity-40"
+                    className="shrink-0 text-[0.75rem] text-destructive transition-colors hover:text-destructive/80 disabled:pointer-events-none disabled:opacity-40"
                   >
                     {t("systems.egm.deleteOne")}
                   </button>
@@ -343,7 +343,7 @@ export default function EgmReportsDrawer({
                       {t("systems.egm.runningHint")}
                     </div>
                   ) : current.status === "failed" ? (
-                    <div className="whitespace-pre-wrap rounded-xl border border-danger/30 bg-danger/5 px-4 py-3 font-mono text-[12px] leading-relaxed text-danger">
+                    <div className="whitespace-pre-wrap rounded-xl border border-danger/30 bg-danger/5 px-4 py-3 font-mono text-[0.75rem] leading-relaxed text-danger">
                       {current.report_md || t("systems.noContent")}
                     </div>
                   ) : current.report_md ? (

@@ -25,6 +25,7 @@ import { useFocusTrap } from "@/lib/hooks/use-focus-trap";
 import { PresenceGate } from "@/lib/presence-gate";
 import { cn } from "@/lib/utils";
 import { confirmDiscard } from "../../lib/dirty";
+import { lockBodyScroll } from "@/lib/scrollLock";
 
 type CenterMorphModalContextValue = {
   open: boolean;
@@ -226,13 +227,7 @@ export function CenterMorphModalContent({
 
   useEffect(() => {
     if (!context.open) return;
-
-    const previousOverflow = document.body.style.overflow;
-    document.body.style.overflow = "hidden";
-
-    return () => {
-      document.body.style.overflow = previousOverflow;
-    };
+    return lockBodyScroll();
   }, [context.open]);
 
   if (!mounted) return null;
@@ -258,7 +253,7 @@ export function CenterMorphModalContent({
                 }}
                 onClick={() => context.setOpen(false)}
                 className={cn(
-                  "pointer-events-auto fixed inset-0 z-[100] h-full w-full cursor-default bg-background/10 backdrop-blur-sm",
+                  "pointer-events-auto fixed inset-0 z-[var(--z-modal)] h-full w-full cursor-default bg-background/10 backdrop-blur-sm",
                   backdropClassName,
                 )}
               />
@@ -268,7 +263,7 @@ export function CenterMorphModalContent({
                   events, so it carries `inert` alone. */}
               <div
                 inert={!isPresent}
-                className="pointer-events-none fixed inset-4 z-[100] flex items-center justify-center overflow-y-auto drop-shadow-2xl"
+                className="pointer-events-none fixed inset-4 z-[var(--z-modal)] flex items-center justify-center overflow-y-auto drop-shadow-2xl"
               >
                 {/* Drop-shadow reads the clipped child's alpha, so depth follows the
                     unfolding silhouette without introducing another panel layer. */}
@@ -336,7 +331,7 @@ export function CenterMorphModalContent({
                           duration: reduce ? 0.12 : 0.2,
                           ease: EASE_OUT,
                         }}
-                        className="absolute right-4 top-4 inline-flex h-8 w-8 items-center justify-center rounded-full bg-foreground/[0.05] text-muted-foreground transition-colors hover:bg-foreground/[0.08] hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                        className="absolute right-4 top-4 inline-flex h-8 w-8 items-center justify-center rounded-full bg-foreground/[0.05] text-muted-foreground transition-colors hover:bg-foreground/[0.08] hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-background"
                       >
                         <X className="h-4 w-4" aria-hidden="true" />
                       </motion.button>

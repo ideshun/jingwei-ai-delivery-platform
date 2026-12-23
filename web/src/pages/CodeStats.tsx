@@ -124,7 +124,7 @@ function TrendChart({ days }: { days: Day[] }) {
             transform: y(hd.commits) > 76 ? undefined : "translate(-50%, 0)",
           }}
         >
-          <b>{t("codeStats.commitsCount", { n: hd.commits })}</b>
+          <b>{t("codeStats.commitsCount", { n: hd.commits, count: hd.commits })}</b>
           <span>
             {hd.date} · +{hd.additions}/-{hd.deletions}
           </span>
@@ -155,7 +155,6 @@ function RankBars({
   medal?: boolean;
 }) {
   const { t } = useTranslation();
-  const unitText = unit ?? t("codeStats.unitCommits");
   const rows = (Array.isArray(items) ? items : [])
     .filter(Boolean)
     .map((it) => ({
@@ -168,7 +167,9 @@ function RankBars({
   const max = Math.max(1, ...rows.map((i) => i.value));
   return (
     <div className={wide ? "cs-bars cs-bars-wide" : "cs-bars"}>
-      {rows.map((it, i) => (
+      {rows.map((it, i) => {
+        const unitText = unit ?? t("codeStats.unitCommits", { count: it.value });
+        return (
         <div className="cs-bar-row" key={`${it.label}:${i}`}>
           <span className="cs-bar-name">
             <Tooltip content={it.label}>
@@ -191,7 +192,8 @@ function RankBars({
             {fmt ? fmt(it.value) : it.value}
           </span>
         </div>
-      ))}
+        );
+      })}
     </div>
   );
 }
@@ -285,7 +287,14 @@ export default function CodeStats({ groupId, projectId }: { groupId?: number; pr
     setPulling(true);
     try {
       const d = await api<any>(`/api/code-stats/collect?${p}`, { method: "POST" });
-      toast.success(t("codeStats.collected", { days: d?.days ?? 0, rows: d?.rows ?? 0, files: d?.files ?? 0 }));
+      toast.success(
+        t("codeStats.collected", {
+          days: d?.days ?? 0,
+          rows: d?.rows ?? 0,
+          files: d?.files ?? 0,
+          count: d?.days ?? 0,
+        }),
+      );
       setTick((t) => t + 1);
     } catch (e: any) {
       toast.error(e.message);
@@ -345,7 +354,7 @@ export default function CodeStats({ groupId, projectId }: { groupId?: number; pr
           </Button>
         )}
         {data && (
-          <span className="text-[12px] text-muted-foreground">
+          <span className="text-[0.75rem] text-muted-foreground">
             {data.start} ~ {data.end}
             {(data.totals?.commits ?? 0) === 0 && t("codeStats.noDataHint")}
           </span>

@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from "react";
+import { useSearchParams } from "react-router-dom";
 import { useTranslation } from "react-i18next";
 import {
   Database,
@@ -58,6 +59,7 @@ import { Tabs, TabsContent, TabsList, TabsTrigger } from "../components/motion/t
 import DataTable, { type DataTableColumn } from "../ui/DataTable";
 import Badge from "../ui/Badge";
 import { fmtTime, timeTitle } from "../lib/time";
+import { mergeSearchParams } from "../lib/searchParams";
 import SearchSelect from "../ui/SearchSelect";
 import { Field, URL_PATTERN } from "../ui/form";
 import Textarea from "../ui/Textarea";
@@ -97,12 +99,20 @@ function Unsupported({ hint }: { hint: string }) {
 export default function QaProjectSettings() {
   const { t } = useTranslation();
   const { projects, projectId, setProjectId } = useGroup();
-  const [tab, setTab] = useState("model");
+  const [search, setSearch] = useSearchParams();
+  const tabParam = search.get("tab");
+  const tab =
+    tabParam === "env" || tabParam === "ds" || tabParam === "file" || tabParam === "openapi"
+      ? tabParam
+      : "model";
+  const setTab = (next: string) => {
+    setSearch((prev) => mergeSearchParams(prev, { tab: next === "model" ? null : next }));
+  };
 
   return (
     <Page title={t("qa.settings.title")} desc={t("qa.settings.desc")}>
       <div className="mb-3 flex flex-wrap items-center gap-2">
-        <span className="text-[12px] text-muted-foreground">{t("qa.flows.project")}</span>
+        <span className="text-[0.75rem] text-muted-foreground">{t("qa.flows.project")}</span>
         <SearchSelect
           value={projectId}
           onChange={(value) => setProjectId(value == null ? null : Number(value))}
@@ -363,7 +373,7 @@ function ModelTab({ projectId }: { projectId: number }) {
         <h3 className="m-0 text-sm font-semibold text-foreground">
           {t("qa.settings.modelStatus")}
         </h3>
-        <dl className="mt-3 grid grid-cols-[auto_1fr] gap-x-3 gap-y-2 text-[12px]">
+        <dl className="mt-3 grid grid-cols-[auto_1fr] gap-x-3 gap-y-2 text-[0.75rem]">
           <dt className="text-muted-foreground">{t("qa.common.status")}</dt>
           <dd className="m-0">
             <Badge tone={config?.configured ? "success" : "warning"}>
@@ -380,7 +390,7 @@ function ModelTab({ projectId }: { projectId: number }) {
               "—"
             )}
             {config?.model_health?.message ? (
-              <div className="mt-1 text-[11px] text-muted-foreground">
+              <div className="mt-1 text-[0.6875rem] text-muted-foreground">
                 {config.model_health.message}
               </div>
             ) : null}
@@ -578,7 +588,7 @@ function EnvTab({ projectId }: { projectId: number }) {
           <span className="truncate font-medium">{value}</span>
           {row.is_default ? <Badge tone="info">{t("qa.settings.default")}</Badge> : null}
           {row.code && row.code !== row.name ? (
-            <span className="font-mono text-[11px] text-muted-foreground">{row.code}</span>
+            <span className="font-mono text-[0.6875rem] text-muted-foreground">{row.code}</span>
           ) : null}
         </span>
       ),
@@ -587,7 +597,7 @@ function EnvTab({ projectId }: { projectId: number }) {
       title: t("qa.settings.baseUrl"),
       dataIndex: "base_url",
       render: (value) => (
-        <span className="truncate font-mono text-[11px] text-muted-foreground">
+        <span className="truncate font-mono text-[0.6875rem] text-muted-foreground">
           {value || "—"}
         </span>
       ),
@@ -601,7 +611,7 @@ function EnvTab({ projectId }: { projectId: number }) {
       title: t("qa.settings.probe"),
       width: 220,
       render: (_, row) => (
-        <span className="truncate text-[11px] text-muted-foreground">
+        <span className="truncate text-[0.6875rem] text-muted-foreground">
           {probe[row.id] ||
             (row.health_message
               ? `${row.health_ok ? "✓" : "✗"} ${row.health_message}`
@@ -712,7 +722,7 @@ function EnvTab({ projectId }: { projectId: number }) {
                 }}
                 placeholder="https://staging.example.com"
               />
-              <p className="text-[11px] text-muted-foreground">
+              <p className="text-[0.6875rem] text-muted-foreground">
                 {t("qa.settings.envCompatHint")}
               </p>
             </div>
@@ -750,7 +760,7 @@ function EnvTab({ projectId }: { projectId: number }) {
             </Button>
           </div>
           <div className="flex-1 overflow-y-auto px-5 py-4">
-            <p className="mb-3 text-[12px] text-muted-foreground">
+            <p className="mb-3 text-[0.75rem] text-muted-foreground">
               {t("qa.settings.varsHint")}
             </p>
             <div className="flex flex-col gap-2">
@@ -770,7 +780,7 @@ function EnvTab({ projectId }: { projectId: number }) {
                       placeholder={t("qa.settings.varKey")}
                     />
                     {varErrors[row.uid] ? (
-                      <div role="alert" className="mt-1 text-[11px] leading-4 text-destructive">
+                      <div role="alert" className="mt-1 text-[0.6875rem] leading-4 text-destructive">
                         {t(ENV_VAR_KEY_ERROR_KEYS[varErrors[row.uid]])}
                       </div>
                     ) : null}
@@ -1053,7 +1063,7 @@ function DataSourceTab({ projectId }: { projectId: number }) {
       title: t("qa.settings.dsHost"),
       dataIndex: "host",
       render: (value, row) => (
-        <span className="font-mono text-[11px] text-muted-foreground">
+        <span className="font-mono text-[0.6875rem] text-muted-foreground">
           {value}:{row.port}/{row.database}
         </span>
       ),
@@ -1063,7 +1073,7 @@ function DataSourceTab({ projectId }: { projectId: number }) {
       dataIndex: "username",
       width: 140,
       render: (value, row) => (
-        <span className="flex items-center gap-1 text-[12px]">
+        <span className="flex items-center gap-1 text-[0.75rem]">
           {value}
           {row.password_set ? <KeyRound className="size-3 text-success" /> : null}
         </span>
@@ -1093,7 +1103,7 @@ function DataSourceTab({ projectId }: { projectId: number }) {
   return (
     <>
       <div className="mb-3 flex flex-wrap items-center gap-2">
-        <span className="text-[12px] text-muted-foreground">
+        <span className="text-[0.75rem] text-muted-foreground">
           {t("qa.playground.environment")}
         </span>
         <SearchSelect
@@ -1164,27 +1174,35 @@ function DataSourceTab({ projectId }: { projectId: number }) {
                 onChange={(value) => setForm((prev) => ({ ...prev, name: value }))}
                 autoFocus
               />
-              <label className="flex flex-col gap-1.5">
-                <span className="px-1 text-sm font-medium text-foreground">
+              <div className="flex flex-col gap-1.5">
+                <label
+                  htmlFor="qa-ds-dialect"
+                  className="px-1 text-sm font-medium text-foreground"
+                >
                   {t("qa.settings.dsDialect")}
-                </span>
-                <select
+                </label>
+                <SearchSelect
+                  id="qa-ds-dialect"
                   value={form.dialect}
-                  onChange={(event) =>
+                  onChange={(v) => {
+                    const dialect = (v == null || v === "" ? "mysql" : String(v)) as QaDataSourceDialect;
                     setForm((prev) => ({
                       ...prev,
-                      dialect: event.target.value as QaDataSourceDialect,
-                      port: event.target.value === "postgres" ? "5432" : "3306",
-                      charset: event.target.value === "postgres" ? "utf8" : "utf8mb4",
-                    }))
-                  }
+                      dialect,
+                      port: dialect === "postgres" ? "5432" : "3306",
+                      charset: dialect === "postgres" ? "utf8" : "utf8mb4",
+                    }));
+                  }}
+                  options={[
+                    { value: "mysql", label: "MySQL" },
+                    { value: "oceanbase", label: "OceanBase" },
+                    { value: "postgres", label: "PostgreSQL" },
+                  ]}
+                  placeholder={t("qa.settings.dsDialect")}
+                  searchPlaceholder={t("common.search")}
                   className={selectCls}
-                >
-                  <option value="mysql">MySQL</option>
-                  <option value="oceanbase">OceanBase</option>
-                  <option value="postgres">PostgreSQL</option>
-                </select>
-              </label>
+                />
+              </div>
               <Input
                 label={t("qa.settings.dsHost")}
                 value={form.host}
@@ -1251,7 +1269,7 @@ function DataSourceTab({ projectId }: { projectId: number }) {
               </div>
             </div>
             {testResult ? (
-              <div className="mt-3 flex items-center gap-2 rounded-lg border border-border bg-muted/30 px-3 py-2 text-[12px]">
+              <div className="mt-3 flex items-center gap-2 rounded-lg border border-border bg-muted/30 px-3 py-2 text-[0.75rem]">
                 <Badge tone={testResult.ok ? "success" : "danger"}>
                   {testResult.ok ? "OK" : "FAIL"}
                 </Badge>
@@ -1423,7 +1441,7 @@ function FileTab({ projectId }: { projectId: number }) {
         <span className="flex min-w-0 items-center gap-2">
           <FileUp className="size-3.5 shrink-0 text-muted-foreground" />
           <span className="truncate font-medium">{value}</span>
-          <span className="shrink-0 font-mono text-[11px] text-muted-foreground">
+          <span className="shrink-0 font-mono text-[0.6875rem] text-muted-foreground">
             {row.key}
           </span>
         </span>
@@ -1433,20 +1451,20 @@ function FileTab({ projectId }: { projectId: number }) {
       title: t("qa.settings.fileSize"),
       dataIndex: "size",
       width: 100,
-      render: (value) => <span className="font-mono text-[11px]">{fileSize(value)}</span>,
+      render: (value) => <span className="font-mono text-[0.6875rem]">{fileSize(value)}</span>,
     },
     {
       title: t("qa.common.description"),
       dataIndex: "description",
       render: (value) => (
-        <span className="truncate text-[12px] text-muted-foreground">{value || "—"}</span>
+        <span className="truncate text-[0.75rem] text-muted-foreground">{value || "—"}</span>
       ),
     },
     {
       title: t("qa.settings.uploadedBy"),
       width: 180,
       render: (_, row) => (
-        <span className="text-[11px] text-muted-foreground">
+        <span className="text-[0.6875rem] text-muted-foreground">
           {row.created_by_name || "—"} · <span title={timeTitle(row.created_at)}>{fmtTime(row.created_at)}</span>
         </span>
       ),
@@ -1481,7 +1499,7 @@ function FileTab({ projectId }: { projectId: number }) {
   return (
     <>
       <div className="mb-3 flex flex-wrap items-center gap-2">
-        <span className="text-[12px] text-muted-foreground">
+        <span className="text-[0.75rem] text-muted-foreground">
           {t("qa.playground.environment")}
         </span>
         <SearchSelect
@@ -1646,7 +1664,7 @@ function OpenApiTab({ projectId }: { projectId: number }) {
     );
     if (existingOps.length > 0) {
       const ok = await confirm({
-        title: t("qa.settings.openApiOverwriteTitle", { n: existingOps.length }),
+        title: t("qa.settings.openApiOverwriteTitle", { n: existingOps.length, count: existingOps.length }),
         description: t("qa.settings.openApiOverwriteDesc", {
           paths: existingOps.map((op) => `${op.method} ${op.path}`).join("、"),
         }),
@@ -1718,20 +1736,20 @@ function OpenApiTab({ projectId }: { projectId: number }) {
       {
         title: t("qa.settings.apiPath"),
         dataIndex: "path",
-        render: (value) => <span className="font-mono text-[12px]">{value}</span>,
+        render: (value) => <span className="font-mono text-[0.75rem]">{value}</span>,
       },
       {
         title: t("qa.common.description"),
         dataIndex: "summary",
         render: (value) => (
-          <span className="truncate text-[12px] text-muted-foreground">{value || "—"}</span>
+          <span className="truncate text-[0.75rem] text-muted-foreground">{value || "—"}</span>
         ),
       },
       {
         title: t("qa.settings.apiFeature"),
         dataIndex: "feature",
         width: 160,
-        render: (value) => <span className="truncate text-[12px]">{value}</span>,
+        render: (value) => <span className="truncate text-[0.75rem]">{value}</span>,
       },
       {
         title: t("qa.common.status"),
@@ -1768,7 +1786,7 @@ function OpenApiTab({ projectId }: { projectId: number }) {
 
       {preview ? (
         <div className="mt-4">
-          <div className="mb-2 flex flex-wrap items-center gap-3 text-[12px] text-muted-foreground">
+          <div className="mb-2 flex flex-wrap items-center gap-3 text-[0.75rem] text-muted-foreground">
             <span className="font-medium text-foreground">
               {preview.title} {preview.version ? `v${preview.version}` : ""}
             </span>
@@ -1804,10 +1822,10 @@ function OpenApiTab({ projectId }: { projectId: number }) {
             </div>
           </div>
           {result ? (
-            <p className="mt-2 text-[12px] text-success">{result}</p>
+            <p className="mt-2 text-[0.75rem] text-success">{result}</p>
           ) : null}
           {result && changes.length > 0 ? (
-            <div className="mt-2 rounded-lg border border-border bg-muted/30 px-3 py-2 text-[12px]">
+            <div className="mt-2 rounded-lg border border-border bg-muted/30 px-3 py-2 text-[0.75rem]">
               <div className="mb-1 font-medium text-foreground">
                 {t("qa.settings.importChanges")}
               </div>

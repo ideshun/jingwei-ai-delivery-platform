@@ -89,14 +89,14 @@ export default function QaWorkersPage() {
       dataIndex: "id",
       width: 110,
       sortable: true,
-      render: (v) => <span className="font-mono text-[12px]">{v.slice(0, 8)}</span>,
+      render: (v) => <span className="font-mono text-[0.75rem]">{v.slice(0, 8)}</span>,
     },
     { title: t("qa.workers.hostname"), dataIndex: "hostname", sortable: true, render: (v) => v || "—" },
     {
       title: "PID",
       dataIndex: "pid",
       width: 90,
-      render: (v) => <span className="font-mono text-[12px]">{v ?? "—"}</span>,
+      render: (v) => <span className="font-mono text-[0.75rem]">{v ?? "—"}</span>,
     },
     { title: t("qa.workers.slots"), dataIndex: "slots", width: 80 },
     { title: t("qa.workers.active"), dataIndex: "active_runs", width: 90 },
@@ -117,7 +117,7 @@ export default function QaWorkersPage() {
       width: 180,
       sortable: true,
       render: (v) => (
-        <span className="font-mono text-[12px]" title={timeTitle(v)}>
+        <span className="font-mono text-[0.75rem]" title={timeTitle(v)}>
           {fmtTime(v)}
         </span>
       ),
@@ -162,7 +162,7 @@ export default function QaWorkersPage() {
         {stats.map(([label, value]) => (
           <div key={label} className="min-w-0">
             <div className="truncate text-xs text-muted-foreground">{label}</div>
-            <div className="mt-0.5 text-[22px] font-semibold tabular-nums leading-tight text-foreground">
+            <div className="mt-0.5 text-[1.375rem] font-semibold tabular-nums leading-tight text-foreground">
               {value}
             </div>
           </div>

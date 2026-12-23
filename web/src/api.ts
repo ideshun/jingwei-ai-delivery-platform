@@ -1,6 +1,6 @@
 /** API 客户端：token 存 localStorage，401 一律踢回登录页。 */
 
-import i18n from "./i18n";
+import i18n, { getLang } from "./i18n";
 import { flashBall } from "./ball";
 
 const KEY = "vega_token";
@@ -49,7 +49,7 @@ export function detailText(detail: unknown): string {
         }
       })
       .filter(Boolean)
-      .join("；");
+      .join(getLang() === "en" ? "; " : "；");
   }
   if (detail && typeof detail === "object") {
     const o = detail as any;
@@ -65,8 +65,14 @@ export function detailText(detail: unknown): string {
   return "";
 }
 
+/** 对外可达的 API 基地址：优先构建期 VITE_API_BASE_URL，否则当前页面同源（nginx/vite 代理 /api）。 */
+export function apiBaseUrl(): string {
+  const configured = import.meta.env.VITE_API_BASE_URL?.trim();
+  return configured ? configured.replace(/\/+$/, "") : window.location.origin;
+}
+
 export function goLogin() {
-  if ((window as any).VEGA_HASH_ROUTER) location.hash = "#/login";
+  if (window.VEGA_HASH_ROUTER) location.hash = "#/login";
   else location.assign("/login");
 }
 

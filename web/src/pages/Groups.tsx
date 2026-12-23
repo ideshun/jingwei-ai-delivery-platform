@@ -111,9 +111,9 @@ const empty = {
 };
 
 const linkClass =
-  "text-[13px] text-muted-foreground transition-colors hover:text-foreground";
+  "text-[0.8125rem] text-muted-foreground transition-colors hover:text-foreground";
 const dangerLinkClass =
-  "text-[13px] text-destructive transition-colors hover:text-destructive/80";
+  "text-[0.8125rem] text-destructive transition-colors hover:text-destructive/80";
 
 export default function Groups() {
   const { t } = useTranslation();
@@ -329,8 +329,14 @@ export default function Groups() {
       else
         toast.success(
           t("groups.scanDone", {
-            projects: d.projects_added,
-            webhooks: d.webhooks_added,
+            projects: t("groups.scanDoneProjects", {
+              projects: d.projects_added ?? 0,
+              count: d.projects_added ?? 0,
+            }),
+            webhooks: t("groups.scanDoneWebhooks", {
+              webhooks: d.webhooks_added ?? 0,
+              count: d.webhooks_added ?? 0,
+            }),
           }),
         );
       nav("/systems");
@@ -373,7 +379,7 @@ export default function Groups() {
         `/api/groups/${mgroup.id}/gitlab-users/refresh`,
         { method: "POST" },
       );
-      toast.success(t("groups.refreshDone", { n: d.items?.length ?? 0 }));
+      toast.success(t("groups.refreshDone", { n: d.items?.length ?? 0, count: d.items?.length ?? 0 }));
     } catch (e: any) {
       toast.error(e.message);
     } finally {
@@ -590,7 +596,7 @@ export default function Groups() {
       width: 148,
       render: (v, r) => (
         <span className="flex items-center gap-1.5">
-          <span className="truncate font-mono text-[11px]">
+          <span className="truncate font-mono text-[0.6875rem]">
             {v}
           </span>
           {r.has_gitlab_token ? (
@@ -609,7 +615,7 @@ export default function Groups() {
         v ? (
           <span className="flex items-center gap-1.5">
             <span className="truncate">
-              {octoNames[v] || <span className="font-mono text-[11px]">{v}</span>}
+              {octoNames[v] || <span className="font-mono text-[0.6875rem]">{v}</span>}
             </span>
             {r.has_octo_bot_token ? (
               <Badge tone="success">{t("integrations.ownBot")}</Badge>
@@ -631,7 +637,7 @@ export default function Groups() {
               v ? (
                 <span className="truncate">
                   {teamNames[v] || (
-                    <span className="font-mono text-[11px]">{v}</span>
+                    <span className="font-mono text-[0.6875rem]">{v}</span>
                   )}
                 </span>
               ) : (
@@ -1231,18 +1237,18 @@ export default function Groups() {
                   <AlertIcon className="pt-0.5">
                     <TriangleAlert className="size-4" />
                   </AlertIcon>
-                  <AlertDescription className="text-[13px]">
+                  <AlertDescription className="text-[0.8125rem]">
                     {t("groups.octoErr", { error: octoErr })}
                   </AlertDescription>
                 </Alert>
               ) : (
                 <span className="text-xs text-muted-foreground">
-                  {t("groups.octoMembersCount", { n: octoList.length })}
+                  {t("groups.octoMembersCount", { n: octoList.length, count: octoList.length })}
                 </span>
               )}
             </div>
             <Alert variant="info" className="mb-3 py-2">
-              <AlertDescription className="text-[13px]">
+              <AlertDescription className="text-[0.8125rem]">
                 {t("groups.matchIntro")}
               </AlertDescription>
             </Alert>

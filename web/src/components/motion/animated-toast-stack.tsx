@@ -129,8 +129,8 @@ const STATUS_CLASS: Record<ToastStatus, string> = {
   neutral: "text-muted-foreground bg-muted/60",
   info: "text-primary bg-muted",
   loading: "text-primary bg-muted",
-  success: "text-emerald-600 bg-emerald-500/10 dark:text-emerald-400",
-  warning: "text-amber-700 bg-amber-500/10 dark:text-amber-300",
+  success: "text-emerald-600 bg-emerald-500/10",
+  warning: "text-amber-700 bg-amber-500/10",
   error: "text-destructive bg-destructive/10",
 };
 
@@ -303,7 +303,7 @@ export function AnimatedToastStack({
       className={cn(
         "pointer-events-none flex w-[calc(100vw-2rem)] max-w-sm gap-2",
         isBottom ? "flex-col-reverse" : "flex-col",
-        resolvedPlacement === "fixed" && "fixed z-[110]",
+        resolvedPlacement === "fixed" && "fixed z-[var(--z-toast)]",
         resolvedPlacement === "absolute" && "absolute z-20",
         resolvedPlacement !== "static" && POSITION_CLASS[position],
         classNames?.root,

@@ -142,10 +142,13 @@ export function MultiSelectContent({
           transformOrigin: actualSide === "bottom" ? "top" : "bottom",
           visibility: layout ? "visible" : "hidden",
           "--multi-select-trigger-width": `${triggerWidth}px`,
+          zIndex: context.triggerRef.current?.closest('[role="dialog"]')
+            ? "var(--z-popover-raised)"
+            : "var(--z-popover)",
         } as CSSProperties
       }
       className={cn(
-        "fixed z-[9999] w-(--multi-select-trigger-width) overflow-hidden rounded-xl border border-border bg-background text-popover-foreground outline-none will-change-[height,transform]",
+        "fixed w-(--multi-select-trigger-width) overflow-hidden rounded-xl border border-border bg-background text-popover-foreground outline-none will-change-[height,transform]",
         className,
       )}
     >

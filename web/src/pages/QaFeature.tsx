@@ -175,7 +175,7 @@ export default function QaFeaturePage() {
       dataIndex: "defect_ids",
       width: 130,
       render: (v) =>
-        v ? <span className="block truncate font-mono text-[12px]">{v}</span> : "—",
+        v ? <span className="block truncate font-mono text-[0.75rem]">{v}</span> : "—",
     },
     {
       title: t("qa.feature.stage"),
@@ -186,7 +186,7 @@ export default function QaFeaturePage() {
       title: t("qa.common.description"),
       dataIndex: "description",
       render: (v) => (
-        <span className="block max-w-[260px] truncate text-[12px] text-muted-foreground">
+        <span className="block max-w-[260px] truncate text-[0.75rem] text-muted-foreground">
           {v || "—"}
         </span>
       ),
@@ -213,7 +213,7 @@ export default function QaFeaturePage() {
       title: t("qa.common.actions"),
       width: 260,
       render: (_v, r) => (
-        <div className="flex items-center gap-3 text-[12px]">
+        <div className="flex items-center gap-3 text-[0.75rem]">
           <Link
             to={`/qa/cases/${r.id}/ai`}
             className="inline-flex items-center gap-1 text-primary hover:underline"
@@ -269,7 +269,7 @@ export default function QaFeaturePage() {
   return (
     <Page
       title={
-        <span className="flex flex-wrap items-center gap-1.5 text-[15px] font-medium text-muted-foreground">
+        <span className="flex flex-wrap items-center gap-1.5 text-[0.9375rem] font-medium text-muted-foreground">
           <Link to="/systems" className="hover:text-primary hover:underline">
             {t("nav.systems")}
           </Link>
@@ -301,7 +301,7 @@ export default function QaFeaturePage() {
         <div className="flex items-center gap-2">
           <Link
             to={`/systems/${feature.system_id}/qa`}
-            className="text-[13px] text-primary hover:underline"
+            className="text-[0.8125rem] text-primary hover:underline"
           >
             {t("qa.feature.backToSystem")}
           </Link>
@@ -334,23 +334,23 @@ export default function QaFeaturePage() {
         <div className="flex flex-wrap items-start justify-between gap-3">
           <div className="min-w-0">
             <div className="flex flex-wrap items-center gap-2">
-              <h2 className="m-0 text-[20px] font-semibold leading-tight tracking-[-0.02em] text-foreground">
+              <h2 className="m-0 text-[1.25rem] font-semibold leading-tight tracking-[-0.02em] text-foreground">
                 {feature.name}
               </h2>
               <StageBadge stage={feature.stage} />
             </div>
-            <p className="mt-2 max-w-[820px] whitespace-pre-wrap text-[13px] leading-relaxed text-muted-foreground">
+            <p className="mt-2 max-w-[820px] whitespace-pre-wrap text-[0.8125rem] leading-relaxed text-muted-foreground">
               {feature.description || t("qa.common.noData")}
             </p>
             {feature.requirement_id ? (
-              <div className="mt-2 text-[12px] text-muted-foreground">
+              <div className="mt-2 text-[0.75rem] text-muted-foreground">
                 {t("qa.feature.requirement")}：<ReqLink id={feature.requirement_id} />
               </div>
             ) : null}
           </div>
           <Link
             to={`/systems/${feature.system_id}/qa`}
-            className="shrink-0 rounded-lg border border-border px-3 py-1.5 text-[12px] text-muted-foreground transition-colors hover:border-(--color-border-strong) hover:text-foreground"
+            className="shrink-0 rounded-lg border border-border px-3 py-1.5 text-[0.75rem] text-muted-foreground transition-colors hover:border-(--color-border-strong) hover:text-foreground"
           >
             {t("qa.feature.backToSystem")}
           </Link>
@@ -360,10 +360,10 @@ export default function QaFeaturePage() {
       {/* 子功能 */}
       <div className="mb-4 rounded-xl border border-border bg-card p-5 shadow-sm">
         <div className="mb-3 flex items-center gap-2">
-          <h3 className="m-0 text-[15px] font-semibold text-foreground">
+          <h3 className="m-0 text-[0.9375rem] font-semibold text-foreground">
             {t("qa.feature.childFeatures")}
           </h3>
-          <span className="text-[12px] text-muted-foreground">{childFeatures.length}</span>
+          <span className="text-[0.75rem] text-muted-foreground">{childFeatures.length}</span>
         </div>
         {childFeatures.length ? (
           <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-3">
@@ -374,13 +374,13 @@ export default function QaFeaturePage() {
                 className="group rounded-xl border border-border bg-background/60 p-4 transition-colors hover:border-primary/40 hover:bg-primary/[0.03]"
               >
                 <div className="flex items-center justify-between gap-2">
-                  <span className="truncate text-[14px] font-medium text-foreground group-hover:text-primary">
+                  <span className="truncate text-[0.875rem] font-medium text-foreground group-hover:text-primary">
                     {child.name}
                   </span>
                   <StageBadge stage={child.stage} />
                 </div>
                 {child.description ? (
-                  <p className="mt-1.5 line-clamp-2 text-[12px] leading-relaxed text-muted-foreground">
+                  <p className="mt-1.5 line-clamp-2 text-[0.75rem] leading-relaxed text-muted-foreground">
                     {child.description}
                   </p>
                 ) : null}
@@ -388,7 +388,7 @@ export default function QaFeaturePage() {
             ))}
           </div>
         ) : (
-          <p className="m-0 text-[13px] text-muted-foreground">{t("qa.feature.noChildFeatures")}</p>
+          <p className="m-0 text-[0.8125rem] text-muted-foreground">{t("qa.feature.noChildFeatures")}</p>
         )}
       </div>
 
@@ -396,10 +396,10 @@ export default function QaFeaturePage() {
       <div className="rounded-xl border border-border bg-card p-5 shadow-sm">
         <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
           <div className="flex items-center gap-2">
-            <h3 className="m-0 text-[15px] font-semibold text-foreground">
+            <h3 className="m-0 text-[0.9375rem] font-semibold text-foreground">
               {t("qa.feature.casesTitle")}
             </h3>
-            <span className="rounded-md bg-muted px-1.5 py-0.5 text-[11px] tabular-nums text-muted-foreground">
+            <span className="rounded-md bg-muted px-1.5 py-0.5 text-[0.6875rem] tabular-nums text-muted-foreground">
               {cases.length}
             </span>
           </div>

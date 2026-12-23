@@ -49,10 +49,7 @@ export function isTopEscapeLayer(layer: object) {
   return escapeLayers[escapeLayers.length - 1] === layer;
 }
 
-function claimedByAnotherScope(
-  self: (target: Element) => boolean,
-  target: Element,
-) {
+function claimedByAnotherScope(self: (target: Element) => boolean, target: Element) {
   for (const scope of openScopes) {
     if (scope !== self && scope(target)) return true;
   }
@@ -103,11 +100,7 @@ export function useDismiss(
   open: boolean,
   onDismiss: () => void,
   ref: RefObject<HTMLElement | SVGElement | null> | null,
-  {
-    behavior = "pass-through",
-    escape: dismissOnEscape = true,
-    ignore,
-  }: DismissOptions = {},
+  { behavior = "pass-through", escape: dismissOnEscape = true, ignore }: DismissOptions = {},
 ) {
   useEffect(() => {
     if (!open) return;
@@ -116,8 +109,7 @@ export function useDismiss(
     const inside = (target: Element) =>
       Boolean(ref?.current?.contains(target)) || Boolean(ignore?.(target));
     const onKey = (event: KeyboardEvent) => {
-      if (!dismissOnEscape || event.key !== "Escape" || event.defaultPrevented)
-        return;
+      if (!dismissOnEscape || event.key !== "Escape" || event.defaultPrevented) return;
       if (!isTopEscapeLayer(layer)) return;
       event.preventDefault();
       onDismiss();

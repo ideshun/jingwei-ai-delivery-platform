@@ -3,6 +3,7 @@ import { Link, useNavigate, useParams, useSearchParams } from "react-router-dom"
 import { useTranslation } from "react-i18next";
 import { ArrowLeft, FileBarChart, RotateCcw, Sparkles, Square } from "lucide-react";
 import Page from "../../ui/Page";
+import { mergeSearchParams } from "../../lib/searchParams";
 import DataTable, { type DataTableColumn } from "../../ui/DataTable";
 import Badge from "../../ui/Badge";
 import { Button } from "../../components/motion/button/index";
@@ -111,7 +112,7 @@ export default function QaRunDetail() {
         `/api/runs/${runId}/rerun-failed`,
         { method: "POST", body: JSON.stringify({}) },
       );
-      toast.success(t("qa.exec.rerunStarted", { n: res?.case_count ?? 0 }));
+      toast.success(t("qa.exec.rerunStarted", { n: res?.case_count ?? 0, count: res?.case_count ?? 0 }));
       if (res?.batch_id) nav(`/qa/executions/${res.batch_id}`);
       else run.reload();
     } catch (e: any) {
@@ -165,7 +166,7 @@ export default function QaRunDetail() {
           <RefreshButton loading={run.loading} onClick={() => { run.reload(); cases.reload(); }} />
           <Link
             to={r ? `/qa/executions/${r.batch_id}` : "/qa/executions"}
-            className="inline-flex items-center gap-1 text-[13px] text-primary hover:underline"
+            className="inline-flex items-center gap-1 text-[0.8125rem] text-primary hover:underline"
           >
             <ArrowLeft className="size-3.5" />
             {t("qa.backBatches")}
@@ -214,7 +215,7 @@ export default function QaRunDetail() {
 
           {r.progress && active && (
             <div className="mt-3 rounded-xl border border-border bg-card px-4 py-3">
-              <div className="mb-1 flex items-center justify-between text-[12px] text-muted-foreground">
+              <div className="mb-1 flex items-center justify-between text-[0.75rem] text-muted-foreground">
                 <span>{t("qa.runDetail.progress")}</span>
                 <span className="tabular-nums">
                   {r.progress.done}/{r.progress.total} · {r.progress.percent}%
@@ -235,7 +236,7 @@ export default function QaRunDetail() {
             </div>
           )}
 
-          <div className="mt-3 flex flex-wrap gap-x-4 gap-y-1 text-[12px] text-muted-foreground">
+          <div className="mt-3 flex flex-wrap gap-x-4 gap-y-1 text-[0.75rem] text-muted-foreground">
             <span>{t("qa.runDetail.startedAt")}：{fmtWhen(r.started_at)}</span>
             <span>{t("qa.runDetail.endedAt")}：{fmtWhen(r.ended_at)}</span>
             {r.environment_base_url && <span>Base URL：{r.environment_base_url}</span>}
@@ -249,7 +250,13 @@ export default function QaRunDetail() {
       )}
 
       <div className="mt-4">
-        <Tabs value={tab} onValueChange={(k) => setSp({ tab: k }, { replace: true })} variant="segment">
+        <Tabs
+          value={tab}
+          onValueChange={(k) =>
+            setSp((prev) => mergeSearchParams(prev, { tab: k === "cases" ? null : k }))
+          }
+          variant="segment"
+        >
           <TabsList className="mb-3">
             <TabsTrigger value="cases">{t("qa.runDetail.tabCases")}</TabsTrigger>
             <TabsTrigger value="info">{t("qa.runDetail.tabInfo")}</TabsTrigger>
@@ -268,7 +275,7 @@ export default function QaRunDetail() {
           <TabsContent value="info">
             <Card title={t("qa.runDetail.tabInfo")}>
               {r ? (
-                <dl className="grid grid-cols-2 gap-x-6 gap-y-2 text-[12px] sm:grid-cols-3">
+                <dl className="grid grid-cols-2 gap-x-6 gap-y-2 text-[0.75rem] sm:grid-cols-3">
                   <Info label="run_id" value={<span className="font-mono">{r.id}</span>} />
                   <Info label="batch_id" value={<span className="font-mono">{r.batch_id}</span>} />
                   <Info label="model" value={r.model_name || "—"} />
@@ -283,7 +290,7 @@ export default function QaRunDetail() {
                   />
                 </dl>
               ) : (
-                <div className="text-[13px] text-muted-foreground">{t("qa.common.loading")}</div>
+                <div className="text-[0.8125rem] text-muted-foreground">{t("qa.common.loading")}</div>
               )}
             </Card>
           </TabsContent>
@@ -355,7 +362,7 @@ function RunCases({
       description: (
         <div className="space-y-2 text-left">
           <p className="m-0">{t("qa.runDetail.applyFixConfirmDesc", { name: target })}</p>
-          <pre className="max-h-[220px] overflow-auto whitespace-pre-wrap rounded-lg border border-border bg-muted/40 p-2 font-mono text-[11px] leading-relaxed">
+          <pre className="max-h-[220px] overflow-auto whitespace-pre-wrap rounded-lg border border-border bg-muted/40 p-2 font-mono text-[0.6875rem] leading-relaxed">
             {fix.result.diff || fix.result.proposed_yaml}
           </pre>
         </div>
@@ -403,7 +410,7 @@ function RunCases({
         <div className="min-w-0">
           <div className="truncate font-medium text-foreground">{c.name || `#${c.case_index}`}</div>
           {c.source_path && (
-            <div className="truncate font-mono text-[11px] text-muted-foreground">
+            <div className="truncate font-mono text-[0.6875rem] text-muted-foreground">
               {c.source_path}
             </div>
           )}
@@ -450,7 +457,7 @@ function RunCases({
           {c.test_case_id && (
             <Link
               to={`/qa/cases/${c.test_case_id}`}
-              className="text-[12px] text-primary hover:underline"
+              className="text-[0.75rem] text-primary hover:underline"
             >
               {t("qa.taskDetail.view")}
             </Link>
@@ -463,7 +470,7 @@ function RunCases({
   return (
     <>
       <Toolbar>
-        <span className="text-[12px] text-muted-foreground">
+        <span className="text-[0.75rem] text-muted-foreground">
           {t("qa.runDetail.caseCount", { n: cases.length })}
         </span>
       </Toolbar>
@@ -493,36 +500,36 @@ function RunCases({
               {fix.name ? ` · ${fix.name}` : ""}
             </h2>
             {fix.loading && (
-              <div className="text-[13px] text-muted-foreground">{t("qa.runDetail.aiFixLoading")}</div>
+              <div className="text-[0.8125rem] text-muted-foreground">{t("qa.runDetail.aiFixLoading")}</div>
             )}
             {fix.error && <Hint tone="danger">{fix.error}</Hint>}
             {fix.result && (
               <>
                 {fix.result.explanation && (
-                  <div className="text-[13px] text-foreground">{fix.result.explanation}</div>
+                  <div className="text-[0.8125rem] text-foreground">{fix.result.explanation}</div>
                 )}
                 {!fix.result.yaml_ok && fix.result.yaml_errors?.length > 0 && (
                   <Hint tone="warning">{fix.result.yaml_errors.join("；")}</Hint>
                 )}
                 {fix.result.diff && (
-                  <pre className="max-h-[300px] overflow-auto rounded-lg border border-border bg-muted/40 p-3 font-mono text-[12px] leading-relaxed">
+                  <pre className="max-h-[300px] overflow-auto rounded-lg border border-border bg-muted/40 p-3 font-mono text-[0.75rem] leading-relaxed">
                     {fix.result.diff}
                   </pre>
                 )}
                 {fix.result.proposed_yaml && (
-                  <pre className="max-h-[260px] overflow-auto rounded-lg border border-border bg-card p-3 font-mono text-[12px] leading-relaxed">
+                  <pre className="max-h-[260px] overflow-auto rounded-lg border border-border bg-card p-3 font-mono text-[0.75rem] leading-relaxed">
                     {fix.result.proposed_yaml}
                   </pre>
                 )}
                 <div className="space-y-1">
-                  <div className="text-[12px] text-muted-foreground">
+                  <div className="text-[0.75rem] text-muted-foreground">
                     {t("qa.runDetail.aiFixHint")}
                   </div>
                   {fix.caseId && (
                     <Link
                       to={`/qa/cases/${fix.caseId}`}
                       onClick={() => setFix((f) => ({ ...f, open: false }))}
-                      className="text-[12px] text-primary hover:underline"
+                      className="text-[0.75rem] text-primary hover:underline"
                     >
                       {t("qa.runDetail.openCase")}
                     </Link>

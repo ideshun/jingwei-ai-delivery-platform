@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from "react";
-import { Link } from "react-router-dom";
+import { Link, useSearchParams } from "react-router-dom";
 import { useTranslation } from "react-i18next";
 import Page from "../../ui/Page";
 import DataTable, { type DataTableColumn } from "../../ui/DataTable";
@@ -11,8 +11,8 @@ import type { TableColumn } from "../../components/motion/table";
 import SearchSelect from "../../ui/SearchSelect";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "../../components/motion/tabs";
 import { dur, pct, qa, type QaSystem } from "../../qa";
+import { mergeSearchParams } from "../../lib/searchParams";
 import {
-  COVERAGE_META,
   CoverageStatusBadge,
   Card,
   Empty,
@@ -119,9 +119,13 @@ const DAY_OPTIONS = [7, 14, 30] as const;
 
 export default function QaStats() {
   const { t } = useTranslation();
+  const [search, setSearch] = useSearchParams();
   const [systemId, setSystemId] = useState<number | null>(null);
   const [days, setDays] = useState<number>(30);
-  const [tab, setTab] = useState("overview");
+  const tab = search.get("tab") === "coverage" ? "coverage" : "overview";
+  const setTab = (next: string) => {
+    setSearch((prev) => mergeSearchParams(prev, { tab: next === "overview" ? null : next }));
+  };
   const [suggested, setSuggested] = useState<number | null>(null);
   const probedRef = useRef("");
 
@@ -305,7 +309,7 @@ export default function QaStats() {
       title: t("qa.stats.colFeatures"),
       width: 200,
       render: (_v, r) => (
-        <span className="block truncate text-[12px]" title={r.features.join("、")}>
+        <span className="block truncate text-[0.75rem]" title={r.features.join("、")}>
           {r.features.length ? r.features.join("、") : "—"}
         </span>
       ),
@@ -348,7 +352,7 @@ export default function QaStats() {
     {
       title: t("qa.stats.colLastRun"),
       width: 120,
-      render: (_v, r) => <span className="text-[12px]">{fmtWhen(r.last_run_at)}</span>,
+      render: (_v, r) => <span className="text-[0.75rem]">{fmtWhen(r.last_run_at)}</span>,
     },
   ];
 
@@ -400,7 +404,7 @@ export default function QaStats() {
               type="button"
               onClick={() => setDays(d)}
               className={
-                "rounded-md px-2.5 py-1 text-[12px] transition-colors " +
+                "rounded-md px-2.5 py-1 text-[0.75rem] transition-colors " +
                 (days === d
                   ? "bg-primary/10 font-medium text-primary"
                   : "text-muted-foreground hover:text-foreground")
@@ -410,7 +414,7 @@ export default function QaStats() {
             </button>
           ))}
         </div>
-        <span className="ml-auto text-[12px] text-muted-foreground">{t("qa.stats.formula")}</span>
+        <span className="ml-auto text-[0.75rem] text-muted-foreground">{t("qa.stats.formula")}</span>
       </Toolbar>
       {stats.error && (
         <div className="mb-3">

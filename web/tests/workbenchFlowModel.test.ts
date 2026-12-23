@@ -125,8 +125,14 @@ test("两个任务进入代码评审后，Agent 开发列仍保留 2 张任务�
   assert.equal(taskStage(tasks[1], r), "review");
 
   const cards = stageCards(tasks, r);
-  assert.deepEqual(cards.dev?.map((t) => t.id), [1, 2]);
-  assert.deepEqual(cards.review?.map((t) => t.id), [1, 2]);
+  assert.deepEqual(
+    cards.dev?.map((t) => t.id),
+    [1, 2],
+  );
+  assert.deepEqual(
+    cards.review?.map((t) => t.id),
+    [1, 2],
+  );
   assert.equal(cards.ci, undefined);
 });
 
@@ -134,8 +140,14 @@ test("一个任务还在开发、一个在评审时，只给已推进的任务�
   const tasks = [makeTask(1), makeTask(2, { status: "running", mr_iid: null, mr: null })];
   const r = makeReq(tasks);
   const cards = stageCards(tasks, r);
-  assert.deepEqual(cards.dev?.map((t) => t.id), [1, 2]);
-  assert.deepEqual(cards.review?.map((t) => t.id), [1]);
+  assert.deepEqual(
+    cards.dev?.map((t) => t.id),
+    [1, 2],
+  );
+  assert.deepEqual(
+    cards.review?.map((t) => t.id),
+    [1],
+  );
 
   const links = stageLinks(
     { cards: cards.dev!, state: "ok" },
@@ -155,13 +167,13 @@ test("两张任务卡一一对应生成 2 条连线，不交叉且不重复", ()
     { cards: cards.dev!, state: "ok" },
     { cards: cards.review!, state: "live" },
   );
-  assert.deepEqual(links.map((l) => l.taskId), [1, 2]);
+  assert.deepEqual(
+    links.map((l) => l.taskId),
+    [1, 2],
+  );
   assert.ok(links.every((l) => l.fromCard && l.toCard && l.state === "live"));
 
-  const fanin = stageLinks(
-    { cards: cards.review!, state: "live" },
-    { cards: [], state: "ok" },
-  );
+  const fanin = stageLinks({ cards: cards.review!, state: "live" }, { cards: [], state: "ok" });
   assert.equal(fanin.length, 2);
   assert.ok(fanin.every((l) => l.fromCard && !l.toCard));
 });
@@ -190,7 +202,16 @@ test("已上线需求命中部署后 deploy 亮 ok，中间空阶段保留保证
   assert.equal(stages.find((s) => s.key === "deploy")?.state, "ok");
   const cut = stageCut(r, tasks, stages);
   const visible = stages.slice(0, cut + 1).map((s) => s.key);
-  assert.deepEqual(visible, ["doc", "plan", "plan_review", "dev", "review", "ci", "merge", "deploy"]);
+  assert.deepEqual(visible, [
+    "doc",
+    "plan",
+    "plan_review",
+    "dev",
+    "review",
+    "ci",
+    "merge",
+    "deploy",
+  ]);
 });
 
 test("已上线需求的部署环境未映射 QA 环境时 deploy 状态标记为 bad", () => {
@@ -232,7 +253,10 @@ test("单仓需求回退到顶层系统字段，节点/阶段逻辑与旧输出�
   assert.deepEqual(nodeKeys(r), [
     "doc", "plan", "plan_review", "dev", "review", "ci", "merge", "deploy",
   ]);
-  assert.deepEqual(reqStages(r).map((s) => s.key), nodeKeys(r));
+  assert.deepEqual(
+    reqStages(r).map((s) => s.key),
+    nodeKeys(r),
+  );
 });
 
 test("泳道固定 9 个阶段列（不含通知负责人），不随需求集合隐藏部署/测试，Bug 无需求定稿列", () => {
@@ -267,9 +291,18 @@ test("双仓需求：任务按 system_id 分仓，评审/CI/合并子行互不�
 
   const c1 = sysStageCards([t1], r, s1);
   const c2 = sysStageCards([t2], r, s2);
-  assert.deepEqual(c1.dev?.map((t) => t.id), [1]);
-  assert.deepEqual(c1.review?.map((t) => t.id), [1]);
-  assert.deepEqual(c2.dev?.map((t) => t.id), [2]);
+  assert.deepEqual(
+    c1.dev?.map((t) => t.id),
+    [1],
+  );
+  assert.deepEqual(
+    c1.review?.map((t) => t.id),
+    [1],
+  );
+  assert.deepEqual(
+    c2.dev?.map((t) => t.id),
+    [2],
+  );
   assert.equal(c2.review, undefined);
 
   assert.equal(sysStages(r, s1, [t1]).find((s) => s.key === "review")?.state, "live");
@@ -317,7 +350,9 @@ test("双仓需求一行在评审、一行已合并：评审行 CI/自动合并�
 });
 
 test("双仓部署按仓分别呈现，测试节点只出现一次且汇合在上线后", () => {
-  const s1 = makeSys(1, { deploy: { environment: "prod-a", sha: "aaaa1111", at: "2026-12-18T08:00:00+00:00" } });
+  const s1 = makeSys(1, {
+    deploy: { environment: "prod-a", sha: "aaaa1111", at: "2026-12-18T08:00:00+00:00" },
+  });
   const s2 = makeSys(2);
   const t1 = makeTask(1, { status: "done", outcome: "merged", system_id: 1 });
   const t2 = makeTask(2, { status: "done", outcome: "merged", system_id: 2 });
@@ -440,14 +475,23 @@ test("定稿后 4 系统只保留有任务或方案标明改动的仓，无改�
   const t3 = makeTask(3, { system_id: 3 });
   const r = makeReq([t1, t3], { systems: [s1, s2, s3, s4] });
 
-  assert.deepEqual(visibleSystems(r).map((s) => s.id), [1, 3]);
+  assert.deepEqual(
+    visibleSystems(r).map((s) => s.id),
+    [1, 3],
+  );
   // 隐藏仓开启的 merge/deploy 不再撑出阶段列
   assert.deepEqual(nodeKeys(r), ["doc", "plan", "plan_review", "dev", "review", "ci"]);
   assert.deepEqual(multiStages(r, [t1, t3]).map((s) => s.key), nodeKeys(r));
 
   // 方案标为 change 但本轮还没任务的仓仍可见；返工行只留本轮有任务的仓
-  assert.deepEqual(visibleSystems(makeReq([t1], { systems: [s1, s2, s3, s4] })).map((s) => s.id), [1, 3]);
-  assert.deepEqual(visibleSystems(r, [t3], true).map((s) => s.id), [3]);
+  assert.deepEqual(
+    visibleSystems(makeReq([t1], { systems: [s1, s2, s3, s4] })).map((s) => s.id),
+    [1, 3],
+  );
+  assert.deepEqual(
+    visibleSystems(r, [t3], true).map((s) => s.id),
+    [3],
+  );
 });
 
 test("定稿前没有任务时保留全部关联仓展示", () => {
@@ -483,7 +527,10 @@ test("方案评审节点：无评审/运行中/通过/有阻塞/未完成的状�
 
   // 最新按 id 最大取值，不依赖返回顺序；mode 缺省按 light
   const latest = latestPlanReview(
-    withReviews([review({ id: 2, status: "done", blockers: 1, mode: "egm" }), review({ id: 5, status: "running", mode: null })]),
+    withReviews([
+      review({ id: 2, status: "done", blockers: 1, mode: "egm" }),
+      review({ id: 5, status: "running", mode: null }),
+    ]),
   );
   assert.equal(latest?.id, 5);
   assert.equal(planReviewMode(latest), "light");
@@ -503,8 +550,14 @@ test("no_change 仓即使带历史任务也被过滤，且不影响阶段状态�
   const stale = makeTask(2, { system_id: 2, status: "done", outcome: "merged" });
   const r = makeReq([t1, stale], { systems: [s1, s2] });
 
-  assert.deepEqual(visibleSystems(r).map((s) => s.id), [1]);
-  assert.deepEqual(visibleSystems(r, [stale], true).map((s) => s.id), []);
+  assert.deepEqual(
+    visibleSystems(r).map((s) => s.id),
+    [1],
+  );
+  assert.deepEqual(
+    visibleSystems(r, [stale], true).map((s) => s.id),
+    [],
+  );
   const stages = multiStages(r, [t1, stale]);
   assert.equal(stages.find((s) => s.key === "merge")?.state, "idle");
   const cut = multiStageCut(r, [t1, stale], stages);
@@ -598,9 +651,13 @@ test("模型函数面对缺失 tasks/systems、坏 gate 值与非对象任务不
   assert.equal(flowCls(null as any), "idle");
   assert.equal(latestPlanReview({ ...r, plan_reviews: [null as any] }), null);
   assert.equal(planReviewState({ ...r, plan_reviews: [null as any] }), "idle");
-  assert.deepEqual(stageLinks({ cards: undefined as any, state: "idle" }, { cards: undefined as any, state: "ok" }), [
-    { state: "ok", fromCard: false, toCard: false },
-  ]);
+  assert.deepEqual(
+    stageLinks(
+      { cards: undefined as any, state: "idle" },
+      { cards: undefined as any, state: "ok" },
+    ),
+    [{ state: "ok", fromCard: false, toCard: false }],
+  );
 });
 
 test("阶段卡字段归一化：CI/合并/通知/测试/Bug 来源字段兜底", () => {

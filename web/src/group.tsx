@@ -104,44 +104,53 @@ export function GroupProvider({ children }: { children: ReactNode }) {
     systems: "loading",
   });
 
-  const refreshProjects = useCallback(async () => {
+  const refreshProjects = useCallback(async (signal?: AbortSignal) => {
     setLoadStatus((s) => ({ ...s, projects: s.projects === "ok" ? s.projects : "loading" }));
     try {
-      const ps = await api<Project[]>("/api/projects");
+      const ps = await api<Project[]>("/api/projects", { signal });
+      if (signal?.aborted) return;
       setProjects(ps);
       setProjectsLoaded(true);
       setLoadStatus((s) => ({ ...s, projects: "ok" }));
     } catch {
+      if (signal?.aborted) return;
       setLoadStatus((s) => ({ ...s, projects: "error" }));
     }
   }, []);
 
-  const refreshGroups = useCallback(async () => {
+  const refreshGroups = useCallback(async (signal?: AbortSignal) => {
     setLoadStatus((s) => ({ ...s, groups: s.groups === "ok" ? s.groups : "loading" }));
     try {
-      const gs = await api<Group[]>("/api/groups");
+      const gs = await api<Group[]>("/api/groups", { signal });
+      if (signal?.aborted) return;
       setGroups(gs);
       setGroupsLoaded(true);
       setLoadStatus((s) => ({ ...s, groups: "ok" }));
     } catch {
+      if (signal?.aborted) return;
       setLoadStatus((s) => ({ ...s, groups: "error" }));
     }
   }, []);
 
-  const refreshSystems = useCallback(async () => {
+  const refreshSystems = useCallback(async (signal?: AbortSignal) => {
     setLoadStatus((s) => ({ ...s, systems: s.systems === "ok" ? s.systems : "loading" }));
     try {
-      const xs = await api<ScopeSystem[]>("/api/systems");
+      const xs = await api<ScopeSystem[]>("/api/systems", { signal });
+      if (signal?.aborted) return;
       setSystems(xs);
       setLoadStatus((s) => ({ ...s, systems: "ok" }));
     } catch {
+      if (signal?.aborted) return;
       setLoadStatus((s) => ({ ...s, systems: "error" }));
     }
   }, []);
 
-  const loadAll = useCallback(async () => {
-    await Promise.all([refreshProjects(), refreshGroups(), refreshSystems()]);
-  }, [refreshProjects, refreshGroups, refreshSystems]);
+  const loadAll = useCallback(
+    async (signal?: AbortSignal) => {
+      await Promise.all([refreshProjects(signal), refreshGroups(signal), refreshSystems(signal)]);
+    },
+    [refreshProjects, refreshGroups, refreshSystems]
+  );
 
   // 只重试失败资源；已成功的资源不重复请求
   const retryFailed = useCallback(async () => {
@@ -153,7 +162,9 @@ export function GroupProvider({ children }: { children: ReactNode }) {
   }, [loadStatus, refreshProjects, refreshGroups, refreshSystems]);
 
   useEffect(() => {
-    void loadAll();
+    const ac = new AbortController();
+    void loadAll(ac.signal);
+    return () => ac.abort();
   }, [loadAll]);
 
   // 存过的项目被删了 → 回到全部
@@ -212,7 +223,8 @@ export function GroupProvider({ children }: { children: ReactNode }) {
       {Object.values(loadStatus).includes("error") ? (
         <div
           role="alert"
-          className="fixed bottom-14 right-3 z-[80] flex items-center gap-2 rounded-lg border border-danger/30 bg-card px-3 py-2 text-xs text-danger shadow-lg"
+          style={{ top: "calc(var(--app-header-h) + 0.75rem)" }}
+          className="fixed right-3 z-[var(--z-popover)] flex items-center gap-2 rounded-lg border border-danger/30 bg-card px-3 py-2 text-xs text-danger shadow-lg"
         >
           <span>{t("common.loadFailed")}</span>
           <button

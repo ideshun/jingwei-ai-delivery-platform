@@ -477,7 +477,7 @@ export function yamlErrorLine(yaml: string, error: string): number | null {
   }
   const keyM = error.match(/未知的顶层字段\s+['"]([^'"]+)['"]/);
   if (keyM) {
-    const re = new RegExp(`^${keyM[1].replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}\s*:`);
+    const re = new RegExp(`^${keyM[1].replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}\\s*:`);
     const i = lines.findIndex((l) => re.test(l));
     return i >= 0 ? i + 1 : null;
   }

@@ -9,11 +9,9 @@ export type NamedEnv = { name: string };
  */
 export function intersectEnvNames(lists: NamedEnv[][]): string[] {
   if (!lists.length) return [];
-  const common = lists
-    .slice(1)
-    .reduce(
-      (acc, list) => acc.filter((n) => list.some((e) => e.name === n)),
-      lists[0].map((e) => e.name),
-    );
+  const common = lists.slice(1).reduce(
+    (acc, list) => acc.filter((n) => list.some((e) => e.name === n)),
+    lists[0].map((e) => e.name),
+  );
   return common.filter((n) => n !== QA_DEFAULT_ENV);
 }

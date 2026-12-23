@@ -13,16 +13,15 @@ const FLOATING_LAYER =
 
 /** Elements inside `container` that Tab can reach, in DOM order. */
 export function focusablesIn(container: Element | null) {
-  return Array.from(
-    container?.querySelectorAll<HTMLElement>(FOCUSABLE) ?? [],
-  ).filter((element) => element.tabIndex >= 0 && !element.closest("[inert]"));
+  return Array.from(container?.querySelectorAll<HTMLElement>(FOCUSABLE) ?? []).filter(
+    (element) => element.tabIndex >= 0 && !element.closest("[inert]"),
+  );
 }
 
 /** Focus the first Tab-reachable element in `container`, or the container itself. */
 export function focusFirstIn(container: Element | null) {
   const target =
-    focusablesIn(container)[0] ??
-    (container instanceof HTMLElement ? container : null);
+    focusablesIn(container)[0] ?? (container instanceof HTMLElement ? container : null);
   target?.focus({ preventScroll: true });
 }
 
@@ -66,16 +65,13 @@ export function useFocusTrap(
     const unregisterLayer = registerEscapeLayer(self);
     const innermost = () => traps[traps.length - 1] === self;
     const returnFocus =
-      document.activeElement instanceof HTMLElement
-        ? document.activeElement
-        : null;
+      document.activeElement instanceof HTMLElement ? document.activeElement : null;
     const focusables = () => focusablesIn(panel.current);
     const focusFirst = () => focusFirstIn(panel.current);
     if (!panel.current.contains(document.activeElement)) focusFirst();
 
     const onFocus = (event: FocusEvent) => {
-      if (!innermost() || !panel.current || panel.current.closest("[inert]"))
-        return;
+      if (!innermost() || !panel.current || panel.current.closest("[inert]")) return;
       if (
         event.target instanceof Node &&
         !panel.current.contains(event.target) &&

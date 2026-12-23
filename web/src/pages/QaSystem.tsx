@@ -3,6 +3,7 @@ import { Link, useNavigate, useParams, useSearchParams } from "react-router-dom"
 import { Plus, RefreshCw } from "lucide-react";
 import { useTranslation } from "react-i18next";
 import Page from "../Page";
+import { mergeSearchParams } from "../lib/searchParams";
 import { BatchStatus, ErrorHint, QaNav, TriggerBadge } from "./qa/kit";
 import { api } from "../api";
 import {
@@ -157,7 +158,7 @@ function FeaturesTab({ system, requirements }: { system: QaSystem; requirements:
       title: t("qa.common.actions"),
       width: 200,
       render: (_, r) => (
-        <div className="flex items-center gap-2 text-[12px]">
+        <div className="flex items-center gap-2 text-[0.75rem]">
           <button
             type="button"
             onClick={() => nav(`/qa/features/${r.id}`)}
@@ -345,7 +346,7 @@ function BatchesTab({ system }: { system: QaSystem }) {
       title: t("qa.batch.counts"),
       width: 180,
       render: (_, r) => (
-        <span className="font-mono text-[12px]">
+        <span className="font-mono text-[0.75rem]">
           {r.runs} run · {r.passed}/{r.total} · {t("qa.batch.failedN", { n: r.failed })}
         </span>
       ),
@@ -363,7 +364,7 @@ function BatchesTab({ system }: { system: QaSystem }) {
       width: 170,
       sortable: true,
       render: (v) => (
-        <span className="font-mono text-[12px]" title={timeTitle(v)}>
+        <span className="font-mono text-[0.75rem]" title={timeTitle(v)}>
           {fmtTime(v)}
         </span>
       ),
@@ -484,14 +485,14 @@ function StatsTab({ system }: { system: QaSystem }) {
         {kpis.map(([label, value]) => (
           <div key={label} className="min-w-0">
             <div className="truncate text-xs text-muted-foreground">{label}</div>
-            <div className="mt-0.5 text-[22px] font-semibold tabular-nums leading-tight text-foreground">
+            <div className="mt-0.5 text-[1.375rem] font-semibold tabular-nums leading-tight text-foreground">
               {value}
             </div>
           </div>
         ))}
       </div>
       <section>
-        <h3 className="mb-2 mt-0 text-[13px] font-semibold text-foreground">{t("qa.stats.trend")}</h3>
+        <h3 className="mb-2 mt-0 text-[0.8125rem] font-semibold text-foreground">{t("qa.stats.trend")}</h3>
         <MiniTable
           data={trend}
           columns={trendCols}
@@ -501,16 +502,16 @@ function StatsTab({ system }: { system: QaSystem }) {
       </section>
       <div className="grid gap-4 lg:grid-cols-2">
         <section>
-          <h3 className="mb-2 mt-0 text-[13px] font-semibold text-foreground">{t("qa.stats.failures")}</h3>
+          <h3 className="mb-2 mt-0 text-[0.8125rem] font-semibold text-foreground">{t("qa.stats.failures")}</h3>
           <MiniTable data={failures} columns={failureCols} rowKey="test_case_id" emptyText={t("common.noData")} />
         </section>
         <section>
-          <h3 className="mb-2 mt-0 text-[13px] font-semibold text-foreground">{t("qa.stats.flaky")}</h3>
+          <h3 className="mb-2 mt-0 text-[0.8125rem] font-semibold text-foreground">{t("qa.stats.flaky")}</h3>
           <MiniTable data={flaky} columns={flakyCols} rowKey="test_case_id" emptyText={t("common.noData")} />
         </section>
       </div>
       <section>
-        <h3 className="mb-2 mt-0 text-[13px] font-semibold text-foreground">{t("qa.stats.cost")}</h3>
+        <h3 className="mb-2 mt-0 text-[0.8125rem] font-semibold text-foreground">{t("qa.stats.cost")}</h3>
         <MiniTable
           data={(cost?.by_model || []) as any[]}
           columns={costCols}
@@ -602,9 +603,11 @@ function ConfigTab({ system }: { system: QaSystem }) {
           }),
         },
       );
-      r.ok
-        ? toast.success(`${r.message}（${r.latency_ms}ms）`)
-        : toast.error(r.message);
+      if (r.ok) {
+        toast.success(`${r.message}（${r.latency_ms}ms）`);
+      } else {
+        toast.error(r.message);
+      }
       load();
     } catch (e: any) {
       toast.error(e.message);
@@ -624,9 +627,9 @@ function ConfigTab({ system }: { system: QaSystem }) {
   return (
     <div className="flex flex-col gap-4">
       <section className="rounded-xl border border-border bg-card p-4">
-        <h3 className="m-0 mb-3 text-[15px] font-semibold text-foreground">{t("qa.model.title")}</h3>
+        <h3 className="m-0 mb-3 text-[0.9375rem] font-semibold text-foreground">{t("qa.model.title")}</h3>
         {model && !model.configured && (
-          <div className="mb-3 rounded-lg bg-warning/10 px-3 py-2 text-[13px] text-warning">
+          <div className="mb-3 rounded-lg bg-warning/10 px-3 py-2 text-[0.8125rem] text-warning">
             {t("qa.model.missing", { fields: model.missing.join("、") })}
           </div>
         )}
@@ -685,7 +688,7 @@ function ConfigTab({ system }: { system: QaSystem }) {
         <Textarea
           label={t("qa.model.initConfig")}
           rows={2}
-          className="mt-3 [&_textarea]:font-mono [&_textarea]:text-[12px]"
+          className="mt-3 [&_textarea]:font-mono [&_textarea]:text-[0.75rem]"
           value={modelForm.values.init_config_json}
           onChange={(v) => modelForm.set("init_config_json", v)}
           placeholder='{"temperature": 0}'
@@ -717,7 +720,7 @@ function ConfigTab({ system }: { system: QaSystem }) {
         {preflight?.checks.map((c) => (
           <div
             key={c.key}
-            className={`mb-2 rounded-lg px-3 py-2 text-[13px] last:mb-0 ${
+            className={`mb-2 rounded-lg px-3 py-2 text-[0.8125rem] last:mb-0 ${
               c.ok
                 ? "bg-success/10 text-success"
                 : c.severity === "error"
@@ -767,7 +770,7 @@ export default function QaSystemPage() {
       <Page
         title={t("qa.title")}
         actions={
-          <Link to="/systems" className="text-[13px] text-primary hover:underline">
+          <Link to="/systems" className="text-[0.8125rem] text-primary hover:underline">
             {t("qa.backSystems")}
           </Link>
         }
@@ -789,7 +792,7 @@ export default function QaSystemPage() {
       title={`${t("qa.title")} · ${system.name}`}
       desc={system.path}
       actions={
-        <Link to="/systems" className="text-[13px] text-primary hover:underline">
+        <Link to="/systems" className="text-[0.8125rem] text-primary hover:underline">
           {t("qa.backSystems")}
         </Link>
       }
@@ -797,7 +800,9 @@ export default function QaSystemPage() {
       <QaNav />
       <Tabs
         value={tab}
-        onValueChange={(k) => setSp({ tab: k }, { replace: true })}
+        onValueChange={(k) =>
+          setSp((prev) => mergeSearchParams(prev, { tab: k === "features" ? null : k }))
+        }
         variant="segment"
       >
         <TabsList className="mb-3">

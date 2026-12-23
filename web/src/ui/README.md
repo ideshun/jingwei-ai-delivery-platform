@@ -77,4 +77,4 @@ vega Web 端的应用层组件集合：对 `web/src/components/motion`（beUI �
 
 ## Verification
 
-- Run: `cd web && pnpm build`（`tsc -b && vite build`，CI 的 web 关卡；该目录无独立测试）
+- Run: `cd web && pnpm build && pnpm test && pnpm lint && pnpm format:check`

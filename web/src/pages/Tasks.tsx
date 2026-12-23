@@ -164,7 +164,7 @@ export default function Tasks() {
       dataIndex: "code",
       width: 144,
       sortable: true,
-      render: (v, r) => openOrTell(r, `/tasks/${r.id}`, v, "font-mono text-[12px] text-primary"),
+      render: (v, r) => openOrTell(r, `/tasks/${r.id}`, v, "font-mono text-[0.75rem] text-primary"),
     },
     {
       title: t("tasks.colTitle"),
@@ -188,7 +188,7 @@ export default function Tasks() {
       render: (v, r) => (
         <span className="flex min-w-0 flex-col">
           <span className="truncate">{v || (r.system_id ? `#${r.system_id}` : "—")}</span>
-          <span className="truncate text-[11px] text-muted-foreground">{r.runner_name || "—"}</span>
+          <span className="truncate text-[0.6875rem] text-muted-foreground">{r.runner_name || "—"}</span>
         </span>
       ),
     },
@@ -207,7 +207,7 @@ export default function Tasks() {
             </Badge>
             {blocked ? (
               <span
-                className="truncate text-[11px] text-destructive"
+                className="truncate text-[0.6875rem] text-destructive"
                 title={r.dispatch_error ?? ""}
               >
                 {r.dispatch_error}
@@ -224,7 +224,7 @@ export default function Tasks() {
       sortable: true,
       render: (v, r) => (
         <span className="flex min-w-0 flex-col">
-          <span className="truncate font-mono text-[12px]" title={v ?? ""}>
+          <span className="truncate font-mono text-[0.75rem]" title={v ?? ""}>
             {v || "—"}
           </span>
           {r.mr_iid ? (
@@ -233,12 +233,12 @@ export default function Tasks() {
                 href={r.mr_url}
                 target="_blank"
                 rel="noreferrer"
-                className="font-mono text-[12px] text-primary"
+                className="font-mono text-[0.75rem] text-primary"
               >
                 !{r.mr_iid}
               </a>
             ) : (
-              <span className="font-mono text-[12px]">!{r.mr_iid}</span>
+              <span className="font-mono text-[0.75rem]">!{r.mr_iid}</span>
             )
           ) : null}
         </span>
@@ -250,7 +250,7 @@ export default function Tasks() {
       width: 96,
       render: (v) =>
         v ? (
-          <span className="truncate text-[12px] text-destructive" title={v}>
+          <span className="truncate text-[0.75rem] text-destructive" title={v}>
             {v}
           </span>
         ) : (
@@ -264,7 +264,7 @@ export default function Tasks() {
       sortable: true,
       render: (v) =>
         v ? (
-          <span className="font-mono text-[11px]" title={timeTitle(v)}>
+          <span className="font-mono text-[0.6875rem]" title={timeTitle(v)}>
             {fmtTime(v)}
           </span>
         ) : (
@@ -280,7 +280,7 @@ export default function Tasks() {
           {canRedispatch(r) && (
             <button
               type="button"
-              className="inline-flex items-center gap-1 text-[12px] text-primary hover:underline disabled:opacity-50"
+              className="inline-flex items-center gap-1 text-[0.75rem] text-primary hover:underline disabled:opacity-50"
               disabled={dispatching === r.id}
               onClick={(e) => {
                 e.stopPropagation();

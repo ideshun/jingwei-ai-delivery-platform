@@ -34,7 +34,7 @@ export default function FilterSelect({
     >
       <ComboboxTrigger
         className={cn(
-          "h-9 min-w-0 rounded-lg bg-card px-2.5 text-[13px]",
+          "h-9 min-w-0 rounded-lg bg-card px-2.5 text-[0.8125rem]",
           className,
         )}
       >

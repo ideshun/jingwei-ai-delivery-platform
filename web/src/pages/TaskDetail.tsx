@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { Suspense, lazy, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Link, useParams } from "react-router-dom";
 import { Bot, Check, ChevronRight, Lightbulb, LoaderCircle, Puzzle, RotateCcw, X } from "lucide-react";
 import Badge from "../ui/Badge";
@@ -6,8 +6,6 @@ import ErrorState from "../ui/ErrorState";
 import { Chain, type ChainItem } from "../ui/Chain";
 import { usePolling } from "../hooks/usePolling";
 import { useTranslation } from "react-i18next";
-import Markdown from "react-markdown";
-import remarkGfm from "remark-gfm";
 import { rawNode } from "../eventNodes";
 import { api, isAdmin } from "../api";
 import { ballForAgentEvent, flashBall, setBallBase } from "../ball";
@@ -27,7 +25,7 @@ import {
   thinkBlock,
   toolArg,
   toolMeta,
-} from "./RequirementChat";
+} from "../lib/chatHelpers";
 
 /**
  * 任务详情页：定稿需求 + 定稿方案 + AI 实时工作进展。
@@ -35,6 +33,8 @@ import {
  * （子 agent 由主 agent 在执行期用 Task 工具自开，parent 即派生它的 tool_use id）。
  * 数据 = SSE 实时推（按本任务的 runner 任务号过滤 dev_raw）+ 3s 轮询兜底对账。
  */
+
+const MarkdownBody = lazy(() => import("../components/MarkdownBody"));
 
 const LIVE_STATUSES = ["queued", "running", "pushed"];
 
@@ -446,7 +446,9 @@ export default function TaskDetail() {
           </h4>
           {final_plan ? (
             <div className="md-body td-evt-wrap">
-              <Markdown remarkPlugins={[remarkGfm]}>{final_plan.content}</Markdown>
+              <Suspense fallback={null}>
+                <MarkdownBody>{final_plan.content}</MarkdownBody>
+              </Suspense>
             </div>
           ) : (
             <div className="muted py-6 text-center text-xs">{t("taskDetail.noPlan")}</div>
@@ -457,7 +459,7 @@ export default function TaskDetail() {
           <h4>{t("taskDetail.finalDoc")}</h4>
           {final_doc ? (
             <>
-              <div style={{ fontSize: 12, color: "var(--muted)", marginBottom: 6 }}>
+              <div style={{ fontSize: "0.75rem", color: "var(--muted)", marginBottom: 6 }}>
                 🎯 {final_doc.filename}（v{final_doc.version}）
               </div>
               <div className="td-evt-wrap">
@@ -523,6 +525,7 @@ export default function TaskDetail() {
                     }
                   }}
                 >
+                  {/* eslint-disable-next-line jsx-a11y/click-events-have-key-events, jsx-a11y/no-static-element-interactions -- 箭头仅鼠标快捷折叠，主行已支持 Enter/Space 与树导航 */}
                   <span
                     className={`sess-caret${treeOpen ? " open" : ""}${lanes.subLanes.length ? "" : " leaf"}`}
                     onClick={(e) => {

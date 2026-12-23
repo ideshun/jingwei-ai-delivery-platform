@@ -144,6 +144,42 @@ function LogSearch({
   );
 }
 
+/** Webhook secret 默认掩码；显式点「显示」才呈现可复制的明文。 */
+function SecretCell({ value }: { value: string }) {
+  const { t } = useTranslation();
+  const [shown, setShown] = useState(false);
+  if (!shown) {
+    return (
+      <div className="flex items-center gap-2 py-1">
+        <span aria-hidden className="font-mono text-xs tracking-widest text-muted-foreground">
+          ••••••••
+        </span>
+        <button
+          type="button"
+          onClick={() => setShown(true)}
+          aria-label={t("integrations.showSecret")}
+          className="rounded-md border border-border px-2 py-0.5 text-xs text-primary transition-colors hover:bg-muted"
+        >
+          {t("integrations.showSecret")}
+        </button>
+      </div>
+    );
+  }
+  return (
+    <div className="flex items-center gap-2">
+      <CopyText value={value} className="py-1" />
+      <button
+        type="button"
+        onClick={() => setShown(false)}
+        aria-label={t("integrations.hideSecret")}
+        className="rounded-md border border-border px-2 py-0.5 text-xs text-muted-foreground transition-colors hover:bg-muted"
+      >
+        {t("integrations.hideSecret")}
+      </button>
+    </div>
+  );
+}
+
 function Credentials() {
   const { t } = useTranslation();
   const [sum, setSum] = useState<any>(null);
@@ -217,7 +253,7 @@ function Credentials() {
       ]);
       setOcto(octoState);
       if (g.error) setSaveError(g.error);
-      else toast.success(t("integrations.octoConnected", { n: g.items.length }));
+      else toast.success(t("integrations.octoConnected", { n: g.items.length, count: g.items.length }));
     } catch (e: any) {
       setSaveError(e?.message || t("common.saveFailed"));
     } finally {
@@ -246,7 +282,7 @@ function Credentials() {
     {
       title: t("integrations.colSecret"),
       dataIndex: "webhook_secret",
-      render: (v) => (v ? <CopyText value={v} className="py-1" /> : "—"),
+      render: (v) => (v ? <SecretCell value={v} /> : "—"),
     },
     {
       title: t("integrations.colOctoBot"),
@@ -277,7 +313,7 @@ function Credentials() {
         ) : (
           <Badge tone="danger">{t("integrations.notConfigured")}</Badge>
         )}
-        <span className="font-mono text-[11px] text-muted-foreground">
+        <span className="font-mono text-[0.6875rem] text-muted-foreground">
           API {octo?.api_url}
         </span>
       </p>
@@ -572,7 +608,7 @@ function GitlabEvents() {
       sortable: true,
       render: (v) =>
         v ? (
-          <span className="font-mono text-[11px]" title={timeTitle(v)}>
+          <span className="font-mono text-[0.6875rem]" title={timeTitle(v)}>
             {fmtTime(v)}
           </span>
         ) : (
@@ -621,7 +657,7 @@ function GitlabEvents() {
           className="max-w-[720px]"
         >
           <div className="p-5">
-            <pre className="m-0 max-h-[65vh] overflow-auto rounded-lg bg-muted/40 p-3 font-mono text-[11px] leading-5">
+            <pre className="m-0 max-h-[65vh] overflow-auto rounded-lg bg-muted/40 p-3 font-mono text-[0.6875rem] leading-5">
               {JSON.stringify(payload, null, 2)}
             </pre>
           </div>
@@ -695,7 +731,7 @@ function NotifyLogs() {
       width: 170,
       sortable: true,
       render: (v) => (
-        <span className="font-mono text-[11px]" title={timeTitle(v)}>
+        <span className="font-mono text-[0.6875rem]" title={timeTitle(v)}>
           {fmtTime(v)}
         </span>
       ),
@@ -761,7 +797,7 @@ function MrReviews() {
       title: "MR",
       width: 150,
       render: (_, r) => (
-        <span className="font-mono text-[11px]">
+        <span className="font-mono text-[0.6875rem]">
           {r.project_path} !{r.mr_iid}
         </span>
       ),
@@ -823,7 +859,7 @@ function MrReviews() {
       title: t("integrations.colCommit"),
       width: 100,
       render: (_, r) => (
-        <span className="font-mono text-[11px]">{r.head_sha?.slice(0, 8)}</span>
+        <span className="font-mono text-[0.6875rem]">{r.head_sha?.slice(0, 8)}</span>
       ),
     },
     {

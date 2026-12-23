@@ -1,4 +1,4 @@
-import { useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
 import { Link, useNavigate, useSearchParams } from "react-router-dom";
 import { useTranslation } from "react-i18next";
 import { FileBarChart, RotateCcw, Trash2 } from "lucide-react";
@@ -12,9 +12,9 @@ import { confirm } from "../../ui/confirm";
 import EmptyState from "../../ui/EmptyState";
 import { useGroup } from "../../group";
 import { dur, qa, type QaBatch, type QaSystem } from "../../qa";
+import { mergeSearchParams, positiveIntParam } from "../../lib/searchParams";
 import {
   BatchStatus,
-  Hint,
   Progress,
   QaNav,
   QueryState,
@@ -35,13 +35,24 @@ export default function QaExecutions() {
   const nav = useNavigate();
   const { projectId, groupId } = useGroup();
   const [sp, setSp] = useSearchParams();
-  const [page, setPage] = useState(1);
-  const [systemId, setSystemId] = useState<number | null>(null);
-  const [trigger, setTrigger] = useState<string | null>(null);
-  const [nameInput, setNameInput] = useState("");
-  const [name, setName] = useState("");
-  const [aiFilter, setAiFilter] = useState<string | null>(null);
-  const [busy, setBusy] = useState(false);
+  const updateParams = useCallback(
+    (patch: Record<string, string | number | null>, options?: { replace?: boolean }) => {
+      setSp((prev) => mergeSearchParams(prev, patch), options);
+    },
+    [setSp],
+  );
+  const page = positiveIntParam(sp, "page", 1);
+  const systemIdRaw = sp.get("system_id");
+  const systemId =
+    systemIdRaw && /^\d+$/.test(systemIdRaw) && Number(systemIdRaw) > 0 ? Number(systemIdRaw) : null;
+  const trigger = sp.get("trigger") || null;
+  const aiFilter = sp.get("ai") || null;
+  const name = sp.get("q") ?? "";
+  const [nameInput, setNameInput] = useState(name);
+  useEffect(() => {
+    setNameInput(name);
+  }, [name]);
+  const [busy] = useState(false);
 
   const requirementId = sp.get("requirement_id");
   const taskId = sp.get("task_id");
@@ -94,11 +105,7 @@ export default function QaExecutions() {
   }, [batches.data.items, aiFilter]);
 
   const clearScope = () => {
-    const next = new URLSearchParams(sp);
-    next.delete("requirement_id");
-    next.delete("task_id");
-    setSp(next, { replace: true });
-    setPage(1);
+    updateParams({ requirement_id: null, task_id: null, page: null });
   };
 
   const rerun = async (b: QaBatch, ev: React.MouseEvent) => {
@@ -108,7 +115,7 @@ export default function QaExecutions() {
         `/api/batches/${b.id}/rerun-failed`,
         { method: "POST", body: JSON.stringify({}) },
       );
-      toast.success(t("qa.exec.rerunStarted", { n: r.case_count ?? 0 }));
+      toast.success(t("qa.exec.rerunStarted", { n: r.case_count ?? 0, count: r.case_count ?? 0 }));
       batches.reload();
       if (r?.batch_id) nav(`/qa/executions/${r.batch_id}`);
     } catch (e: any) {
@@ -150,7 +157,7 @@ export default function QaExecutions() {
           >
             {b.name || b.task_name || b.id.slice(0, 8)}
           </Link>
-          <div className="flex items-center gap-1.5 text-[11px] text-muted-foreground">
+          <div className="flex items-center gap-1.5 text-[0.6875rem] text-muted-foreground">
             <span className="font-mono">{b.id.slice(0, 8)}</span>
             {b.pinned && <Badge tone="info">{t("qa.tasks.pinnedTag")}</Badge>}
             <span>{fmtWhen(b.created_at)}</span>
@@ -191,7 +198,7 @@ export default function QaExecutions() {
       title: t("qa.batch.environment"),
       width: 72,
       render: (_v, b) => (
-        <span className="text-[12px]">{b.environment_name || "—"}</span>
+        <span className="text-[0.75rem]">{b.environment_name || "—"}</span>
       ),
     },
     {
@@ -212,10 +219,10 @@ export default function QaExecutions() {
       render: (_v, b) => {
         if (b.ai_verdict) return <VerdictBadge verdict={b.ai_verdict} />;
         if (b.status === "completed" && b.failed === 0)
-          return <span className="text-[12px] text-muted-foreground">{t("qa.exec.aiNotNeeded")}</span>;
+          return <span className="text-[0.75rem] text-muted-foreground">{t("qa.exec.aiNotNeeded")}</span>;
         if (b.ai_status === "pending" || b.ai_status === "running")
           return <Badge tone="info">{t("qa.exec.aiRunning")}</Badge>;
-        return <span className="text-[12px] text-muted-foreground">{t("qa.exec.aiUndecided")}</span>;
+        return <span className="text-[0.75rem] text-muted-foreground">{t("qa.exec.aiUndecided")}</span>;
       },
     },
     {
@@ -229,7 +236,7 @@ export default function QaExecutions() {
                 key={f.feature_id}
                 title={`${f.name}: ${f.passed}/${f.total}`}
                 className={
-                  "rounded px-1.5 py-0.5 text-[11px] " +
+                  "rounded px-1.5 py-0.5 text-[0.6875rem] " +
                   (f.failed > 0
                     ? "bg-danger/10 text-danger"
                     : "bg-success/10 text-success")
@@ -250,7 +257,7 @@ export default function QaExecutions() {
         <Link
           to={`/systems/${b.system_id}/qa`}
           onClick={(e) => e.stopPropagation()}
-          className="text-[12px] text-primary hover:underline"
+          className="text-[0.75rem] text-primary hover:underline"
         >
           {sysName.get(b.system_id) || `#${b.system_id}`}
         </Link>
@@ -261,12 +268,13 @@ export default function QaExecutions() {
       width: 62,
       sortable: true,
       sortValue: (b) => b.duration_ms ?? -1,
-      render: (_v, b) => <span className="tabular-nums text-[12px]">{dur(b.duration_ms)}</span>,
+      render: (_v, b) => <span className="tabular-nums text-[0.75rem]">{dur(b.duration_ms)}</span>,
     },
     {
       title: t("qa.common.actions"),
       width: 112,
       render: (_v, b) => (
+        // eslint-disable-next-line jsx-a11y/click-events-have-key-events, jsx-a11y/no-static-element-interactions -- 仅阻断行点击冒泡，内部按钮自身可键盘操作
         <div className="flex items-center gap-1" onClick={(e) => e.stopPropagation()}>
           {b.failed > 0 && (
             <Button
@@ -333,10 +341,9 @@ export default function QaExecutions() {
       <Toolbar>
         <SearchSelect
           value={systemId}
-          onChange={(v) => {
-            setSystemId(v == null ? null : Number(v));
-            setPage(1);
-          }}
+          onChange={(v) =>
+            updateParams({ system_id: v == null ? null : String(v), page: null })
+          }
           options={systems.data.map((s) => ({ value: s.id, label: s.name }))}
           placeholder={t("qa.tasks.colSystem")}
           clearable
@@ -344,10 +351,7 @@ export default function QaExecutions() {
         />
         <SearchSelect
           value={trigger}
-          onChange={(v) => {
-            setTrigger(v == null ? null : String(v));
-            setPage(1);
-          }}
+          onChange={(v) => updateParams({ trigger: v == null ? null : String(v), page: null })}
           options={[
             { value: "manual", label: t("qa.trigger.manual") },
             { value: "regression", label: t("qa.trigger.regression") },
@@ -362,10 +366,7 @@ export default function QaExecutions() {
         <span className="inline-flex items-center gap-1.5">
           <SearchSelect
             value={aiFilter}
-            onChange={(v) => {
-              setAiFilter(v == null ? null : String(v));
-              setPage(1);
-            }}
+            onChange={(v) => updateParams({ ai: v == null ? null : String(v), page: null })}
             options={[
               { value: "risky", label: t("qa.exec.vRisky") },
               { value: "healthy", label: t("qa.exec.vHealthy") },
@@ -376,7 +377,7 @@ export default function QaExecutions() {
             className="w-[140px]"
           />
           <span
-            className="text-[11px] text-muted-foreground"
+            className="text-[0.6875rem] text-muted-foreground"
             title={t("qa.exec.aiFilterLocalOnly")}
           >
             {t("qa.exec.aiFilterLocalOnly")}
@@ -386,22 +387,21 @@ export default function QaExecutions() {
           className="flex items-center gap-1"
           onSubmit={(e) => {
             e.preventDefault();
-            setName(nameInput);
-            setPage(1);
+            updateParams({ q: nameInput.trim() || null, page: null });
           }}
         >
           <input
             value={nameInput}
             onChange={(e) => setNameInput(e.target.value)}
             placeholder={t("qa.exec.searchTask")}
-            className="h-9 w-[200px] rounded-lg border border-border bg-card px-3 text-[13px] text-foreground outline-none placeholder:text-muted-foreground focus:border-(--color-border-strong)"
+            className="h-9 w-[200px] rounded-lg border border-border bg-card px-3 text-[0.8125rem] text-foreground outline-none placeholder:text-muted-foreground focus:border-(--color-border-strong)"
           />
           <Button size="sm" variant="outline" className="rounded-lg" type="submit">
             {t("qa.exec.search")}
           </Button>
         </form>
         {(requirementId || taskId) && (
-          <span className="inline-flex items-center gap-1.5 rounded-full border border-primary/30 bg-primary/10 px-2.5 py-1 text-[12px] text-primary">
+          <span className="inline-flex items-center gap-1.5 rounded-full border border-primary/30 bg-primary/10 px-2.5 py-1 text-[0.75rem] text-primary">
             {requirementId ? t("qa.exec.filterReq", { id: requirementId }) : t("qa.exec.filterTask")}
             <button type="button" onClick={clearScope} className="underline">
               {t("qa.exec.clearFilter")}
@@ -438,7 +438,7 @@ export default function QaExecutions() {
           page,
           total: batches.data.total,
           pageSize: PAGE,
-          onPageChange: setPage,
+          onPageChange: (next) => updateParams({ page: next > 1 ? next : null }),
         }}
       />
     </Page>

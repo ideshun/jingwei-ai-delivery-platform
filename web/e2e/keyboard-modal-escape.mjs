@@ -34,9 +34,7 @@ function loadPlaywright() {
       // try next
     }
   }
-  throw new Error(
-    "未找到 playwright：请安装 playwright，或用 PLAYWRIGHT_MODULE 指向其模块入口",
-  );
+  throw new Error("未找到 playwright：请安装 playwright，或用 PLAYWRIGHT_MODULE 指向其模块入口");
 }
 
 const WEB = process.env.VEGA_WEB_URL || "http://127.0.0.1:5173";
@@ -64,18 +62,23 @@ function readDotEnv() {
   );
 }
 const dotenv = readDotEnv();
-const username = process.env.VEGA_E2E_USERNAME || dotenv.VEGA_ADMIN_USERNAME;
+let username = process.env.VEGA_E2E_USERNAME || dotenv.VEGA_ADMIN_USERNAME;
 const password = process.env.VEGA_E2E_PASSWORD || dotenv.VEGA_ADMIN_PASSWORD;
-if (!username || !password) {
-  throw new Error("缺少登录凭据：设置 VEGA_E2E_USERNAME / VEGA_E2E_PASSWORD 或仓库根 .env");
+// CI 无后端/凭据：显式 VEGA_E2E_MOCK=1 或未配置凭据时走本地 mock 登录态（不请求后端）。
+const mockAuth = process.env.VEGA_E2E_MOCK === "1" || !username || !password;
+let login;
+if (mockAuth) {
+  username = username || "e2e-admin";
+  login = { token: "mock-token", person_id: 1, is_admin: true };
+} else {
+  const loginRes = await fetch(`${WEB}/api/auth/login`, {
+    method: "POST",
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify({ username, password }),
+  });
+  if (!loginRes.ok) throw new Error(`登录失败（HTTP ${loginRes.status}）`);
+  login = await loginRes.json();
 }
-const loginRes = await fetch(`${WEB}/api/auth/login`, {
-  method: "POST",
-  headers: { "content-type": "application/json" },
-  body: JSON.stringify({ username, password }),
-});
-if (!loginRes.ok) throw new Error(`登录失败（HTTP ${loginRes.status}）`);
-const login = await loginRes.json();
 
 const PROJECTS = [{ id: 1, code: "PA", name: "项目甲" }];
 const GROUPS = [{ id: 10, project_id: 1, name: "研发组A" }];
@@ -86,7 +89,8 @@ const PEOPLE = [
 const { chromium } = loadPlaywright();
 let browser;
 try {
-  browser = await chromium.launch({ channel: "chrome", headless: true });
+  const channel = process.env.PLAYWRIGHT_CHANNEL ?? (process.env.CI ? undefined : "chrome");
+  browser = await chromium.launch({ ...(channel ? { channel } : {}), headless: true });
   const context = await browser.newContext({
     viewport: { width: 1440, height: 900 },
     locale: "zh-CN",
@@ -100,6 +104,27 @@ try {
     { tok: login.token, me: login.person_id, admin: login.is_admin },
   );
   const page = await context.newPage();
+  if (mockAuth) {
+    // Mock 模式兜底：未单测 mock 的壳层接口也返回安全形状，避免无后端时 401 踢回登录页。
+    await page.route(/\/api\//, (r) => {
+      const pathname = new URL(r.request().url()).pathname;
+      if (pathname === "/api/status")
+        return r.fulfill({
+          json: { runners: { online: 1, total: 1 }, queue: { running: 0, queued: 0 }, am: false },
+        });
+      if (pathname === "/api/llm/options")
+        return r.fulfill({
+          json: {
+            default_model: "mock-model",
+            default_context_window: 200000,
+            context_windows: {},
+          },
+        });
+      if (pathname === "/api/am/status" || pathname === "/api/integrations/ai-ball")
+        return r.fulfill({ json: { enabled: false } });
+      return r.fulfill({ json: {} });
+    });
+  }
   page.on("pageerror", (e) => errors.push(`pageerror: ${e.message}`));
   await page.route(/\/api\/projects(?:\?|$)/, (r) => r.fulfill({ json: PROJECTS }));
   await page.route(/\/api\/groups(?:\?|$)/, (r) => r.fulfill({ json: GROUPS }));
@@ -107,12 +132,14 @@ try {
   await page.route(/\/api\/people(?:\?|$)/, (r) => r.fulfill({ json: PEOPLE }));
   await page.route(/\/api\/am\/status(?:\?|$)/, (r) => r.fulfill({ json: { enabled: false } }));
   await page.route(/\/api\/llm\/options(?:\?|$)/, (r) =>
-    r.fulfill({ json: { default_model: "mock-model", default_context_window: 200000, context_windows: {} } }),
+    r.fulfill({
+      json: { default_model: "mock-model", default_context_window: 200000, context_windows: {} },
+    }),
   );
 
   await page.goto(`${WEB}/systems`);
   await page.waitForTimeout(1000);
-  const newBtn = page.getByRole("button", { name: "新建系统" });
+  const newBtn = page.getByRole("button", { name: "新建系统" }).first();
   await newBtn.focus();
   await page.keyboard.press("Enter");
   await page.waitForTimeout(700);
@@ -145,7 +172,9 @@ try {
   check(
     "Esc 后模态仍在且可见",
     (await modal.isVisible()) &&
-      (await modal.evaluate((el) => Boolean(el.closest('[role="dialog"]')) && !el.closest("[inert]"))),
+      (await modal.evaluate(
+        (el) => Boolean(el.closest('[role="dialog"]')) && !el.closest("[inert]"),
+      )),
   );
   check("Esc 后已填系统名保留", (await nameInput.inputValue()) === "键盘冒烟系统");
   check(
@@ -190,5 +219,7 @@ const out = {
   at: new Date().toISOString(),
 };
 if (process.env.E2E_OUT) fs.writeFileSync(process.env.E2E_OUT, JSON.stringify(out, null, 2));
-console.log(`\n${out.ok ? "OK" : "FAILED"}: ${checks.filter((c) => c.ok).length}/${checks.length} checks`);
+console.log(
+  `\n${out.ok ? "OK" : "FAILED"}: ${checks.filter((c) => c.ok).length}/${checks.length} checks`,
+);
 if (!out.ok) process.exitCode = 1;

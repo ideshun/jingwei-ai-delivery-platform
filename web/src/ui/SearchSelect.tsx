@@ -43,6 +43,7 @@ export default function SearchSelect({
   "aria-label": ariaLabel,
   "aria-describedby": ariaDescribedBy,
   "aria-invalid": ariaInvalid,
+  "data-testid": dataTestId,
 }: {
   value: string | number | null | undefined;
   onChange: (value: string | number | null) => void;
@@ -62,6 +63,7 @@ export default function SearchSelect({
   "aria-label"?: string;
   "aria-describedby"?: string;
   "aria-invalid"?: boolean | "true" | "false";
+  "data-testid"?: string;
 }) {
   const { t } = useTranslation();
   const [query, setQuery] = useState("");
@@ -101,7 +103,7 @@ export default function SearchSelect({
       >
         <ComboboxTrigger
           className={cn(
-            "h-9 min-w-0 rounded-lg bg-card px-2.5 text-[13px]",
+            "h-9 min-w-0 rounded-lg bg-card px-2.5 text-[0.8125rem]",
             className,
           )}
         >
@@ -118,6 +120,7 @@ export default function SearchSelect({
               }
               aria-describedby={ariaDescribedBy}
               aria-invalid={ariaInvalid}
+              data-testid={dataTestId}
               placeholder={placeholder ?? "Select an option"}
               openPlaceholder={searchPlaceholder}
               rawValueFallback
