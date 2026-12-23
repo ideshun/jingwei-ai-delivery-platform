@@ -606,12 +606,13 @@ async def test_plan_review_requires_version_and_enqueues_task(client, db, seeded
     rev = r.json()
     assert rev["status"] == "running" and rev["plan_version_id"] == vid
     assert rev["mode"] == "light"
-    # 允许同一需求并发多轮评审
+    # 同需求同版本同模式已有进行中评审：返回已有那条，不再重复建
     r = await client.post(f"/api/requirements/{req_id}/plan/review", json={"plan_version_id": vid})
     assert r.status_code == 200, r.text
+    assert r.json()["id"] == rev["id"]
 
     rows = (await client.get(f"/api/requirements/{req_id}/plan/reviews")).json()
-    assert {x["id"] for x in rows} == {rev["id"], r.json()["id"]}
+    assert {x["id"] for x in rows} == {rev["id"]}
 
     await db.commit()
     tasks = (
@@ -619,6 +620,7 @@ async def test_plan_review_requires_version_and_enqueues_task(client, db, seeded
             select(RunnerTask).where(RunnerTask.requirement_id == req_id, RunnerTask.type == "egm_review")
         )
     ).all()
+    assert len(tasks) == 1
     task = next(t for t in tasks if t.payload["egm_review_id"] == rev["id"])
     assert task.payload["design_md"] == "# 方案"
     # 评审 payload 带上定稿需求文档，runner 据此下载给评审 agent 核对 PRD 覆盖

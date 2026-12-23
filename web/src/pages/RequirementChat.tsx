@@ -192,6 +192,7 @@ const REVIEW_ST: Record<string, { tone: BadgeTone; text: MsgKey }> = {
   done: { tone: "success", text: "reqChat.reviewDone" },
   incomplete: { tone: "warning", text: "reqChat.reviewIncomplete" },
   failed: { tone: "danger", text: "reqChat.reviewFailed" },
+  cancelled: { tone: "neutral", text: "reqChat.reviewCancelled" },
 };
 
 /** 评审模式：旧数据缺省 light（单评委轻量评审），避免误显示为完整 EGM 评审。 */
@@ -1539,6 +1540,7 @@ export default function RequirementChat() {
   // 当前展开的批注角标 key（章节规范化标题或 "doc"）；方案一滚动就收起
   const [annoOpen, setAnnoOpen] = useState<string | null>(null);
   const [reviewBusy, setReviewBusy] = useState(false);
+  const [reviewCancelBusy, setReviewCancelBusy] = useState<number | null>(null);
   // 测试域：需求关联的最新几条执行记录（QA 后台不可达时保持空，不阻塞页面）
   const [qaRuns, setQaRuns] = useState<QaTestRun[]>([]);
   const [bugRounds, setBugRounds] = useState<BugRound[]>([]);
@@ -2040,6 +2042,8 @@ export default function RequirementChat() {
                   if (r.blockers)
                     toast.warning(i18n.t("reqChat.reviewDoneBlockers", { n: r.blockers }));
                   else toast.success(i18n.t("reqChat.reviewDoneOk"));
+                } else if (r.status === "cancelled") {
+                  toast.info(i18n.t("reqChat.reviewCancelledToast"));
                 } else if (r.status !== "running") {
                   flashBall("34", 2600);
                   toast.warning(i18n.t("reqChat.reviewUnfinished", { status: r.status }));
@@ -2267,6 +2271,18 @@ export default function RequirementChat() {
       toast.info(t("reqChat.reviewNeedPlan"));
       return;
     }
+    // 同版本同模式已有进行中评审：后端也会去重返回那条，这里直接提示避免误以为新起了一轮
+    if (
+      reviews.some(
+        (r) =>
+          r.status === "running" &&
+          r.plan_version_id === targetVersionId &&
+          reviewModeOf(r) === mode,
+      )
+    ) {
+      toast.info(t("reqChat.reviewAlreadyRunning"));
+      return;
+    }
     setReviewBusy(true);
     try {
       const r = await api<any>(`/api/requirements/${reqId}/plan/review`, {
@@ -2298,6 +2314,24 @@ export default function RequirementChat() {
       toast.error(e.message);
     } finally {
       setReviewBusy(false);
+    }
+  };
+
+  /** 停止评审：评审与 runner_task 都置 cancelled，runner 轮询到后杀掉 claude。 */
+  const cancelReview = async (reviewId: number) => {
+    setReviewCancelBusy(reviewId);
+    try {
+      const r = await api<any>(
+        `/api/requirements/${reqId}/plan/reviews/${reviewId}/cancel`,
+        { method: "POST" },
+      );
+      setReviews((list) =>
+        list.map((x) => (x.id === reviewId ? { ...x, ...r, mode: r?.mode ?? x.mode } : x)),
+      );
+    } catch (e: any) {
+      toast.error(e.message);
+    } finally {
+      setReviewCancelBusy(null);
     }
   };
 
@@ -4221,6 +4255,19 @@ export default function RequirementChat() {
                           })}
                         </span>
                       ) : null}
+                      {r.status === "running" && (
+                        <Button
+                          size="sm"
+                          variant="outline"
+                          className="rounded-lg"
+                          disabled={reviewCancelBusy === r.id}
+                          onClick={() => cancelReview(r.id)}
+                          title={t("reqChat.stopReview")}
+                        >
+                          <CircleStop size={14} />
+                          {t("reqChat.stopReview")}
+                        </Button>
+                      )}
                       <Button
                         size="sm"
                         variant="outline"
@@ -4240,7 +4287,11 @@ export default function RequirementChat() {
                       </div>
                     ) : (
                       <span className="muted text-xs">
-                        {r.status === "running" ? t("reqChat.reviewInProgress") : t("reqChat.noReport")}
+                        {r.status === "running"
+                          ? t("reqChat.reviewInProgress")
+                          : r.status === "cancelled"
+                            ? t("reqChat.reviewCancelled")
+                            : t("reqChat.noReport")}
                       </span>
                     )}
                   </div>
