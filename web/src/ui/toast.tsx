@@ -40,8 +40,9 @@ function show(
 export const toast = {
   success: (title: ReactNode, description?: ReactNode) =>
     show("success", title, description),
+  // 错误 toast：概要放 title、详情放 description；默认常驻，手动关闭
   error: (title: ReactNode, description?: ReactNode) =>
-    show("error", title, description),
+    show("error", title, description, 0),
   info: (title: ReactNode, description?: ReactNode) =>
     show("info", title, description),
   warning: (title: ReactNode, description?: ReactNode) =>

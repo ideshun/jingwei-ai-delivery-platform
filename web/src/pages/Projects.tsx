@@ -3,7 +3,7 @@ import { Pencil, Plus, Search, Settings2, Trash2, X } from "lucide-react";
 import { useTranslation } from "react-i18next";
 import { api, isAdmin } from "../api";
 import ErrorState from "../ui/ErrorState";
-import { qa, type QaEnv, type QaVar } from "../qa";
+import { qa, type QaEnv } from "../qa";
 import Page from "../Page";
 import DataTable, { type DataTableColumn } from "../ui/DataTable";
 import MiniTable from "../ui/MiniTable";
@@ -14,11 +14,22 @@ import { Input } from "../components/motion/input";
 import { Button } from "../components/motion/button/index";
 import {
   CenterMorphModal,
+  CenterMorphModalClose,
   CenterMorphModalContent,
 } from "../components/motion/center-morph-modal";
 import { Drawer } from "../components/motion/drawer";
 import { Switch } from "../components/motion/switch";
+import {
+  ENV_VAR_KEY_ERROR_KEYS,
+  buildEnvVarPayload,
+  emptyEnvVarRow,
+  envVarsToRows,
+  validateEnvVarKeys,
+  type EnvVarKeyError,
+  type EnvVarRow,
+} from "../lib/envVars";
 import type { TableColumn } from "../components/motion/table";
+import { confirmDiscard, isDeepEqual } from "../lib/dirty";
 import {
   MultiSelect,
   MultiSelectContent,
@@ -46,12 +57,6 @@ const empty = {
   leader_person_ids: [] as number[],
 };
 
-type VarRow = QaVar & { uid: string };
-
-// 变量行没有稳定 id（新增行 id 为空），用模块级序号作 key
-let varUid = 0;
-const nextUid = () => `var-${++varUid}`;
-
 /** 项目（顶层）：公司按项目分割团队，项目下挂多个研发组；项目群只放研发组负责人。 */
 export default function Projects() {
   const { t } = useTranslation();
@@ -73,7 +78,12 @@ export default function Projects() {
   const [envEditing, setEnvEditing] = useState<Partial<QaEnv> | null>(null);
   const envForm = useForm({ name: "", base_url: "" });
   const [varEnv, setVarEnv] = useState<QaEnv | null>(null);
-  const [varRows, setVarRows] = useState<VarRow[]>([]);
+  const [varRows, setVarRows] = useState<EnvVarRow[]>([]);
+  const [varBaseline, setVarBaseline] = useState<{ rows: EnvVarRow[]; cleared: string[] }>({
+    rows: [],
+    cleared: [],
+  });
+  const [varErrors, setVarErrors] = useState<Record<string, EnvVarKeyError>>({});
   const [cleared, setCleared] = useState<string[]>([]);
 
   const load = useCallback(async () => {
@@ -118,7 +128,7 @@ export default function Projects() {
       setEditing(null);
       load();
     } catch (e: any) {
-      toast.error(e.message);
+      toast.error(t("common.saveFailed"), e.message);
     } finally {
       setSaving(false);
     }
@@ -136,7 +146,7 @@ export default function Projects() {
       toast.success(t("common.saved"));
       load();
     } catch (e: any) {
-      toast.error(e.message);
+      toast.error(t("common.deleteFailed"), e.message);
     }
   };
 
@@ -144,7 +154,7 @@ export default function Projects() {
     try {
       setEnvs(await qa<QaEnv[]>(`/api/projects/${projectId}/environments`));
     } catch (e: any) {
-      toast.error(e.message);
+      toast.error(t("common.loadFailed"), e.message);
     }
   };
 
@@ -188,7 +198,7 @@ export default function Projects() {
       setEnvEditing(null);
       loadEnvs(envProject.id);
     } catch (e: any) {
-      toast.error(e.message);
+      toast.error(t("common.saveFailed"), e.message);
     } finally {
       setEnvSaving(false);
     }
@@ -205,48 +215,60 @@ export default function Projects() {
       await qa(`/api/environments/${env.id}`, { method: "DELETE" });
       loadEnvs(envProject.id);
     } catch (e: any) {
-      toast.error(e.message);
+      toast.error(t("common.deleteFailed"), e.message);
     }
   };
 
   const openVars = (env: QaEnv) => {
+    const rows = envVarsToRows(env.variables);
     setVarEnv(env);
-    setVarRows(env.variables.map((v) => ({ ...v, value: "", uid: nextUid() })));
+    setVarRows(rows);
+    setVarBaseline({ rows, cleared: [] });
+    setVarErrors({});
     setCleared([]);
+  };
+
+  const varDirty =
+    !!varEnv &&
+    (!isDeepEqual(varRows, varBaseline.rows) ||
+      !isDeepEqual(cleared, varBaseline.cleared));
+
+  const closeVars = async () => {
+    if (varDirty && !(await confirmDiscard())) return;
+    setVarEnv(null);
   };
 
   const saveVars = async () => {
     if (!varEnv || !envProject || varSaving) return;
+    const errors = validateEnvVarKeys(varRows);
+    setVarErrors(errors);
+    if (Object.keys(errors).length > 0) return;
     setVarSaving(true);
     try {
       await qa(`/api/environments/${varEnv.id}/variables`, {
         method: "PUT",
-        body: JSON.stringify({
-          variables: [
-            ...varRows
-              .filter((v) => v.key.trim())
-              .map((v) => ({
-                key: v.key.trim(),
-                value: v.value || null,
-                is_secret: v.is_secret,
-                description: v.description,
-              })),
-            ...cleared.map((key) => ({ key, clear: true })),
-          ],
-        }),
+        body: JSON.stringify({ variables: buildEnvVarPayload(varRows, cleared) }),
       });
       toast.success(t("common.saved"));
       setVarEnv(null);
       loadEnvs(envProject.id);
     } catch (e: any) {
-      toast.error(e.message);
+      toast.error(t("common.saveFailed"), e.message);
     } finally {
       setVarSaving(false);
     }
   };
 
-  const patchVar = (uid: string, patch: Partial<VarRow>) =>
+  const patchVar = (uid: string, patch: Partial<EnvVarRow>) =>
     setVarRows((rs) => rs.map((x) => (x.uid === uid ? { ...x, ...patch } : x)));
+
+  const clearVarError = (uid: string) =>
+    setVarErrors((prev) => {
+      if (!(uid in prev)) return prev;
+      const next = { ...prev };
+      delete next[uid];
+      return next;
+    });
 
   const pname = (pid: number) => people.find((p) => p.id === pid)?.name || pid;
   const gnames = (ids: number[]) =>
@@ -462,6 +484,7 @@ export default function Projects() {
 
       <CenterMorphModal
         open={!!editing}
+        dirty={form.dirty}
         onOpenChange={(open) => {
           if (!open) setEditing(null);
         }}
@@ -530,14 +553,11 @@ export default function Projects() {
               </Field>
             </div>
             <div className="mt-6 flex justify-end gap-2">
-              <Button
-                variant="outline"
-                size="sm"
-                className="rounded-lg"
-                onClick={() => setEditing(null)}
-              >
-                {t("common.cancel")}
-              </Button>
+              <CenterMorphModalClose>
+                <Button variant="outline" size="sm" className="rounded-lg">
+                  {t("common.cancel")}
+                </Button>
+              </CenterMorphModalClose>
               <Button
                 size="sm"
                 className="rounded-lg"
@@ -598,6 +618,7 @@ export default function Projects() {
 
       <CenterMorphModal
         open={!!envEditing}
+        dirty={envForm.dirty}
         onOpenChange={(next) => {
           if (!next) setEnvEditing(null);
         }}
@@ -629,14 +650,11 @@ export default function Projects() {
               />
             </div>
             <div className="mt-6 flex justify-end gap-2">
-              <Button
-                variant="outline"
-                size="sm"
-                className="rounded-lg"
-                onClick={() => setEnvEditing(null)}
-              >
-                {t("common.cancel")}
-              </Button>
+              <CenterMorphModalClose>
+                <Button variant="outline" size="sm" className="rounded-lg">
+                  {t("common.cancel")}
+                </Button>
+              </CenterMorphModalClose>
               <Button
                 size="sm"
                 className="rounded-lg"
@@ -652,6 +670,7 @@ export default function Projects() {
 
       <Drawer
         open={!!varEnv}
+        dirty={varDirty}
         onOpenChange={(next) => {
           if (!next) setVarEnv(null);
         }}
@@ -668,20 +687,7 @@ export default function Projects() {
                 variant="outline"
                 size="sm"
                 className="rounded-lg"
-                onClick={() =>
-                  setVarRows((rs) => [
-                    ...rs,
-                    {
-                      id: "",
-                      key: "",
-                      value: "",
-                      is_secret: false,
-                      value_set: false,
-                      description: null,
-                      uid: nextUid(),
-                    },
-                  ])
-                }
+                onClick={() => setVarRows((rs) => [...rs, emptyEnvVarRow()])}
               >
                 {t("qa.env.addVar")}
               </Button>
@@ -696,7 +702,7 @@ export default function Projects() {
               <button
                 type="button"
                 aria-label={t("common.close")}
-                onClick={() => setVarEnv(null)}
+                onClick={() => void closeVars()}
                 className="grid size-7 place-items-center rounded-lg text-muted-foreground transition-colors hover:bg-muted hover:text-foreground"
               >
                 <X className="size-4" />
@@ -712,30 +718,48 @@ export default function Projects() {
             </div>
             {varRows.map((r) => (
               <div key={r.uid} className="mb-2 grid grid-cols-[170px_1fr_64px_48px] items-center gap-2">
+                <div className="min-w-0">
+                  <Input
+                    value={r.key}
+                    onChange={(v) => {
+                      patchVar(r.uid, { key: v });
+                      clearVarError(r.uid);
+                    }}
+                    disabled={!!r.id}
+                    classNames={{ field: "rounded-lg font-mono text-[12px]" }}
+                  />
+                  {varErrors[r.uid] ? (
+                    <div role="alert" className="mt-1 text-[11px] leading-4 text-destructive">
+                      {t(ENV_VAR_KEY_ERROR_KEYS[varErrors[r.uid]])}
+                    </div>
+                  ) : null}
+                </div>
                 <Input
-                  value={r.key}
-                  onChange={(v) => patchVar(r.uid, { key: v })}
-                  disabled={!!r.id}
-                  classNames={{ field: "rounded-lg font-mono text-[12px]" }}
-                />
-                <Input
-                  type="password"
-                  value={r.id && r.is_secret ? "" : r.value || ""}
-                  onChange={(v) => patchVar(r.uid, { value: v })}
-                  placeholder={r.id && r.is_secret && r.value_set ? t("qa.env.varSet") : ""}
+                  type={r.isSecret ? "password" : "text"}
+                  value={r.value}
+                  onChange={(v) => patchVar(r.uid, { value: v, valueDirty: true })}
+                  placeholder={r.isSecret && r.valueSet ? t("qa.env.varSet") : ""}
                   classNames={{ field: "rounded-lg" }}
                 />
                 <span className="flex justify-center">
                   <Switch
-                    checked={r.is_secret}
-                    onCheckedChange={(v) => patchVar(r.uid, { is_secret: v })}
+                    checked={r.isSecret}
+                    onCheckedChange={(v) =>
+                      patchVar(r.uid, {
+                        isSecret: v,
+                        valueDirty: r.valueDirty || (v && r.value !== ""),
+                      })
+                    }
                   />
                 </span>
                 <button
                   type="button"
                   onClick={() => {
-                    if (r.id) setCleared((cs) => [...cs, r.key]);
+                    const originalKey = r.originalKey;
+                    if (r.id && originalKey)
+                      setCleared((cs) => (cs.includes(originalKey) ? cs : [...cs, originalKey]));
                     setVarRows((rs) => rs.filter((x) => x.uid !== r.uid));
+                    clearVarError(r.uid);
                   }}
                   className="text-[12px] text-destructive hover:underline"
                 >

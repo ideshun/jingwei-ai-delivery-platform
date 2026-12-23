@@ -83,7 +83,7 @@ export function QaNav() {
 export function useQaData<T>(
   fetcher: () => Promise<T>,
   deps: unknown[],
-  opts: { initial: T; pollMs?: number },
+  opts: { initial: T; pollMs?: number; pollWhen?: (data: T) => boolean },
 ) {
   const [data, setData] = useState<T>(opts.initial);
   const [loading, setLoading] = useState(true);
@@ -136,7 +136,9 @@ export function useQaData<T>(
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [depsKey]);
 
-  useHiddenPolling(() => run("poll"), opts.pollMs ?? 0, !!opts.pollMs);
+  const pollEnabled =
+    !!opts.pollMs && (opts.pollWhen ? opts.pollWhen(data) : true);
+  useHiddenPolling(() => run("poll"), opts.pollMs ?? 0, pollEnabled);
 
   const reload = useCallback(() => {
     void run("manual");
@@ -156,19 +158,28 @@ export function useHiddenPolling(
   const fnRef = useRef(fn);
   fnRef.current = fn;
   const runningRef = useRef(false);
+  const seqRef = useRef(0);
   useEffect(() => {
     if (!enabled || !(ms > 0)) return;
     let cancelled = false;
     let timer: number | undefined;
     const tick = () => {
       if (cancelled || (hiddenPause && document.hidden) || runningRef.current) return;
+      const seq = ++seqRef.current;
+      const guardMs = Math.max(30_000, ms + 5_000);
       runningRef.current = true;
+      let guard: number | undefined;
+      const release = () => {
+        if (guard !== undefined) window.clearTimeout(guard);
+        if (seq === seqRef.current) runningRef.current = false;
+      };
+      guard = window.setTimeout(() => {
+        if (seq === seqRef.current) runningRef.current = false;
+      }, guardMs);
       Promise.resolve()
         .then(() => fnRef.current())
         .catch(() => {})
-        .finally(() => {
-          runningRef.current = false;
-        });
+        .finally(release);
     };
     const schedule = () => {
       timer = window.setTimeout(() => {
@@ -186,6 +197,8 @@ export function useHiddenPolling(
     if (hiddenPause) document.addEventListener("visibilitychange", onVisibility);
     return () => {
       cancelled = true;
+      runningRef.current = false;
+      seqRef.current += 1;
       if (timer !== undefined) clearTimeout(timer);
       if (hiddenPause) document.removeEventListener("visibilitychange", onVisibility);
     };

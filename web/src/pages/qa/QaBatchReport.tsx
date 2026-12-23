@@ -68,7 +68,12 @@ export default function QaBatchReport() {
   const batch = useQaData<QaBatchDetail | null>(
     () => (bid ? qa<QaBatchDetail>(`/api/batches/${bid}`) : Promise.resolve(null)),
     [bid],
-    { initial: null },
+    {
+      initial: null,
+      pollMs: 4000,
+      // 批次执行中轮询进度；终态停止，失败时继续以便网络恢复
+      pollWhen: (data) => !data || data.status === "queued" || data.status === "running",
+    },
   );
   const ai = useQaData<AiCheck | null>(
     () => (bid ? qa<AiCheck>(`/api/batches/${bid}/ai-check`).catch(() => null) : Promise.resolve(null)),
@@ -83,17 +88,18 @@ export default function QaBatchReport() {
     [bid],
     { initial: null },
   );
+  const b = batch.data;
+  const batchActive = !!b && (b.status === "queued" || b.status === "running");
   const report = useQaData<ReportSource | null>(
     () => (bid ? loadBatchReport(bid, qa, qaBase) : Promise.resolve(null)),
     [bid],
-    { initial: null },
+    { initial: null, pollMs: batchActive ? 4000 : undefined },
   );
 
   useEffect(() => {
     setAiPending(ai.data?.status === "pending");
   }, [ai.data?.status]);
 
-  const b = batch.data;
   const s = signoff.data;
 
   const runCols: DataTableColumn<QaRunItem>[] = useMemo(

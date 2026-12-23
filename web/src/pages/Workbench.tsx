@@ -45,8 +45,9 @@ function isLiveTask(task: Req["tasks"][number]) {
 export default function Workbench() {
   const { t } = useTranslation();
   const nav = useNavigate();
-  const { groupId } = useGroup();
-  const [projects, setProjects] = useState<any[]>([]);
+  // 复用 GroupProvider 已拉取的全局 systems（字段与 /api/systems 一致），避免本页重复请求
+  const { groupId, systems } = useGroup();
+  const projects = systems;
   const [projectId, setProjectId] = useState<number | undefined>();
   const [reqs, setReqs] = useState<Req[]>([]);
   const [loading, setLoading] = useState(true);
@@ -103,17 +104,6 @@ export default function Workbench() {
     load();
   }, [load]);
   usePolling(load, 5000);
-  useEffect(() => {
-    api<any[]>("/api/systems")
-      .then((list) =>
-        setProjects(
-          Array.isArray(list)
-            ? list.filter((p) => p && typeof p === "object")
-            : [],
-        ),
-      )
-      .catch(() => {});
-  }, []);
   useEffect(() => {
     setProjectId(undefined); // 切组后旧项目筛选可能不属于该组
   }, [groupId]);

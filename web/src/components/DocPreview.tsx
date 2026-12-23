@@ -2,7 +2,7 @@ import { Suspense, lazy, memo, useEffect, useState } from "react";
 import Markdown from "react-markdown";
 import remarkGfm from "remark-gfm";
 import { Loader } from "./motion/loader";
-import { api } from "../api";
+import { api, downloadApiFile } from "../api";
 import i18n from "../i18n";
 
 /**
@@ -37,11 +37,15 @@ function DocPreview({ reqId, doc }: { reqId: number; doc: DocMeta }) {
   const kind = previewKind(doc.filename);
   const [content, setContent] = useState<{ kind: "markdown" | "text"; text: string } | null>(null);
   const [err, setErr] = useState("");
+  const [downloading, setDownloading] = useState(false);
+  const [dlErr, setDlErr] = useState("");
 
   useEffect(() => {
     let alive = true;
     setContent(null);
     setErr("");
+    setDlErr("");
+    setDownloading(false);
     if (kind !== "markdown" && kind !== "text") return;
     (async () => {
       try {
@@ -72,7 +76,46 @@ function DocPreview({ reqId, doc }: { reqId: number; doc: DocMeta }) {
       </Suspense>
     );
   }
-  if (kind === "unsupported") return <div className="md-body">{i18n.t("docPreview.unsupported")}</div>;
+  const download = async () => {
+    if (downloading) return;
+    setDownloading(true);
+    setDlErr("");
+    try {
+      await downloadApiFile(
+        `/api/requirements/${reqId}/docs/${doc.id}/download`,
+        doc.filename,
+      );
+    } catch (e: any) {
+      setDlErr(e?.message || i18n.t("docPreview.previewFailed"));
+    } finally {
+      setDownloading(false);
+    }
+  };
+  if (kind === "unsupported") {
+    return (
+      <div className="md-body">
+        <p className="m-0">{i18n.t("docPreview.unsupported")}</p>
+        <a
+          href={`/api/requirements/${reqId}/docs/${doc.id}/download`}
+          onClick={(e) => {
+            e.preventDefault();
+            void download();
+          }}
+          aria-disabled={downloading}
+          className="mt-2 inline-block text-primary hover:underline"
+        >
+          {downloading
+            ? i18n.t("docPreview.downloading")
+            : i18n.t("docPreview.downloadOriginal")}
+        </a>
+        {dlErr ? (
+          <div role="alert" className="mt-1 text-sm text-destructive">
+            {dlErr}
+          </div>
+        ) : null}
+      </div>
+    );
+  }
   if (err) return <div className="md-body">{err}</div>;
   if (content === null)
     return (

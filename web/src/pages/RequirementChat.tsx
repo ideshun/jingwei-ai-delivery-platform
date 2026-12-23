@@ -17,6 +17,7 @@ import {
   CircleX,
   Clock,
   Code2,
+  Download,
   Eraser,
   FileSearch,
   FileText,
@@ -53,7 +54,7 @@ import { LogoMark } from "../components/Logo";
 import DocPreview from "../components/DocPreview";
 import EgmMark from "../components/EgmMark";
 import { rawNode } from "../eventNodes";
-import { api, isAdmin, token } from "../api";
+import { api, downloadApiFile, isAdmin, token } from "../api";
 import { ballForAgentEvent, flashBall, setBallBase } from "../ball";
 import i18n, { type MsgKey } from "../i18n";
 import { qa, type QaEnv, type QaTestRun } from "../qa";
@@ -2587,6 +2588,18 @@ export default function RequirementChat() {
     }
   };
 
+  /** 下载需求文档原文件（带鉴权 blob 下载）。 */
+  const downloadDoc = async (doc: any) => {
+    try {
+      await downloadApiFile(
+        `/api/requirements/${reqId}/docs/${doc.id}/download`,
+        doc.filename,
+      );
+    } catch (e: any) {
+      toast.error(t("common.actionFailed"), e?.message || String(e));
+    }
+  };
+
   /** 删除需求文档版本；删的是当前预览就一并收起。 */
   const deleteDoc = async (doc: any) => {
     const ok = await confirm({
@@ -3762,11 +3775,33 @@ export default function RequirementChat() {
                       <div
                         key={d.id}
                         className={`rc-file${previewDoc?.id === d.id ? " on" : ""}`}
+                        role="button"
+                        tabIndex={0}
+                        aria-label={`${t("reqChat.clickPreview")}：${d.filename}`}
                         onClick={() => setPreview({ type: "doc", data: d })}
+                        onKeyDown={(e) => {
+                          if (e.target !== e.currentTarget) return;
+                          if (e.key === "Enter" || e.key === " ") {
+                            e.preventDefault();
+                            setPreview({ type: "doc", data: d });
+                          }
+                        }}
                         title={t("reqChat.clickPreview")}
                       >
                         <span className="rc-file-name">{d.is_final && <span className="ver-final">🎯 </span>}{d.filename}</span>
                         <span className="rc-file-ver">v{d.version}</span>
+                        <button
+                          type="button"
+                          className="shrink-0 rounded p-0.5 text-muted-foreground transition-colors hover:text-primary"
+                          title={t("reqChat.downloadDoc")}
+                          aria-label={`${t("reqChat.downloadDoc")} ${d.filename}`}
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            void downloadDoc(d);
+                          }}
+                        >
+                          <Download size={13} />
+                        </button>
                         {canDeleteDoc && (
                           <button
                             type="button"

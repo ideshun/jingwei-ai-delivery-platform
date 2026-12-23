@@ -147,6 +147,10 @@ export default function Groups() {
   const [error, setError] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
   const [addBusy, setAddBusy] = useState(false);
+  const closeAdd = () => {
+    setAddOpen(false);
+    setAddPid(null);
+  };
 
   // 表格里显示中文名而不是 id：octo 群名按组用各组 bot 拉，am 团队名取当前用户的团队列表
   const [octoNames, setOctoNames] = useState<Record<string, string>>({});
@@ -248,7 +252,7 @@ export default function Groups() {
       setEditing(null);
       load();
     } catch (e: any) {
-      toast.error(e.message);
+      toast.error(t("common.saveFailed"), e.message);
     } finally {
       setSaving(false);
     }
@@ -272,15 +276,17 @@ export default function Groups() {
   const runScan = async (g: Group) => {
     try {
       const d = await api<any>(`/api/groups/${g.id}/scan`, { method: "POST" });
-      toast.success(
-        `${t("groups.scanDone", {
-          projects: d.projects_added,
-          webhooks: d.webhooks_added,
-        })}${d.error ? `（${d.error}）` : ""}`,
-      );
-      nav("/projects");
+      if (d.error) toast.error(t("groups.scanFailed", { error: d.error }));
+      else
+        toast.success(
+          t("groups.scanDone", {
+            projects: d.projects_added,
+            webhooks: d.webhooks_added,
+          }),
+        );
+      nav("/systems");
     } catch (e: any) {
-      toast.error(e.message);
+      toast.error(t("groups.scanFailed", { error: e?.message || String(e) }));
     }
   };
 
@@ -359,8 +365,9 @@ export default function Groups() {
       setOctoErr(oc.error || null);
       setPeople(ps);
     } catch (e: any) {
-      setOctoErr(e?.message || t("common.loadFailed"));
-      toast.error(e?.message || t("common.loadFailed"));
+      const msg = e?.message || t("common.loadFailed");
+      setOctoErr(msg);
+      toast.error(t("common.loadFailed"), msg);
     }
   };
 
@@ -371,20 +378,22 @@ export default function Groups() {
         method: "POST",
       });
       const s = d.stats || {};
-      toast.success(
-        `${t("groups.matchDone", {
-          gitlabCreated: s.gitlab_created ?? 0,
-          gitlabMerged: s.gitlab_merged ?? 0,
-          octoCreated: s.octo_created ?? 0,
-          autoExact: s.auto_exact ?? 0,
-          autoAi: s.auto_ai ?? 0,
-          pending: s.pending ?? 0,
-          keptManual: s.kept_manual ?? 0,
-        })}${s.error ? `（${s.error}）` : ""}`,
-      );
+      if (s.error) toast.error(t("groups.matchFailed", { error: s.error }));
+      else
+        toast.success(
+          t("groups.matchDone", {
+            gitlabCreated: s.gitlab_created ?? 0,
+            gitlabMerged: s.gitlab_merged ?? 0,
+            octoCreated: s.octo_created ?? 0,
+            autoExact: s.auto_exact ?? 0,
+            autoAi: s.auto_ai ?? 0,
+            pending: s.pending ?? 0,
+            keptManual: s.kept_manual ?? 0,
+          }),
+        );
       setMembers(await api<Member[]>(`/api/groups/${mgroup.id}/members`));
     } catch (e: any) {
-      toast.error(e.message);
+      toast.error(t("groups.matchFailed", { error: e?.message || String(e) }));
     }
   };
 
@@ -551,7 +560,7 @@ export default function Groups() {
                   await api(`/api/groups/${r.id}`, { method: "DELETE" });
                   load();
                 } catch (e: any) {
-                  toast.error(e.message);
+                  toast.error(t("common.deleteFailed"), e.message);
                 }
               }}
             >
@@ -976,7 +985,10 @@ export default function Groups() {
                 variant="outline"
                 size="sm"
                 className="rounded-lg"
-                onClick={() => setAddOpen(true)}
+                onClick={() => {
+                  setAddPid(null);
+                  setAddOpen(true);
+                }}
                 disabled={!isAdmin()}
               >
                 {t("groups.addMember")}
@@ -1031,7 +1043,7 @@ export default function Groups() {
       <CenterMorphModal
         open={addOpen}
         onOpenChange={(next) => {
-          if (!next) setAddOpen(false);
+          if (!next) closeAdd();
         }}
       >
         <CenterMorphModalContent
@@ -1061,14 +1073,14 @@ export default function Groups() {
                 variant="outline"
                 size="sm"
                 className="rounded-lg"
-                onClick={() => setAddOpen(false)}
+                onClick={closeAdd}
               >
                 {t("common.cancel")}
               </Button>
               <Button
                 size="sm"
                 className="rounded-lg"
-                disabled={addBusy}
+                disabled={addBusy || !addPid}
                 onClick={async () => {
                   if (!addPid || addBusy) return;
                   setAddBusy(true);
@@ -1077,12 +1089,12 @@ export default function Groups() {
                       method: "POST",
                       body: JSON.stringify({ person_id: addPid }),
                     });
-                    setAddOpen(false);
+                    closeAdd();
                     setMembers(
                       await api<Member[]>(`/api/groups/${mgroup!.id}/members`),
                     );
                   } catch (e: any) {
-                    toast.error(e.message);
+                    toast.error(t("common.saveFailed"), e.message);
                   } finally {
                     setAddBusy(false);
                   }

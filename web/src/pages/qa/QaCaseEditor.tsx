@@ -20,6 +20,8 @@ import { confirm } from "../../ui/confirm";
 import { toast } from "../../ui/toast";
 import { qa, type QaCase, type QaCaseVersion } from "../../qa";
 import { Hint, fmtDur, fmtWhen, QaNav } from "./kit";
+import { isDeepEqual } from "../../lib/dirty";
+import { useUnsavedGuard } from "../../hooks/useUnsavedGuard";
 
 type TabKey = "edit" | "history" | "versions";
 
@@ -83,6 +85,26 @@ export default function QaCaseEditor() {
   const [stageOverride, setStageOverride] = useState("");
   const [yamlContent, setYamlContent] = useState("");
   const [changeNote, setChangeNote] = useState("");
+  const [baseline, setBaseline] = useState({
+    name: "",
+    description: "",
+    priority: "",
+    defectIds: "",
+    stageOverride: "",
+    yamlContent: "",
+    changeNote: "",
+  });
+  const snapshot = {
+    name,
+    description,
+    priority,
+    defectIds,
+    stageOverride,
+    yamlContent,
+    changeNote,
+  };
+  const dirty = !loading && !notFound && !isDeepEqual(snapshot, baseline);
+  const { allowNext } = useUnsavedGuard(dirty);
 
   const [validation, setValidation] = useState<ValidateResult | null>(null);
   const [validating, setValidating] = useState(false);
@@ -113,6 +135,15 @@ export default function QaCaseEditor() {
           setDefectIds(c.defect_ids || "");
           setStageOverride(c.stage_override || "");
           setYamlContent(c.yaml_content || "");
+          setBaseline({
+            name: c.name,
+            description: c.description || "",
+            priority: c.priority || "",
+            defectIds: c.defect_ids || "",
+            stageOverride: c.stage_override || "",
+            yamlContent: c.yaml_content || "",
+            changeNote: "",
+          });
           try {
             const f = await qa<{ name: string }>(`/api/features/${c.feature_id}`);
             if (alive) setFeatureName(f.name);
@@ -124,7 +155,17 @@ export default function QaCaseEditor() {
           if (!alive) return;
           setFeatureId(f.id);
           setFeatureName(f.name);
-          setYamlContent(t("qa.case.defaultYaml"));
+          const defaultYaml = t("qa.case.defaultYaml");
+          setYamlContent(defaultYaml);
+          setBaseline({
+            name: "",
+            description: "",
+            priority: "",
+            defectIds: "",
+            stageOverride: "",
+            yamlContent: defaultYaml,
+            changeNote: "",
+          });
         } else {
           setNotFound(true);
         }
@@ -227,6 +268,8 @@ export default function QaCaseEditor() {
           body: JSON.stringify({ ...body, change_source: "manual" }),
         });
         toast.success(t("qa.caseEditor.created"));
+        setBaseline({ ...snapshot });
+        allowNext();
         nav(`/qa/cases/${created.id}/edit`, { replace: true });
       } else {
         const updated = await qa<QaCase>(`/api/cases/${cid}`, {
@@ -239,6 +282,7 @@ export default function QaCaseEditor() {
         });
         setCaseData(updated);
         setChangeNote("");
+        setBaseline({ ...snapshot, changeNote: "" });
         toast.success(t("qa.common.saved"));
         loadVersions();
         if (tab === "history") loadHistory();
@@ -268,6 +312,15 @@ export default function QaCaseEditor() {
       setDefectIds(c.defect_ids || "");
       setStageOverride(c.stage_override || "");
       setYamlContent(c.yaml_content || "");
+      setBaseline({
+        name: c.name,
+        description: c.description || "",
+        priority: c.priority || "",
+        defectIds: c.defect_ids || "",
+        stageOverride: c.stage_override || "",
+        yamlContent: c.yaml_content || "",
+        changeNote,
+      });
       loadVersions();
     } catch (e: any) {
       toast.error(e?.message || String(e));

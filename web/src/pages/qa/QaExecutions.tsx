@@ -66,7 +66,11 @@ export default function QaExecutions() {
       return qa<BatchList>(`/api/batches?${p}`);
     },
     [page, systemId, trigger, name, taskId, requirementId, projectId, groupId, busy],
-    { initial: { items: [], total: 0 } },
+    {
+      initial: { items: [], total: 0 },
+      pollMs: 5000,
+      pollWhen: (data) => data.items.some((b) => b.status === "queued" || b.status === "running"),
+    },
   );
 
   const sysName = useMemo(() => {
@@ -98,7 +102,7 @@ export default function QaExecutions() {
         `/api/batches/${b.id}/rerun-failed`,
         { method: "POST", body: JSON.stringify({}) },
       );
-      toast.success(t("qa.exec.rerunStarted"));
+      toast.success(t("qa.exec.rerunStarted", { n: r.case_count ?? 0 }));
       batches.reload();
       if (r?.batch_id) nav(`/qa/executions/${r.batch_id}`);
     } catch (e: any) {
@@ -109,7 +113,7 @@ export default function QaExecutions() {
   const remove = async (b: QaBatch, ev: React.MouseEvent) => {
     ev.stopPropagation();
     const ok = await confirm({
-      title: t("qa.batch.deleteConfirm"),
+      title: t("qa.batch.deleteConfirm", { name: b.name || b.task_name || b.id.slice(0, 8) }),
       description: t("qa.batch.deleteDesc"),
       danger: true,
       confirmText: t("qa.common.delete"),

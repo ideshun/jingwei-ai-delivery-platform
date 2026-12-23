@@ -1,8 +1,8 @@
 import { useCallback, useEffect, useState } from "react";
 import { Link } from "react-router-dom";
-import { Search } from "lucide-react";
+import { RotateCcw, Search } from "lucide-react";
 import { useTranslation } from "react-i18next";
-import { api } from "../api";
+import { api, isAdmin } from "../api";
 import i18n, { type MsgKey } from "../i18n";
 import { useGroup } from "../group";
 import Page from "../Page";
@@ -12,6 +12,7 @@ import ErrorState from "../ui/ErrorState";
 import SearchSelect from "../ui/SearchSelect";
 import { usePolling } from "../hooks/usePolling";
 import { toast } from "../ui/toast";
+import { confirm } from "../ui/confirm";
 import { Input } from "../components/motion/input";
 
 interface Task {
@@ -91,6 +92,7 @@ export default function Tasks() {
   const [status, setStatus] = useState<string | undefined>();
   const [keyword, setKeyword] = useState("");
   const [draft, setDraft] = useState("");
+  const [dispatching, setDispatching] = useState<number | null>(null);
 
   const load = useCallback(async () => {
     const p = new URLSearchParams();
@@ -113,6 +115,32 @@ export default function Tasks() {
     load();
   }, [load]);
   usePolling(load, 5000); // 状态自动刷新（不可见暂停、不重叠）
+
+  const meId = Number(localStorage.getItem("vega_me"));
+  const canRedispatch = (r: Task) =>
+    (r.status === "pending" || r.status === "failed") &&
+    (r.creator_id === meId || isAdmin());
+
+  const redispatch = async (r: Task) => {
+    if (dispatching != null) return;
+    const ok = await confirm({
+      title: t("taskDetail.redispatchConfirmTitle"),
+      description: t("taskDetail.redispatchConfirmDesc"),
+      confirmText: t("taskDetail.redispatch"),
+      danger: true,
+    });
+    if (!ok) return;
+    setDispatching(r.id);
+    try {
+      await api(`/api/dev-tasks/${r.id}/dispatch`, { method: "POST" });
+      toast.success(t("taskDetail.redispatchDone"));
+      await load();
+    } catch (e: any) {
+      toast.error(t("common.actionFailed"), e?.message || String(e));
+    } finally {
+      setDispatching(null);
+    }
+  };
   // 全局条件变了，表格内的系统筛选可能已不在范围内
   useEffect(() => {
     setSystemFilter(undefined);
@@ -233,8 +261,26 @@ export default function Tasks() {
     },
     {
       title: t("common.actions"),
-      width: 68,
-      render: (_, r) => openOrTell(r, `/tasks/${r.id}`, t("tasks.detail"), "text-primary"),
+      width: 136,
+      render: (_, r) => (
+        <span className="flex items-center gap-2">
+          {openOrTell(r, `/tasks/${r.id}`, t("tasks.detail"), "text-primary")}
+          {canRedispatch(r) && (
+            <button
+              type="button"
+              className="inline-flex items-center gap-1 text-[12px] text-primary hover:underline disabled:opacity-50"
+              disabled={dispatching === r.id}
+              onClick={(e) => {
+                e.stopPropagation();
+                void redispatch(r);
+              }}
+            >
+              <RotateCcw className="size-3" />
+              {t("taskDetail.redispatch")}
+            </button>
+          )}
+        </span>
+      ),
     },
   ];
 

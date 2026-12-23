@@ -3,20 +3,25 @@ import {
   cloneElement,
   isValidElement,
   useId,
+  useMemo,
   useState,
   type ReactElement,
   type ReactNode,
 } from "react";
 import i18n from "../i18n";
+import { isDeepEqual } from "../lib/dirty";
 import { Tooltip } from "../components/motion/tooltip";
 
 export type Rule = { required?: boolean; message?: string };
 type Errors = Record<string, string | undefined>;
 
-/** 够用就好的表单状态：值、错误、重置、必填校验。不引第三方表单库。 */
+/** 够用就好的表单状态：值、错误、重置、必填校验、dirty。不引第三方表单库。 */
 export function useForm<T extends Record<string, any>>(initial: T) {
   const [values, setValues] = useState<T>(initial);
+  // baseline 随 reset 更新：打开编辑弹窗/加载数据后 reset 即认为干净
+  const [baseline, setBaseline] = useState<T>(initial);
   const [errors, setErrors] = useState<Errors>({});
+  const dirty = useMemo(() => !isDeepEqual(values, baseline), [values, baseline]);
 
   const set = <K extends keyof T & string>(key: K, value: T[K]) => {
     setValues((prev) => ({ ...prev, [key]: value }));
@@ -25,6 +30,7 @@ export function useForm<T extends Record<string, any>>(initial: T) {
 
   const reset = (next: T = initial) => {
     setValues(next);
+    setBaseline(next);
     setErrors({});
   };
 
@@ -43,7 +49,7 @@ export function useForm<T extends Record<string, any>>(initial: T) {
     return Object.keys(next).length === 0;
   };
 
-  return { values, errors, set, reset, validate };
+  return { values, errors, dirty, set, reset, validate };
 }
 
 const NATIVE_FIELDS = new Set(["input", "select", "textarea"]);

@@ -7,6 +7,7 @@ import { EASE_OUT, SPRING_PANEL } from "@/lib/ease";
 import { useFocusTrap } from "@/lib/hooks/use-focus-trap";
 import { PresenceGate } from "@/lib/presence-gate";
 import { cn } from "@/lib/utils";
+import { confirmDiscard } from "../../lib/dirty";
 
 export interface DrawerProps {
   open: boolean;
@@ -20,6 +21,8 @@ export interface DrawerProps {
   ariaLabel?: string;
   /** Close when the backdrop is clicked or Escape is pressed. Default true. */
   dismissable?: boolean;
+  /** 关闭前若为 true，先确认是否放弃未保存的修改。 */
+  dirty?: boolean;
 }
 
 export function Drawer({
@@ -31,14 +34,29 @@ export function Drawer({
   backdropClassName,
   ariaLabel,
   dismissable = true,
+  dirty = false,
 }: DrawerProps) {
   const reduce = useReducedMotion();
   const panelRef = useRef<HTMLDivElement>(null);
+  const dirtyRef = useRef(dirty);
+  dirtyRef.current = dirty;
+  const openRef = useRef(open);
+  openRef.current = open;
+  const requestClose = () => {
+    if (!dismissable) return;
+    if (dirtyRef.current) {
+      void confirmDiscard().then((ok) => {
+        if (ok && openRef.current) onOpenChange(false);
+      });
+      return;
+    }
+    onOpenChange(false);
+  };
 
   // Focus moves into the panel on open, Tab stays inside it, and focus returns
   // to the opener on close.
   useFocusTrap(open, panelRef, {
-    onEscape: dismissable ? () => onOpenChange(false) : undefined,
+    onEscape: dismissable ? requestClose : undefined,
   });
 
   useEffect(() => {
@@ -68,7 +86,7 @@ export function Drawer({
               // Outside the panel, so the focus trap never lands on it; it is
               // a pointer target only.
               tabIndex={-1}
-              onClick={() => dismissable && onOpenChange(false)}
+              onClick={requestClose}
               initial={{ opacity: 0 }}
               animate={{ opacity: 1 }}
               exit={{ opacity: 0 }}

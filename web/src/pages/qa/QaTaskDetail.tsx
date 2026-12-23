@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useState } from "react";
 import { Link, useNavigate, useParams, useSearchParams } from "react-router-dom";
 import { useTranslation } from "react-i18next";
-import { ArrowLeft, Play, RotateCcw, Trash2 } from "lucide-react";
+import { ArrowLeft, Play, Trash2 } from "lucide-react";
 import Page from "../../ui/Page";
 import DataTable, { type DataTableColumn } from "../../ui/DataTable";
 import Badge from "../../ui/Badge";
@@ -104,8 +104,6 @@ type FlowSummary = {
 type Dependency = { case_id: string; depends_on_case_id: string };
 type BatchList = { items: QaBatch[]; total: number };
 
-const TASK_TYPES = ["case_run", "feature_regression", "requirement_test", "adhoc"] as const;
-
 export default function QaTaskDetail() {
   const { tid } = useParams();
   const taskId = tid || "";
@@ -119,7 +117,13 @@ export default function QaTaskDetail() {
   const task = useQaData<QaTask | null>(
     () => qa<QaTask>(`/api/tasks/${taskId}`),
     [taskId],
-    { initial: null },
+    {
+      initial: null,
+      pollMs: 4000,
+      // 运行/排队中自动推进状态；终态停止，首屏失败也可恢复
+      pollWhen: (data) =>
+        !data || data.status === "queued" || data.status === "running",
+    },
   );
 
   const runNow = async () => {
@@ -130,7 +134,7 @@ export default function QaTaskDetail() {
         `/api/tasks/${taskId}/run`,
         { method: "POST", body: JSON.stringify({}) },
       );
-      toast.success(t("qa.tasks.runStarted"));
+      toast.success(t("qa.tasks.runStarted", { n: r.batches.length }));
       const bid = r.batches?.[0]?.batch_id || r.batch_id;
       if (bid) nav(`/qa/executions/${bid}`);
     } catch (e: any) {
@@ -158,12 +162,6 @@ export default function QaTaskDetail() {
   };
 
   const tk = task.data;
-  const active = tk?.status === "running" || tk?.status === "queued";
-  useQaData(
-    () => (active ? qa<QaTask>(`/api/tasks/${taskId}`) : Promise.resolve(null)),
-    [taskId, active, tk?.status],
-    { initial: null },
-  );
 
   if (task.error) {
     return (
@@ -1052,7 +1050,3 @@ function EditTaskModal({
     </CenterMorphModal>
   );
 }
-
-// 保留 TASK_TYPES 供类型完整（避免未使用告警）
-void TASK_TYPES;
-void RotateCcw;

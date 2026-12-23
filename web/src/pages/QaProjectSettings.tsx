@@ -44,8 +44,16 @@ import {
   type QaModelConfig,
   type QaOpenApiPreview,
   type QaProjectFile,
-  type QaVarInput,
 } from "../qa";
+import {
+  ENV_VAR_KEY_ERROR_KEYS,
+  buildEnvVarPayload,
+  emptyEnvVarRow,
+  envVarsToRows,
+  validateEnvVarKeys,
+  type EnvVarKeyError,
+  type EnvVarRow,
+} from "../lib/envVars";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "../components/motion/tabs";
 import DataTable, { type DataTableColumn } from "../ui/DataTable";
 import Badge from "../ui/Badge";
@@ -58,10 +66,12 @@ import { Button } from "../components/motion/button/index";
 import { Drawer } from "../components/motion/drawer";
 import {
   CenterMorphModal,
+  CenterMorphModalClose,
   CenterMorphModalContent,
 } from "../components/motion/center-morph-modal";
 import { toast } from "../ui/toast";
 import { confirm } from "../ui/confirm";
+import { confirmDiscard, isDeepEqual } from "../lib/dirty";
 
 const selectCls =
   "h-9 rounded-lg border border-border bg-card px-2 text-sm outline-none focus-visible:border-primary";
@@ -353,24 +363,23 @@ function ModelTab({ projectId }: { projectId: number }) {
 
 /* ------------------------------------------------------------------ 环境 */
 
-type VarRow = {
-  key: string;
-  value: string;
-  is_secret: boolean;
-  description: string;
-  value_set: boolean;
-};
-
 function EnvTab({ projectId }: { projectId: number }) {
   const { t } = useTranslation();
   const [envs, setEnvs] = useState<QaEnv[]>([]);
   const [loading, setLoading] = useState(true);
   const [editing, setEditing] = useState<QaEnv | "new" | null>(null);
   const [form, setForm] = useState({ name: "", base_url: "" });
+  const [formBaseline, setFormBaseline] = useState({ name: "", base_url: "" });
   const [saving, setSaving] = useState(false);
   const [probe, setProbe] = useState<Record<string, string>>({});
   const [varsEnv, setVarsEnv] = useState<QaEnv | null>(null);
-  const [rows, setRows] = useState<VarRow[]>([]);
+  const [rows, setRows] = useState<EnvVarRow[]>([]);
+  const [rowsBaseline, setRowsBaseline] = useState<{ rows: EnvVarRow[]; cleared: string[] }>({
+    rows: [],
+    cleared: [],
+  });
+  const [varErrors, setVarErrors] = useState<Record<string, EnvVarKeyError>>({});
+  const [cleared, setCleared] = useState<string[]>([]);
 
   const load = async () => {
     setLoading(true);
@@ -389,13 +398,15 @@ function EnvTab({ projectId }: { projectId: number }) {
   }, [projectId]);
 
   const openEditor = (env: QaEnv | "new") => {
-    setEditing(env);
-    setForm(
+    const next =
       env === "new"
         ? { name: "", base_url: "" }
-        : { name: env.name, base_url: env.base_url ?? "" },
-    );
+        : { name: env.name, base_url: env.base_url ?? "" };
+    setEditing(env);
+    setForm(next);
+    setFormBaseline(next);
   };
+  const envDirty = editing !== null && !isDeepEqual(form, formBaseline);
 
   const save = async () => {
     if (!form.name.trim()) {
@@ -458,35 +469,47 @@ function EnvTab({ projectId }: { projectId: number }) {
   };
 
   const openVars = (env: QaEnv) => {
+    const nextRows = envVarsToRows(env.variables);
     setVarsEnv(env);
-    setRows(
-      env.variables.map((item) => ({
-        key: item.key,
-        value: "",
-        is_secret: item.is_secret,
-        description: item.description ?? "",
-        value_set: item.value_set,
-      })),
-    );
+    setRows(nextRows);
+    setRowsBaseline({ rows: nextRows, cleared: [] });
+    setVarErrors({});
+    setCleared([]);
   };
+  const varsDirty =
+    varsEnv !== null &&
+    (!isDeepEqual(rows, rowsBaseline.rows) || !isDeepEqual(cleared, rowsBaseline.cleared));
+  const closeVars = async () => {
+    if (varsDirty && !(await confirmDiscard())) return;
+    setVarsEnv(null);
+  };
+
+  const patchVar = (uid: string, patch: Partial<EnvVarRow>) =>
+    setRows((prev) => prev.map((item) => (item.uid === uid ? { ...item, ...patch } : item)));
+
+  const clearVarError = (uid: string) =>
+    setVarErrors((prev) => {
+      if (!(uid in prev)) return prev;
+      const next = { ...prev };
+      delete next[uid];
+      return next;
+    });
 
   const saveVars = async () => {
     if (!varsEnv) return;
-    const payload: QaVarInput[] = rows
-      .filter((row) => row.key.trim())
-      .map((row) => ({
-        key: row.key.trim(),
-        ...(row.value ? { value: row.value } : {}),
-        is_secret: row.is_secret,
-        description: row.description.trim() || null,
-      }));
+    const errors = validateEnvVarKeys(rows);
+    setVarErrors(errors);
+    if (Object.keys(errors).length > 0) return;
     try {
-      const next = await setQaEnvironmentVariables(varsEnv.id, payload);
+      const next = await setQaEnvironmentVariables(
+        varsEnv.id,
+        buildEnvVarPayload(rows, cleared),
+      );
       toast.success(t("qa.common.saved"));
       setVarsEnv(null);
       setEnvs((prev) => prev.map((env) => (env.id === next.id ? next : env)));
     } catch (error: any) {
-      toast.error(error.message);
+      toast.error(t("common.saveFailed"), error.message);
     }
   };
 
@@ -579,6 +602,7 @@ function EnvTab({ projectId }: { projectId: number }) {
 
       <CenterMorphModal
         open={editing !== null}
+        dirty={envDirty}
         onOpenChange={(open) => {
           if (!open) setEditing(null);
         }}
@@ -606,9 +630,11 @@ function EnvTab({ projectId }: { projectId: number }) {
               </p>
             </div>
             <div className="mt-6 flex justify-end gap-2">
-              <Button size="sm" variant="outline" onClick={() => setEditing(null)}>
-                {t("common.cancel")}
-              </Button>
+              <CenterMorphModalClose>
+                <Button size="sm" variant="outline">
+                  {t("common.cancel")}
+                </Button>
+              </CenterMorphModalClose>
               <Button size="sm" disabled={saving} onClick={() => void save()}>
                 {t("qa.common.save")}
               </Button>
@@ -619,6 +645,7 @@ function EnvTab({ projectId }: { projectId: number }) {
 
       <Drawer
         open={varsEnv !== null}
+        dirty={varsDirty}
         onOpenChange={(open) => {
           if (!open) setVarsEnv(null);
         }}
@@ -630,7 +657,7 @@ function EnvTab({ projectId }: { projectId: number }) {
             <h3 className="m-0 truncate text-base font-semibold text-foreground">
               {t("qa.settings.variables")} · {varsEnv?.name}
             </h3>
-            <Button size="sm" variant="ghost" onClick={() => setVarsEnv(null)}>
+            <Button size="sm" variant="ghost" onClick={() => void closeVars()}>
               {t("qa.common.close")}
             </Button>
           </div>
@@ -639,41 +666,45 @@ function EnvTab({ projectId }: { projectId: number }) {
               {t("qa.settings.varsHint")}
             </p>
             <div className="flex flex-col gap-2">
-              {rows.map((row, index) => (
+              {rows.map((row) => (
                 <div
-                  key={index}
+                  key={row.uid}
                   className="grid gap-2 rounded-lg border border-border bg-card p-3 md:grid-cols-[1fr_1fr_auto_auto]"
                 >
-                  <Input
-                    value={row.key}
-                    onChange={(value) =>
-                      setRows((prev) =>
-                        prev.map((item, i) => (i === index ? { ...item, key: value } : item)),
-                      )
-                    }
-                    placeholder={t("qa.settings.varKey")}
-                  />
+                  <div className="min-w-0">
+                    <Input
+                      value={row.key}
+                      disabled={!!row.id}
+                      onChange={(value) => {
+                        patchVar(row.uid, { key: value });
+                        clearVarError(row.uid);
+                      }}
+                      placeholder={t("qa.settings.varKey")}
+                    />
+                    {varErrors[row.uid] ? (
+                      <div role="alert" className="mt-1 text-[11px] leading-4 text-destructive">
+                        {t(ENV_VAR_KEY_ERROR_KEYS[varErrors[row.uid]])}
+                      </div>
+                    ) : null}
+                  </div>
                   <Input
                     value={row.value}
-                    onChange={(value) =>
-                      setRows((prev) =>
-                        prev.map((item, i) => (i === index ? { ...item, value } : item)),
-                      )
-                    }
+                    onChange={(value) => patchVar(row.uid, { value, valueDirty: true })}
                     placeholder={
-                      row.value_set ? t("qa.settings.secretSet") : t("qa.settings.varValue")
+                      row.isSecret && row.valueSet
+                        ? t("qa.settings.secretSet")
+                        : t("qa.settings.varValue")
                     }
-                    type={row.is_secret ? "password" : "text"}
+                    type={row.isSecret ? "password" : "text"}
                   />
                   <div className="flex items-center">
                     <Switch
-                      checked={row.is_secret}
+                      checked={row.isSecret}
                       onCheckedChange={(checked) =>
-                        setRows((prev) =>
-                          prev.map((item, i) =>
-                            i === index ? { ...item, is_secret: checked } : item,
-                          ),
-                        )
+                        patchVar(row.uid, {
+                          isSecret: checked,
+                          valueDirty: row.valueDirty || (checked && row.value !== ""),
+                        })
                       }
                       label={t("qa.settings.secret")}
                     />
@@ -682,20 +713,22 @@ function EnvTab({ projectId }: { projectId: number }) {
                     size="sm"
                     variant="ghost"
                     className="text-destructive"
-                    onClick={() => setRows((prev) => prev.filter((_, i) => i !== index))}
+                    onClick={() => {
+                      const originalKey = row.originalKey;
+                      if (row.id && originalKey)
+                        setCleared((cs) =>
+                          cs.includes(originalKey) ? cs : [...cs, originalKey],
+                        );
+                      setRows((prev) => prev.filter((item) => item.uid !== row.uid));
+                      clearVarError(row.uid);
+                    }}
                   >
                     <Trash2 className="size-3.5" />
                   </Button>
                   <div className="md:col-span-4">
                     <Input
                       value={row.description}
-                      onChange={(value) =>
-                        setRows((prev) =>
-                          prev.map((item, i) =>
-                            i === index ? { ...item, description: value } : item,
-                          ),
-                        )
-                      }
+                      onChange={(value) => patchVar(row.uid, { description: value })}
                       placeholder={t("qa.common.description")}
                     />
                   </div>
@@ -706,19 +739,14 @@ function EnvTab({ projectId }: { projectId: number }) {
               size="sm"
               variant="outline"
               className="mt-3"
-              onClick={() =>
-                setRows((prev) => [
-                  ...prev,
-                  { key: "", value: "", is_secret: false, description: "", value_set: false },
-                ])
-              }
+              onClick={() => setRows((prev) => [...prev, emptyEnvVarRow()])}
             >
               <Plus className="size-3.5" />
               {t("qa.settings.addVar")}
             </Button>
           </div>
           <div className="flex justify-end gap-2 border-t border-border px-5 py-3">
-            <Button size="sm" variant="outline" onClick={() => setVarsEnv(null)}>
+            <Button size="sm" variant="outline" onClick={() => void closeVars()}>
               {t("common.cancel")}
             </Button>
             <Button size="sm" onClick={() => void saveVars()}>
@@ -772,6 +800,7 @@ function DataSourceTab({ projectId }: { projectId: number }) {
   const [unsupported, setUnsupported] = useState(false);
   const [editing, setEditing] = useState<QaEnvironmentDataSource | "new" | null>(null);
   const [form, setForm] = useState<DsForm>(emptyDs);
+  const [formBaseline, setFormBaseline] = useState<DsForm>(emptyDs);
   const [saving, setSaving] = useState(false);
   const [testResult, setTestResult] = useState<QaDataSourceTestResult | null>(null);
 
@@ -811,9 +840,7 @@ function DataSourceTab({ projectId }: { projectId: number }) {
   }, [envId]);
 
   const openEditor = (item: QaEnvironmentDataSource | "new") => {
-    setTestResult(null);
-    setEditing(item);
-    setForm(
+    const next =
       item === "new"
         ? emptyDs
         : {
@@ -829,9 +856,13 @@ function DataSourceTab({ projectId }: { projectId: number }) {
             connect_timeout_ms: String(item.connect_timeout_ms),
             statement_timeout_ms: String(item.statement_timeout_ms),
             max_rows: String(item.max_rows),
-          },
-    );
+          };
+    setTestResult(null);
+    setEditing(item);
+    setForm(next);
+    setFormBaseline(next);
   };
+  const dsDirty = editing !== null && !isDeepEqual(form, formBaseline);
 
   const input = (): QaDataSourceInput => ({
     name: form.name.trim(),
@@ -993,6 +1024,7 @@ function DataSourceTab({ projectId }: { projectId: number }) {
 
       <CenterMorphModal
         open={editing !== null}
+        dirty={dsDirty}
         onOpenChange={(open) => {
           if (!open) setEditing(null);
         }}
@@ -1113,9 +1145,11 @@ function DataSourceTab({ projectId }: { projectId: number }) {
               </div>
             ) : null}
             <div className="mt-6 flex justify-end gap-2">
-              <Button size="sm" variant="outline" onClick={() => setEditing(null)}>
-                {t("common.cancel")}
-              </Button>
+              <CenterMorphModalClose>
+                <Button size="sm" variant="outline">
+                  {t("common.cancel")}
+                </Button>
+              </CenterMorphModalClose>
               <Button size="sm" variant="outline" onClick={() => void test()}>
                 <Wand2 className="size-3.5" />
                 {t("qa.settings.testConnection")}
@@ -1357,7 +1391,11 @@ function FileTab({ projectId }: { projectId: number }) {
         />
       )}
 
-      <CenterMorphModal open={uploadOpen} onOpenChange={setUploadOpen}>
+      <CenterMorphModal
+        open={uploadOpen}
+        dirty={uploadKey !== "" || uploadDesc !== "" || uploadReplace || uploadFile !== null}
+        onOpenChange={setUploadOpen}
+      >
         <CenterMorphModalContent ariaLabel={t("qa.settings.upload")} className="max-w-[520px]">
           <div className="p-6">
             <h2 className="m-0 text-lg font-semibold text-foreground">
@@ -1401,9 +1439,11 @@ function FileTab({ projectId }: { projectId: number }) {
               />
             </div>
             <div className="mt-6 flex justify-end gap-2">
-              <Button size="sm" variant="outline" onClick={() => setUploadOpen(false)}>
-                {t("common.cancel")}
-              </Button>
+              <CenterMorphModalClose>
+                <Button size="sm" variant="outline">
+                  {t("common.cancel")}
+                </Button>
+              </CenterMorphModalClose>
               <Button size="sm" disabled={uploading} onClick={() => void doUpload()}>
                 {t("qa.settings.upload")}
               </Button>

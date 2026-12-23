@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
 import { useNavigate } from "react-router-dom";
 import { AlertCircle, Plus, Search } from "lucide-react";
 import { useTranslation } from "react-i18next";
@@ -19,6 +19,7 @@ import { Button } from "../components/motion/button/index";
 import { Checkbox } from "../components/motion/checkbox";
 import {
   CenterMorphModal,
+  CenterMorphModalClose,
   CenterMorphModalContent,
 } from "../components/motion/center-morph-modal";
 import { Input } from "../components/motion/input";
@@ -106,9 +107,16 @@ export default function Systems() {
   const { t } = useTranslation();
   const nav = useNavigate();
   const amOn = useAmEnabled();
-  const { groupId, projectId, refreshSystems, clearLoadFailed } = useGroup();
-  const [rows, setRows] = useState<System[]>([]);
-  const [groups, setGroups] = useState<any[]>([]);
+  // 系统与研发组复用 GroupProvider 的全局数据，本页只按当前筛选在本地过滤
+  const {
+    groupId,
+    projectId,
+    groups,
+    systems,
+    loadStatus,
+    refreshSystems,
+    retryFailed,
+  } = useGroup();
   const [people, setPeople] = useState<any[]>([]);
   const [editing, setEditing] = useState<System | null>(null);
   const [keyword, setKeyword] = useState("");
@@ -122,8 +130,8 @@ export default function Systems() {
     Record<string, { features: number; cases: number }>
   >({});
   const form = useForm(empty);
-  const [loading, setLoading] = useState(true);
-  const [error, setError] = useState<string | null>(null);
+  const [peopleLoading, setPeopleLoading] = useState(true);
+  const [peopleError, setPeopleError] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
   // 保存失败时在弹窗内展示，避免只依赖全局 toast（z-index 低于模态框会被遮挡）
   const [saveError, setSaveError] = useState<string | null>(null);
@@ -134,31 +142,47 @@ export default function Systems() {
   }>({ branches: [], tags: [] });
   const [branchRefsError, setBranchRefsError] = useState<string | null>(null);
 
-  const load = useCallback(async () => {
-    setLoading(true);
-    const p = new URLSearchParams();
-    if (groupId) p.set("group_id", String(groupId));
-    if (projectId) p.set("project_id", String(projectId));
+  const loadPeople = useCallback(async () => {
+    setPeopleLoading(true);
     try {
-      const [systemList, groupList, peopleList] = await Promise.all([
-        api<System[]>(`/api/systems${p.toString() ? `?${p}` : ""}`),
-        api<any[]>("/api/groups"),
-        api<any[]>("/api/people"),
-      ]);
-      setRows(systemList);
-      setGroups(groupList);
+      const peopleList = await api<any[]>("/api/people");
       setPeople(peopleList);
-      setError(null);
-      clearLoadFailed();
+      setPeopleError(null);
     } catch (e: any) {
-      setError(e?.message || t("common.loadFailed"));
+      setPeopleError(e?.message || t("common.loadFailed"));
     } finally {
-      setLoading(false);
+      setPeopleLoading(false);
     }
-  }, [groupId, projectId, t, clearLoadFailed]);
+  }, [t]);
   useEffect(() => {
-    load();
-  }, [load]);
+    void loadPeople();
+  }, [loadPeople]);
+
+  // 与后端 GET /api/systems?group_id=&project_id= 的过滤口径一致
+  const rows = useMemo<System[]>(() => {
+    const list = systems as System[];
+    return list.filter((r) => {
+      if (groupId && r.group_id !== groupId) return false;
+      if (projectId) {
+        const group = groups.find((g) => g.id === r.group_id);
+        if (!group || group.project_id !== projectId) return false;
+      }
+      return true;
+    });
+  }, [systems, groups, groupId, projectId]);
+
+  // 壳层数据失败（systems/groups）或本页人员失败 → 页面级错误态；点重试同时重试失败的壳层资源
+  const shellFailed =
+    loadStatus.systems === "error" || loadStatus.groups === "error";
+  const error = peopleError || (shellFailed ? t("common.loadFailed") : null);
+  const loading =
+    peopleLoading ||
+    loadStatus.systems === "loading" ||
+    loadStatus.groups === "loading";
+  const retry = useCallback(() => {
+    void retryFailed();
+    void loadPeople();
+  }, [retryFailed, loadPeople]);
 
   useEffect(() => {
     const gid = form.values.group_id;
@@ -307,8 +331,7 @@ export default function Systems() {
           : t("common.saved"),
       );
       setEditing(null);
-      load();
-      refreshSystems();
+      void refreshSystems();
     } catch (e: any) {
       setSaveError(e?.message || t("common.saveFailed"));
     } finally {
@@ -484,8 +507,7 @@ export default function Systems() {
                 if (!ok) return;
                 try {
                   await api(`/api/systems/${r.id}`, { method: "DELETE" });
-                  load();
-                  refreshSystems();
+                  void refreshSystems();
                 } catch (e: any) {
                   toast.error(e.message);
                 }
@@ -522,7 +544,7 @@ export default function Systems() {
       />
 
       {error ? (
-        <ErrorState message={error} onRetry={load} />
+        <ErrorState message={error} onRetry={retry} />
       ) : (
         <DataTable<System>
           rowKey="id"
@@ -535,6 +557,7 @@ export default function Systems() {
 
       <CenterMorphModal
         open={!!editing}
+        dirty={form.dirty}
         onOpenChange={(next) => {
           if (!next) setEditing(null);
         }}
@@ -861,13 +884,10 @@ export default function Systems() {
                   <AmSelect
                     kind="team"
                     value={form.values.am_team_id}
-                    onChange={(v) =>
-                      form.reset({
-                        ...form.values,
-                        am_team_id: v ?? "",
-                        am_agent_id: "",
-                      })
-                    }
+                    onChange={(v) => {
+                      form.set("am_team_id", v ?? "");
+                      form.set("am_agent_id", "");
+                    }}
                     placeholder={t("systems.amTeamPlaceholder")}
                   />
                 </Field>
@@ -909,14 +929,11 @@ export default function Systems() {
               </div>
             ) : null}
             <div className="flex justify-end gap-2 border-t border-border px-6 py-3">
-              <Button
-                variant="outline"
-                size="sm"
-                className="rounded-lg"
-                onClick={() => setEditing(null)}
-              >
-                {t("common.cancel")}
-              </Button>
+              <CenterMorphModalClose>
+                <Button variant="outline" size="sm" className="rounded-lg">
+                  {t("common.cancel")}
+                </Button>
+              </CenterMorphModalClose>
               <Button
                 size="sm"
                 className="rounded-lg"

@@ -3,7 +3,7 @@ import { Link, useNavigate, useParams, useSearchParams } from "react-router-dom"
 import { Plus, RefreshCw } from "lucide-react";
 import { useTranslation } from "react-i18next";
 import Page from "../Page";
-import { QaNav } from "./qa/kit";
+import { ErrorHint, QaNav } from "./qa/kit";
 import { api } from "../api";
 import type { MsgKey } from "../i18n";
 import {
@@ -740,16 +740,49 @@ export default function QaSystemPage() {
   const [sp, setSp] = useSearchParams();
   const tab = sp.get("tab") || "features";
   const [system, setSystem] = useState<QaSystem | null>(null);
+  const [systemErr, setSystemErr] = useState<string | null>(null);
   const [requirements, setRequirements] = useState<any[]>([]);
 
-  useEffect(() => {
-    qa<QaSystem>(`/api/systems/${systemId}`).then(setSystem).catch((e) => toast.error(e.message));
+  const loadSystem = () => {
+    setSystemErr(null);
+    qa<QaSystem>(`/api/systems/${systemId}`)
+      .then((s) => {
+        setSystem(s);
+        setSystemErr(null);
+      })
+      .catch((e) => setSystemErr(e?.message || String(e)));
     api<any[]>(`/api/requirements?system_id=${systemId}`)
       .then(setRequirements)
       .catch(() => setRequirements([]));
+  };
+
+  useEffect(() => {
+    setSystem(null);
+    loadSystem();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [systemId]);
 
-  if (!system) return null;
+  if (!system) {
+    return (
+      <Page
+        title={t("qa.title")}
+        actions={
+          <Link to="/systems" className="text-[13px] text-primary hover:underline">
+            {t("qa.backSystems")}
+          </Link>
+        }
+      >
+        <QaNav />
+        {systemErr ? (
+          <ErrorHint error={systemErr} onRetry={loadSystem} />
+        ) : (
+          <div className="py-12 text-center text-sm text-muted-foreground" role="status">
+            {t("common.loading")}
+          </div>
+        )}
+      </Page>
+    );
+  }
 
   return (
     <Page

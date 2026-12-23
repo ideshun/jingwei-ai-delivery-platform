@@ -6,6 +6,7 @@ import AvatarPicker from "./AvatarPicker";
 import { Button } from "./motion/button/index";
 import {
   CenterMorphModal,
+  CenterMorphModalClose,
   CenterMorphModalContent,
 } from "./motion/center-morph-modal";
 import { Input } from "./motion/input";
@@ -13,6 +14,7 @@ import EffortSelect from "../ui/EffortSelect";
 import AutoCompactSelect, { useAutoCompactHint } from "../ui/AutoCompactSelect";
 import { Field, useForm } from "../ui/form";
 import { toast } from "../ui/toast";
+import { isDeepEqual } from "../lib/dirty";
 
 /** 登录人自己的资料（PersonOut 的前端影子） */
 export interface Me {
@@ -72,6 +74,7 @@ export default function ProfileModal({
     ok: boolean;
     text: string;
   } | null>(null);
+  const dirty = form.dirty || !isDeepEqual(pw, emptyPw);
 
   useEffect(() => {
     if (!open || !me) return;
@@ -122,7 +125,7 @@ export default function ProfileModal({
       window.dispatchEvent(new Event("vega-me-updated"));
       onClose();
     } catch (e: any) {
-      toast.error(e.message);
+      toast.error(t("common.saveFailed"), e.message);
     } finally {
       setSaving(false);
     }
@@ -188,7 +191,7 @@ export default function ProfileModal({
       setPw(emptyPw);
       setPwErr("");
     } catch (e: any) {
-      toast.error(e.message);
+      toast.error(t("common.actionFailed"), e.message);
     }
   };
 
@@ -202,6 +205,7 @@ export default function ProfileModal({
   return (
     <CenterMorphModal
       open={open}
+      dirty={dirty}
       onOpenChange={(next) => {
         if (!next) onClose();
       }}
@@ -363,9 +367,11 @@ export default function ProfileModal({
             </div>
           ) : null}
           <div className="flex justify-end gap-2 border-t border-border px-6 py-3">
-            <Button variant="outline" size="sm" onClick={onClose}>
-              {t("common.cancel")}
-            </Button>
+            <CenterMorphModalClose>
+              <Button variant="outline" size="sm">
+                {t("common.cancel")}
+              </Button>
+            </CenterMorphModalClose>
             <Button size="sm" onClick={save} disabled={saving}>
               {t("profileModal.save")}
             </Button>

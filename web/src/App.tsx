@@ -1,7 +1,8 @@
-import { lazy, Suspense, useEffect, useState, type CSSProperties } from "react";
+import { lazy, Suspense, useEffect, useMemo, useState, type CSSProperties } from "react";
 import {
-  HashRouter,
-  BrowserRouter,
+  createBrowserRouter,
+  createHashRouter,
+  RouterProvider,
   Link,
   Navigate,
   Route,
@@ -729,15 +730,22 @@ function Guard() {
 }
 
 export default function App() {
-  const Router = (window as any).VEGA_HASH_ROUTER ? HashRouter : BrowserRouter;
-  return (
-    <Router>
-      <Suspense fallback={<RouteFallback />}>
-        <Routes>
-          <Route path="/login" element={<Login />} />
-          <Route path="/*" element={<Guard />} />
-        </Routes>
-      </Suspense>
-    </Router>
-  );
+  // 数据路由器：编辑页的 useBlocker 离开守卫依赖 data router 上下文。
+  const router = useMemo(() => {
+    const routes = [
+      {
+        path: "/login",
+        element: (
+          <Suspense fallback={<RouteFallback />}>
+            <Login />
+          </Suspense>
+        ),
+      },
+      { path: "/*", element: <Guard /> },
+    ];
+    return (window as any).VEGA_HASH_ROUTER
+      ? createHashRouter(routes)
+      : createBrowserRouter(routes);
+  }, []);
+  return <RouterProvider router={router} />;
 }

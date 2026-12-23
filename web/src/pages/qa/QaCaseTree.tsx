@@ -41,11 +41,13 @@ export default function QaCaseTree({
   const [casesLoading, setCasesLoading] = useState(false);
   const [query, setQuery] = useState("");
   const [err, setErr] = useState("");
+  const [loaded, setLoaded] = useState(false);
 
   useEffect(() => {
     let alive = true;
     setErr("");
     setFeatures([]);
+    setLoaded(false);
     Promise.all([
       qa<QaFeature[]>(`/api/systems/${systemId}/features`),
       qa<Record<string, number>>(`/api/systems/${systemId}/features/case-counts`),
@@ -57,6 +59,9 @@ export default function QaCaseTree({
       })
       .catch((e: unknown) => {
         if (alive) setErr(e instanceof Error ? e.message : String(e));
+      })
+      .finally(() => {
+        if (alive) setLoaded(true);
       });
     return () => {
       alive = false;
@@ -264,10 +269,21 @@ export default function QaCaseTree({
           <div className="px-2 py-3 text-[11px] text-danger">
             {t("qa.case.treeLoadError")}: {err}
           </div>
-        ) : features.length === 0 ? (
+        ) : !loaded ? (
           <div className="flex items-center gap-1.5 px-2 py-3 text-[11px] text-muted-foreground">
             <Loader2 className="h-3 w-3 animate-spin" />
             {t("qa.case.treeLoading")}
+          </div>
+        ) : features.length === 0 ? (
+          <div className="px-2 py-3 text-[11px] text-muted-foreground">
+            <div>{t("qa.case.treeNoFeatures")}</div>
+            <button
+              type="button"
+              onClick={() => nav(`/systems/${systemId}/qa`)}
+              className="mt-1 text-primary hover:underline"
+            >
+              {t("qa.case.treeCreateFeature")}
+            </button>
           </div>
         ) : visible && visible.size === 0 ? (
           <div className="px-2 py-3 text-[11px] text-muted-foreground">

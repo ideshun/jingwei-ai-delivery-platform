@@ -10,6 +10,7 @@ import Badge from "../ui/Badge";
 import { toast } from "../ui/toast";
 import { Button } from "../components/motion/button/index";
 import { Input } from "../components/motion/input";
+import { usePolling } from "../hooks/usePolling";
 
 type Worker = QaWorkerStatus["workers"][number];
 
@@ -19,18 +20,20 @@ export default function QaWorkersPage() {
   const [limit, setLimit] = useState<string>("");
   const [busy, setBusy] = useState(false);
 
-  const load = async () => {
+  const load = async (opts: { silent?: boolean; syncLimit?: boolean } = {}) => {
     try {
       const s = await qa<QaWorkerStatus>("/api/workers/status");
       setStatus(s);
-      setLimit(String(s.max_concurrent_runs));
+      if (opts.syncLimit !== false) setLimit(String(s.max_concurrent_runs));
     } catch (e: any) {
-      toast.error(e.message);
+      if (!opts.silent) toast.error(t("common.loadFailed"), e.message);
     }
   };
   useEffect(() => {
-    load();
+    void load({ syncLimit: true });
   }, []);
+  // worker 心跳/队列状态自动刷新；轮询不覆盖管理员正在编辑的并发上限输入
+  usePolling(() => load({ silent: true, syncLimit: false }), 5000);
 
   const saveLimit = async () => {
     const n = Number(limit);
@@ -42,7 +45,7 @@ export default function QaWorkersPage() {
         body: JSON.stringify({ max_concurrent_runs: n }),
       });
       toast.success(t("qa.common.saved"));
-      load();
+      void load({ silent: true, syncLimit: true });
     } catch (e: any) {
       toast.error(e.message);
     } finally {
@@ -105,7 +108,7 @@ export default function QaWorkersPage() {
       title={t("qa.workers.title")}
       desc={t("qa.workers.desc")}
       actions={
-        <Button variant="outline" size="sm" className="rounded-lg" onClick={load}>
+        <Button variant="outline" size="sm" className="rounded-lg" onClick={() => void load({ syncLimit: true })}>
           <RefreshCw className="size-4" />
           {t("qa.common.refresh")}
         </Button>

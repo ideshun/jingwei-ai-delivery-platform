@@ -1,9 +1,9 @@
-import { useEffect, useRef, useState, type ReactNode } from "react";
+import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
 import { Link, useNavigate, useParams } from "react-router-dom";
 import { Bot, RefreshCw, Trophy, X } from "lucide-react";
 import { useTranslation } from "react-i18next";
 import Page from "../Page";
-import { QaNav, ReqLink, TriggerBadge, failureKindLabel, useHiddenPolling } from "./qa/kit";
+import { ErrorHint, QaNav, ReqLink, TriggerBadge, failureKindLabel, useHiddenPolling } from "./qa/kit";
 import type { MsgKey } from "../i18n";
 import { dur, qa, type QaBatchDetail, type QaRunItem } from "../qa";
 import DataTable, { type DataTableColumn } from "../ui/DataTable";
@@ -61,20 +61,35 @@ export default function QaExecutionPage() {
   const [ai, setAi] = useState<any>(null);
   const [aiLoaded, setAiLoaded] = useState(false);
   const [busy, setBusy] = useState(false);
+  const [loadErr, setLoadErr] = useState<string | null>(null);
 
-  const load = async () => {
+  const loadBatch = useCallback(async () => {
+    if (!bid) return;
     try {
       setBatch(await qa<QaBatchDetail>(`/api/batches/${bid}`));
+      setLoadErr(null);
+    } catch (e: any) {
+      setLoadErr(e?.message || String(e));
+    }
+  }, [bid]);
+
+  const load = useCallback(async () => {
+    if (!bid) return;
+    try {
+      setBatch(await qa<QaBatchDetail>(`/api/batches/${bid}`));
+      setLoadErr(null);
       const a = await qa(`/api/batches/${bid}/ai-check`).catch(() => null);
       setAi(a);
       setAiLoaded(true);
     } catch (e: any) {
-      toast.error(e.message);
+      setLoadErr(e?.message || String(e));
     }
-  };
-  useEffect(() => {
-    load();
   }, [bid]);
+  useEffect(() => {
+    setBatch(null);
+    setLoadErr(null);
+    void load();
+  }, [bid, load]);
 
   const allPassed =
     !!batch &&
@@ -109,6 +124,11 @@ export default function QaExecutionPage() {
     4000,
     ai?.status === "pending",
   );
+
+  // 批次/run 本体执行中自动推进；到终态停止，单次失败后继续 poll 自恢复
+  const batchActive = !!batch && (batch.status === "queued" || batch.status === "running");
+  const retryInitial = !batch && !!loadErr && !/404|not found|不存在/i.test(loadErr);
+  useHiddenPolling(loadBatch, 4000, batchActive || retryInitial);
 
   const report = (run: QaRunItem) => navigate(`/qa/runs/${run.id}/report`);
 
@@ -173,7 +193,30 @@ export default function QaExecutionPage() {
     }
   };
 
-  if (!batch) return null;
+  if (!batch) {
+    return (
+      <Page
+        title={t("qa.exec.title")}
+        actions={
+          <Link
+            to="/qa/executions"
+            className="text-[13px] text-primary hover:underline"
+          >
+            {t("qa.backBatches")}
+          </Link>
+        }
+      >
+        <QaNav />
+        {loadErr ? (
+          <ErrorHint error={loadErr} onRetry={() => void load()} />
+        ) : (
+          <div className="py-12 text-center text-sm text-muted-foreground" role="status">
+            {t("common.loading")}
+          </div>
+        )}
+      </Page>
+    );
+  }
   const aiVerdict = ai?.verdict ? VERDICT[ai.verdict] : undefined;
   const canRerun = batch.status !== "running" && batch.status !== "queued";
   const batchPair = BATCH_ST[batch.status];
@@ -356,6 +399,11 @@ export default function QaExecutionPage() {
       }
     >
       <QaNav />
+      {loadErr ? (
+        <div className="mb-4">
+          <ErrorHint error={loadErr} onRetry={() => void load()} />
+        </div>
+      ) : null}
       <div className="mb-4 grid grid-cols-2 gap-x-6 gap-y-3 rounded-xl border border-border bg-card p-4 sm:grid-cols-4">
         {facts.map(([label, value]) => (
           <div key={label} className="min-w-0">

@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Link, useParams } from "react-router-dom";
-import { Bot, Check, ChevronRight, Lightbulb, LoaderCircle, Puzzle, X } from "lucide-react";
+import { Bot, Check, ChevronRight, Lightbulb, LoaderCircle, Puzzle, RotateCcw, X } from "lucide-react";
 import Badge from "../ui/Badge";
 import ErrorState from "../ui/ErrorState";
 import { Chain, type ChainItem } from "../ui/Chain";
@@ -9,10 +9,13 @@ import { useTranslation } from "react-i18next";
 import Markdown from "react-markdown";
 import remarkGfm from "remark-gfm";
 import { rawNode } from "../eventNodes";
-import { api } from "../api";
+import { api, isAdmin } from "../api";
 import { ballForAgentEvent, flashBall, setBallBase } from "../ball";
 import i18n, { type MsgKey } from "../i18n";
 import Page from "../Page";
+import { Button } from "../components/motion/button/index";
+import { confirm } from "../ui/confirm";
+import { toast } from "../ui/toast";
 import DocPreview from "../components/DocPreview";
 import { STATUS, type TaskEvent } from "./Tasks";
 import {
@@ -174,6 +177,7 @@ export default function TaskDetail() {
   // 会话树选中态：main = 主会话，否则为子会话 key（= 派生它的 Task tool_use id）
   const [sel, setSel] = useState("main");
   const [treeOpen, setTreeOpen] = useState(true);
+  const [redispatching, setRedispatching] = useState(false);
 
   const reload = useCallback(async () => {
     try {
@@ -207,6 +211,27 @@ export default function TaskDetail() {
     if (denied) return; // 403 已经定论，别再每 5 秒锤一次
     reload();
   }, [reload, denied]);
+
+  const redispatch = async (task: any) => {
+    if (redispatching) return;
+    const ok = await confirm({
+      title: t("taskDetail.redispatchConfirmTitle"),
+      description: t("taskDetail.redispatchConfirmDesc"),
+      confirmText: t("taskDetail.redispatch"),
+      danger: true,
+    });
+    if (!ok) return;
+    setRedispatching(true);
+    try {
+      await api(`/api/dev-tasks/${task.id}/dispatch`, { method: "POST" });
+      toast.success(t("taskDetail.redispatchDone"));
+      await reload();
+    } catch (e: any) {
+      toast.error(t("common.actionFailed"), e?.message || String(e));
+    } finally {
+      setRedispatching(false);
+    }
+  };
   usePolling(reload, 5000, { enabled: !denied });
 
   const loadEvents = useCallback(async () => {
@@ -313,6 +338,10 @@ export default function TaskDetail() {
   const { task, requirement: req, final_doc, final_plan } = d;
   const st = STATUS[task.status];
   const live = LIVE_STATUSES.includes(task.status);
+  const meId = Number(localStorage.getItem("vega_me"));
+  const canRedispatch =
+    (task.status === "pending" || task.status === "failed") &&
+    (task.creator_id === meId || isAdmin());
 
   // 会话当前是否活跃：任务进行中，且该泳道的末事件正是全局末事件（同一对象引用）
   const lastEvt = events[events.length - 1];
@@ -366,6 +395,18 @@ export default function TaskDetail() {
             <span className="mono">MR !{task.mr_iid}</span>
           ) : null}
           <Link to={`/reqs/${req.id}`}>{t("taskDetail.requirement")}</Link>
+          {canRedispatch && (
+            <Button
+              size="sm"
+              variant="outline"
+              className="rounded-lg"
+              disabled={redispatching}
+              onClick={() => void redispatch(task)}
+            >
+              <RotateCcw className="size-3.5" />
+              {t("taskDetail.redispatch")}
+            </Button>
+          )}
         </div>
         <div className="td-meta">
           {task.branch && <span className="mono">{t("taskDetail.branch", { branch: task.branch })}</span>}

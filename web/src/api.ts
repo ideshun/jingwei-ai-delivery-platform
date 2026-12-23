@@ -154,6 +154,55 @@ export async function api<T = any>(path: string, opts: ApiOptions = {}): Promise
   }
 }
 
+/** 带鉴权的文件下载：fetch 成 blob 后触发浏览器保存，避免裸链接丢 Authorization。 */
+export async function downloadApiFile(path: string, fallbackName: string): Promise<void> {
+  const headers: Record<string, string> = {};
+  if (token.get()) headers["Authorization"] = `Bearer ${token.get()}`;
+  let r: Response;
+  try {
+    r = await fetch(path, { headers });
+  } catch {
+    throw new ApiError(0, i18n.t("common.networkError"), "network");
+  }
+  if (r.status === 401) {
+    token.clear();
+    goLogin();
+    throw new ApiError(401, i18n.t("errors.notLoggedIn"), "http");
+  }
+  if (!r.ok) {
+    let msg = `HTTP ${r.status}`;
+    try {
+      const d = await r.json();
+      msg = detailText(d?.detail) || detailText(d?.message) || msg;
+    } catch {
+      /* 非 JSON 错误体 */
+    }
+    throw new ApiError(r.status, msg, "http");
+  }
+  const blob = await r.blob();
+  let filename = fallbackName;
+  const cd = r.headers.get("content-disposition") || "";
+  const utf = cd.match(/filename\*=UTF-8''([^;]+)/i);
+  const plain = cd.match(/filename="?([^";]+)"?/i);
+  if (utf?.[1]) {
+    try {
+      filename = decodeURIComponent(utf[1]);
+    } catch {
+      /* 保留 fallback */
+    }
+  } else if (plain?.[1]) {
+    filename = plain[1];
+  }
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement("a");
+  a.href = url;
+  a.download = filename;
+  document.body.appendChild(a);
+  a.click();
+  a.remove();
+  window.setTimeout(() => URL.revokeObjectURL(url), 0);
+}
+
 export const isAdmin = () => localStorage.getItem("vega_admin") === "1";
 
 export async function login(username: string, password: string) {

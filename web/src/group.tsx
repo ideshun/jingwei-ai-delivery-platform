@@ -44,6 +44,14 @@ export function effectiveTeam(
     null
   );
 }
+/** 壳层各资源的加载状态：失败态按资源区分，成功后各自清除 */
+export type ShellLoadStatus = "loading" | "ok" | "error";
+export interface ShellLoadState {
+  projects: ShellLoadStatus;
+  groups: ShellLoadStatus;
+  systems: ShellLoadStatus;
+}
+
 interface GroupCtx {
   projects: Project[];
   projectId: number | null;
@@ -52,9 +60,11 @@ interface GroupCtx {
   groupId: number | null;
   setGroupId: (id: number | null) => void;
   systems: ScopeSystem[];
+  /** 壳层项目/研发组/系统各自的加载状态 */
+  loadStatus: ShellLoadState;
   refreshSystems: () => Promise<void>;
-  /** 页面自身刷新成功后清除右下角加载失败提示 */
-  clearLoadFailed: () => void;
+  /** 重试当前处于失败态的壳层资源（全局失败提示与页面重试共用） */
+  retryFailed: () => Promise<void>;
 }
 
 const KEY_PROJECT = "vega_project";
@@ -73,8 +83,9 @@ const Ctx = createContext<GroupCtx>({
   groupId: null,
   setGroupId: () => {},
   systems: [],
+  loadStatus: { projects: "ok", groups: "ok", systems: "ok" },
   refreshSystems: async () => {},
-  clearLoadFailed: () => {},
+  retryFailed: async () => {},
 });
 
 export function GroupProvider({ children }: { children: ReactNode }) {
@@ -87,37 +98,59 @@ export function GroupProvider({ children }: { children: ReactNode }) {
   const [groupId, setGroupIdState] = useState<number | null>(() => readId(KEY));
   // Requirements 新建弹窗要按研发组选系统，列表页不再用系统维度筛选
   const [systems, setSystems] = useState<ScopeSystem[]>([]);
-  const [loadFailed, setLoadFailed] = useState(false);
+  const [loadStatus, setLoadStatus] = useState<ShellLoadState>({
+    projects: "loading",
+    groups: "loading",
+    systems: "loading",
+  });
 
-  const refreshSystems = useCallback(
-    () =>
-      api<ScopeSystem[]>("/api/systems").then(
-        (xs) => {
-          setSystems(xs);
-          setLoadFailed(false);
-        },
-        () => setLoadFailed(true),
-      ),
-    []
-  );
+  const refreshProjects = useCallback(async () => {
+    setLoadStatus((s) => ({ ...s, projects: s.projects === "ok" ? s.projects : "loading" }));
+    try {
+      const ps = await api<Project[]>("/api/projects");
+      setProjects(ps);
+      setProjectsLoaded(true);
+      setLoadStatus((s) => ({ ...s, projects: "ok" }));
+    } catch {
+      setLoadStatus((s) => ({ ...s, projects: "error" }));
+    }
+  }, []);
 
-  const clearLoadFailed = useCallback(() => setLoadFailed(false), []);
+  const refreshGroups = useCallback(async () => {
+    setLoadStatus((s) => ({ ...s, groups: s.groups === "ok" ? s.groups : "loading" }));
+    try {
+      const gs = await api<Group[]>("/api/groups");
+      setGroups(gs);
+      setGroupsLoaded(true);
+      setLoadStatus((s) => ({ ...s, groups: "ok" }));
+    } catch {
+      setLoadStatus((s) => ({ ...s, groups: "error" }));
+    }
+  }, []);
+
+  const refreshSystems = useCallback(async () => {
+    setLoadStatus((s) => ({ ...s, systems: s.systems === "ok" ? s.systems : "loading" }));
+    try {
+      const xs = await api<ScopeSystem[]>("/api/systems");
+      setSystems(xs);
+      setLoadStatus((s) => ({ ...s, systems: "ok" }));
+    } catch {
+      setLoadStatus((s) => ({ ...s, systems: "error" }));
+    }
+  }, []);
 
   const loadAll = useCallback(async () => {
-    setLoadFailed(false);
-    const results = await Promise.allSettled([
-      api<Project[]>("/api/projects").then((ps) => {
-        setProjects(ps);
-        setProjectsLoaded(true);
-      }),
-      api<Group[]>("/api/groups").then((gs) => {
-        setGroups(gs);
-        setGroupsLoaded(true);
-      }),
-      refreshSystems(),
-    ]);
-    if (results.some((r) => r.status === "rejected")) setLoadFailed(true);
-  }, [refreshSystems]);
+    await Promise.all([refreshProjects(), refreshGroups(), refreshSystems()]);
+  }, [refreshProjects, refreshGroups, refreshSystems]);
+
+  // 只重试失败资源；已成功的资源不重复请求
+  const retryFailed = useCallback(async () => {
+    const jobs: Promise<void>[] = [];
+    if (loadStatus.projects === "error") jobs.push(refreshProjects());
+    if (loadStatus.groups === "error") jobs.push(refreshGroups());
+    if (loadStatus.systems === "error") jobs.push(refreshSystems());
+    await Promise.all(jobs);
+  }, [loadStatus, refreshProjects, refreshGroups, refreshSystems]);
 
   useEffect(() => {
     void loadAll();
@@ -166,16 +199,17 @@ export function GroupProvider({ children }: { children: ReactNode }) {
         else localStorage.removeItem(KEY);
       },
       systems,
+      loadStatus,
       refreshSystems,
-      clearLoadFailed,
+      retryFailed,
     }),
-    [projects, projectId, groups, groupId, systems, refreshSystems, clearLoadFailed]
+    [projects, projectId, groups, groupId, systems, loadStatus, refreshSystems, retryFailed]
   );
 
   return (
     <Ctx.Provider value={value}>
       {children}
-      {loadFailed ? (
+      {Object.values(loadStatus).includes("error") ? (
         <div
           role="alert"
           className="fixed bottom-14 right-3 z-[80] flex items-center gap-2 rounded-lg border border-danger/30 bg-card px-3 py-2 text-xs text-danger shadow-lg"
@@ -183,7 +217,7 @@ export function GroupProvider({ children }: { children: ReactNode }) {
           <span>{t("common.loadFailed")}</span>
           <button
             type="button"
-            onClick={() => void loadAll()}
+            onClick={() => void retryFailed()}
             className="rounded-md border border-danger/30 px-2 py-0.5 text-danger transition-colors hover:bg-danger/10"
           >
             {t("common.retry")}

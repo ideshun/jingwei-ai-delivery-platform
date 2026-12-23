@@ -142,10 +142,12 @@ const POSITION_CLASS: Record<ToastPosition, string> = {
 let idSeed = 0;
 
 function createToast(input: ToastInput, defaultDuration: number): AnimatedToast {
+  // 错误提示默认常驻，必须手动关闭，避免关键报错几秒后消失
+  const duration = input.duration ?? (input.status === "error" ? 0 : defaultDuration);
   return {
-    duration: defaultDuration,
     dismissible: true,
     ...input,
+    duration,
     id: input.id ?? `toast-${Date.now()}-${idSeed++}`,
     createdAt: Date.now(),
   };
@@ -295,7 +297,7 @@ export function AnimatedToastStack({
       className={cn(
         "pointer-events-none flex w-[calc(100vw-2rem)] max-w-sm gap-2",
         isBottom ? "flex-col-reverse" : "flex-col",
-        resolvedPlacement === "fixed" && "fixed z-[90]",
+        resolvedPlacement === "fixed" && "fixed z-[110]",
         resolvedPlacement === "absolute" && "absolute z-20",
         resolvedPlacement !== "static" && POSITION_CLASS[position],
         classNames?.root,
@@ -354,6 +356,8 @@ const ToastItem = memo(function ToastItem({
   return (
     <motion.li
       layout
+      role={status === "error" ? "alert" : undefined}
+      aria-live={status === "error" ? "assertive" : undefined}
       initial={
         reduce
           ? { opacity: 0 }
@@ -469,7 +473,8 @@ const ToastItem = memo(function ToastItem({
                   {toast.description ? (
                     <p
                       className={cn(
-                        "mt-0.5 line-clamp-2 text-xs leading-4 text-muted-foreground",
+                        "mt-0.5 break-words text-xs leading-4 text-muted-foreground",
+                        status !== "error" && "line-clamp-2",
                         classNames?.description,
                       )}
                     >

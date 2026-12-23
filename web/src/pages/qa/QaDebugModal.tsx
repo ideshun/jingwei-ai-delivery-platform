@@ -189,7 +189,10 @@ export default function QaDebugModal({
           timer = window.setTimeout(() => void poll(), 1000);
         }
       } catch (e: any) {
-        if (!cancelled) setStatusError(e?.message || String(e));
+        if (cancelled) return;
+        setStatusError(e?.message || String(e));
+        // 网络抖动/临时错误不能让会话状态轮询永久停摆；下一拍自动重试
+        timer = window.setTimeout(() => void poll(), 1000);
       }
     };
     void poll();

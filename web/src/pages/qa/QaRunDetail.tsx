@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useState } from "react";
 import { Link, useNavigate, useParams, useSearchParams } from "react-router-dom";
 import { useTranslation } from "react-i18next";
 import { ArrowLeft, FileBarChart, RotateCcw, Sparkles, Square } from "lucide-react";
@@ -25,7 +25,6 @@ import {
   Toolbar,
   fmtDur,
   fmtWhen,
-  usePolling,
   useQaData,
 } from "./kit";
 
@@ -53,22 +52,24 @@ export default function QaRunDetail() {
   const run = useQaData<RunDetail | null>(
     () => qa<RunDetail>(`/api/runs/${runId}`),
     [runId],
-    { initial: null },
+    {
+      initial: null,
+      pollMs: 3000,
+      // 首屏失败也继续轮询以便自恢复；到终态即停
+      pollWhen: (data) => !data || !FINAL.has(data.status),
+    },
   );
   const r = run.data;
   const active = !!r && !FINAL.has(r.status);
-  const tick = usePolling(active, 3000);
 
   const cases = useQaData<QaRunCase[]>(
     () => qa<QaRunCase[]>(`/api/runs/${runId}/cases`),
-    [runId, tick],
-    { initial: [] as QaRunCase[] },
+    [runId],
+    {
+      initial: [] as QaRunCase[],
+      pollMs: active ? 3000 : undefined,
+    },
   );
-  useEffect(() => {
-    if (tick === 0) return;
-    run.reload();
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [tick]);
 
   const cancel = async () => {
     const ok = await confirm({ title: t("qa.runDetail.cancelConfirm"), danger: true });
@@ -106,7 +107,7 @@ export default function QaRunDetail() {
         `/api/runs/${runId}/rerun-failed`,
         { method: "POST", body: JSON.stringify({}) },
       );
-      toast.success(t("qa.exec.rerunStarted"));
+      toast.success(t("qa.exec.rerunStarted", { n: res?.case_count ?? 0 }));
       if (res?.batch_id) nav(`/qa/executions/${res.batch_id}`);
       else run.reload();
     } catch (e: any) {

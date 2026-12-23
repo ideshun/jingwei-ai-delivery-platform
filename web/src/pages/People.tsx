@@ -129,7 +129,7 @@ export default function People() {
       setAccToken("");
       await loadAccounts(editing.id);
     } catch (e: any) {
-      toast.error(e.message);
+      toast.error(t("common.saveFailed"), e.message);
     } finally {
       setAccBusy(false);
     }
@@ -143,7 +143,7 @@ export default function People() {
       });
       await loadAccounts(editing.id);
     } catch (e: any) {
-      toast.error(e.message);
+      toast.error(t("common.deleteFailed"), e.message);
     }
   };
 
@@ -228,7 +228,7 @@ export default function People() {
         window.dispatchEvent(new Event("vega-me-updated"));
       load();
     } catch (e: any) {
-      toast.error(e.message);
+      toast.error(t("common.saveFailed"), e.message);
     } finally {
       setSaving(false);
     }
@@ -245,7 +245,7 @@ export default function People() {
       await api(`/api/people/${row.id}`, { method: "DELETE" });
       load();
     } catch (e: any) {
-      toast.error(e.message);
+      toast.error(t("common.deleteFailed"), e.message);
     }
   };
 

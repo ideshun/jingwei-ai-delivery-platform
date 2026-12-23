@@ -11,6 +11,7 @@ import {
   Save,
   Send,
   Sparkles,
+  Square,
   Trash2,
   User,
   XCircle,
@@ -57,6 +58,16 @@ const fieldCls =
   "w-full rounded-lg border border-border bg-background px-3 py-2 text-[13px] text-foreground outline-none transition-colors placeholder:text-muted-foreground/70 focus:border-primary/60 focus:ring-2 focus:ring-primary/10";
 
 const labelCls = "mb-1.5 block text-[12px] font-medium text-muted-foreground";
+
+function draftMetaKey(cid: string | undefined, fid: string | undefined) {
+  let who = "anon";
+  try {
+    who = localStorage.getItem("vega_me") || "anon";
+  } catch {
+    /* localStorage 不可用时退化为匿名键 */
+  }
+  return `qa_case_draft_meta:${who}:${cid ? `case:${cid}` : `feature:${fid || ""}`}`;
+}
 
 /**
  * AI 用例草稿页：独立页面，同时承载「AI 生成用例」和「AI 修改用例」。
@@ -107,6 +118,7 @@ export default function QaCaseDraft() {
 
   const chatRef = useRef<HTMLDivElement>(null);
   const aliveRef = useRef(true);
+  const streamRef = useRef<AbortController | null>(null);
 
   /* ------------------------------------------------------------ 初始化加载 */
   useEffect(() => {
@@ -223,6 +235,20 @@ export default function QaCaseDraft() {
             /* 功能列表只是切换入口 */
           }
         }
+        // 草稿元数据（名称/优先级/描述）落在本地；后端草稿 schema 暂只存对话与 YAML
+        try {
+          const raw = localStorage.getItem(draftMetaKey(cid, fid));
+          if (raw) {
+            const meta = JSON.parse(raw);
+            if (meta && typeof meta === "object") {
+              if (typeof meta.name === "string") setName(meta.name);
+              if (typeof meta.priority === "string") setPriority(meta.priority);
+              if (typeof meta.description === "string") setDescription(meta.description);
+            }
+          }
+        } catch {
+          /* 草稿元数据损坏则忽略 */
+        }
         if (aliveRef.current) setHydrated(true);
       } catch (e: any) {
         if (aliveRef.current) setError(e?.message || String(e));
@@ -243,6 +269,14 @@ export default function QaCaseDraft() {
     const timer = window.setTimeout(async () => {
       const path = cid ? `/api/cases/${cid}/ai-draft` : `/api/features/${featureId}/ai-draft`;
       try {
+        localStorage.setItem(
+          draftMetaKey(cid, fid),
+          JSON.stringify({ name, priority, description }),
+        );
+      } catch {
+        /* localStorage 不可用时只依赖后端对话草稿 */
+      }
+      try {
         await qa(path, {
           method: "PUT",
           body: JSON.stringify({ messages, yaml, input }),
@@ -253,7 +287,7 @@ export default function QaCaseDraft() {
       }
     }, 800);
     return () => window.clearTimeout(timer);
-  }, [messages, yaml, input, hydrated, featureId, cid]);
+  }, [messages, yaml, input, name, priority, description, hydrated, featureId, cid, fid]);
 
   /* ------------------------------------------------------------ YAML 自动校验 */
   useEffect(() => {
@@ -300,6 +334,8 @@ export default function QaCaseDraft() {
       setMessages([...history, { role: "assistant", content: "" }]);
       setInput("");
       setBusy(true);
+      const ac = new AbortController();
+      streamRef.current = ac;
       try {
         await qaStream(
           `/api/features/${featureId}/ai/case-draft/stream`,
@@ -344,16 +380,35 @@ export default function QaCaseDraft() {
               });
             }
           },
+          { signal: ac.signal },
         );
       } catch (e: any) {
-        toast.error(e?.message || String(e));
-        setMessages((msgs) => msgs.slice(0, -1));
+        if (ac.signal.aborted) {
+          toast.info(t("qa.case.aiStopped"));
+          setMessages((msgs) => {
+            if (!msgs.length) return msgs;
+            const last = msgs[msgs.length - 1];
+            return last.role === "assistant" && !last.content ? msgs.slice(0, -1) : msgs;
+          });
+        } else {
+          toast.error(e?.message || String(e));
+          setMessages((msgs) => msgs.slice(0, -1));
+        }
       } finally {
+        if (streamRef.current === ac) streamRef.current = null;
         setBusy(false);
       }
     },
     [input, busy, featureId, modelReady, mode, yaml, messages, t],
   );
+
+  // 离开草稿页（含切换到其他功能/用例路由）时中止仍在进行的流式生成
+  useEffect(() => {
+    return () => {
+      streamRef.current?.abort();
+      streamRef.current = null;
+    };
+  }, [cid, fid]);
 
   const clearChat = async () => {
     const ok = await confirm({
@@ -397,6 +452,11 @@ export default function QaCaseDraft() {
           }),
         });
         toast.success(t("qa.common.saved"));
+        try {
+          localStorage.removeItem(draftMetaKey(cid, fid));
+        } catch {
+          /* ignore */
+        }
         nav(`/qa/cases/${cid}/edit`, { replace: true });
       } else {
         const created = await qa<QaCase>(`/api/features/${featureId}/cases`, {
@@ -404,6 +464,11 @@ export default function QaCaseDraft() {
           body: JSON.stringify({ ...body, change_source: "ai" }),
         });
         toast.success(t("qa.caseEditor.created"));
+        try {
+          localStorage.removeItem(draftMetaKey(cid, fid));
+        } catch {
+          /* ignore */
+        }
         nav(`/qa/cases/${created.id}/edit`, { replace: true });
       }
     } catch (e: any) {
@@ -683,6 +748,17 @@ export default function QaCaseDraft() {
                   >
                     {t("qa.case.aiContinue")}
                   </button>
+                )}
+                {busy && (
+                  <Button
+                    size="sm"
+                    variant="outline"
+                    className="rounded-lg"
+                    onClick={() => streamRef.current?.abort()}
+                  >
+                    <Square className="size-3.5" />
+                    {t("qa.case.aiStop")}
+                  </Button>
                 )}
                 <Button
                   size="sm"

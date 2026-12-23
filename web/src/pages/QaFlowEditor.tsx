@@ -57,6 +57,8 @@ import {
   MultiSelectValue,
 } from "../components/motion/multi-select";
 import { cn } from "@/lib/utils";
+import { isDeepEqual } from "../lib/dirty";
+import { useUnsavedGuard } from "../hooks/useUnsavedGuard";
 
 const OPS: { value: QaFlowConditionOp; label: string }[] = [
   { value: "eq", label: "=" },
@@ -104,6 +106,18 @@ export default function QaFlowEditor() {
   const [versionsOpen, setVersionsOpen] = useState(false);
   const [versions, setVersions] = useState<QaFlowVersion[]>([]);
   const [versionsLoading, setVersionsLoading] = useState(false);
+  const [baseline, setBaseline] = useState({
+    name: "",
+    description: "",
+    nodes: [] as QaFlowNodeView[],
+    edges: [] as QaFlowEdge[],
+  });
+  const snapshot = useMemo(
+    () => ({ name, description, nodes, edges }),
+    [name, description, nodes, edges],
+  );
+  const dirty = !loading && !isDeepEqual(snapshot, baseline);
+  const { allowNext } = useUnsavedGuard(dirty);
 
   const activeProjectId = flowProjectId ?? projectId ?? null;
   const project = projects.find((item) => item.id === activeProjectId);
@@ -119,20 +133,25 @@ export default function QaFlowEditor() {
         setDescription(detail.description ?? "");
         setVersion(detail.current_version_no);
         setFlowProjectId(Number(detail.project_id));
-        setNodes(
-          detail.nodes.map((node) => ({
-            case_id: node.case_id,
-            name: node.name,
-            feature_id: node.feature_id,
-            feature_name: node.feature_name,
-            priority: node.priority,
-            x: node.x,
-            y: node.y,
-            condition: node.condition,
-            repeat_count: node.repeat_count,
-          })),
-        );
+        const mappedNodes = detail.nodes.map((node) => ({
+          case_id: node.case_id,
+          name: node.name,
+          feature_id: node.feature_id,
+          feature_name: node.feature_name,
+          priority: node.priority,
+          x: node.x,
+          y: node.y,
+          condition: node.condition,
+          repeat_count: node.repeat_count,
+        }));
+        setNodes(mappedNodes);
         setEdges(detail.edges);
+        setBaseline({
+          name: detail.name,
+          description: detail.description ?? "",
+          nodes: mappedNodes,
+          edges: detail.edges,
+        });
       })
       .catch((error: any) => toast.error(error.message))
       .finally(() => alive && setLoading(false));
@@ -198,11 +217,19 @@ export default function QaFlowEditor() {
     }
     setSaving(true);
     try {
+      const input = buildInput();
       const summary = isNew
-        ? await createQaFlow(activeProjectId as number, buildInput())
-        : await updateQaFlow(fid, buildInput());
+        ? await createQaFlow(activeProjectId as number, input)
+        : await updateQaFlow(fid, input);
       toast.success(t("qa.flows.saved"));
+      setBaseline({
+        name: input.name,
+        description: input.description ?? "",
+        nodes,
+        edges,
+      });
       if (isNew) {
+        allowNext();
         navigate(`/qa/flows/${summary.id}`, { replace: true });
       } else {
         setVersion(summary.current_version_no);
@@ -226,6 +253,7 @@ export default function QaFlowEditor() {
       const batchId = result.batches[0]?.batch_id;
       if (batchId) {
         toast.success(t("qa.flows.started"));
+        allowNext();
         navigate(`/qa/executions/${batchId}`);
       } else {
         toast.info(t("qa.flows.startedNoBatch"));
@@ -265,21 +293,26 @@ export default function QaFlowEditor() {
       toast.success(t("qa.flows.rolledBack", { n: versionNo }));
       setVersionsOpen(false);
       const detail = await getQaFlow(fid);
-      setNodes(
-        detail.nodes.map((node) => ({
-          case_id: node.case_id,
-          name: node.name,
-          feature_id: node.feature_id,
-          feature_name: node.feature_name,
-          priority: node.priority,
-          x: node.x,
-          y: node.y,
-          condition: node.condition,
-          repeat_count: node.repeat_count,
-        })),
-      );
+      const mappedNodes = detail.nodes.map((node) => ({
+        case_id: node.case_id,
+        name: node.name,
+        feature_id: node.feature_id,
+        feature_name: node.feature_name,
+        priority: node.priority,
+        x: node.x,
+        y: node.y,
+        condition: node.condition,
+        repeat_count: node.repeat_count,
+      }));
+      setNodes(mappedNodes);
       setEdges(detail.edges);
       setVersion(detail.current_version_no);
+      setBaseline({
+        name: detail.name,
+        description: detail.description ?? "",
+        nodes: mappedNodes,
+        edges: detail.edges,
+      });
     } catch (error: any) {
       toast.error(error.message);
     }
