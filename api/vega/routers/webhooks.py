@@ -5,7 +5,8 @@
 - Push Hook → 只落库，不播报（提交统计由定时任务扫描）
 - Merge Request Hook → update（新推送）若命中项目 audit_prefixes → 入队 AI 初审；
   merge / close 动作当场收尾任务并播报（13.12 有时不发 merge，merge_poll 轮询兜底）
-- Pipeline Hook → success 静默；failed → 后台 LLM 根因分析 → @提交人
+- Pipeline Hook → success 静默；若 builds 中有成功的 Deploy 阶段 job 则落 deploy_event；
+  failed → 后台 LLM 根因分析 → @提交人
 - Deployment Hook → success 落 deploy_event（去重）→ 后台匹配待测需求并触发 QA 测试
 """
 
@@ -366,6 +367,46 @@ async def _on_pipeline(
     if status == "success":
         # 成功静默（设计要求），只更新关联任务状态
         await _mark_task_cicd_ok(db, attrs.get("ref"))
+        # 部分共享 CI 模板不声明 environment，GitLab 不发 Deployment Hook；
+        # 用自己的 Deploy 阶段 job 成功作为部署信号（与 Deployment Hook 共用去重）。
+        signal = _pipeline_deploy_signal(payload)
+        if signal and project:
+            environment, ref, sha, build = signal
+            deploy_payload = {
+                "source": "pipeline_hook",
+                "pipeline": {
+                    "id": attrs.get("id"),
+                    "ref": ref,
+                    "sha": sha,
+                    "status": status,
+                },
+                "build": {
+                    "id": build.get("id"),
+                    "name": build.get("name"),
+                    "stage": build.get("stage"),
+                    "status": build.get("status"),
+                    "environment": build.get("environment"),
+                    "web_url": build.get("web_url"),
+                },
+            }
+            try:
+                event_id = await _store_deploy_event(
+                    db, project, environment, ref, sha, deploy_payload
+                )
+            except IntegrityError:
+                await db.rollback()
+                return
+            if event_id is not None:
+                async def _run_deploy() -> None:
+                    from ..deploy import handle_deploy_event
+
+                    async with sessionmaker()() as s:
+                        try:
+                            await handle_deploy_event(s, event_id)
+                        except Exception:  # noqa: BLE001 失败时 handled_at 留空，兜底轮询会重试
+                            log.exception("deploy event handling failed: %s", event_id)
+
+                background.add_task(_run_deploy)
         return
     if status != "failed" or not project:
         return
@@ -381,6 +422,42 @@ async def _on_pipeline(
                 await s.commit()
 
     background.add_task(_run)
+
+
+def _env_name(value: object) -> str:
+    """GitLab environment 字段兼容字符串与 {\"name\": ...} 两种形态。"""
+    if isinstance(value, dict):
+        value = value.get("name")
+    return str(value or "").strip()
+
+
+def _pipeline_deploy_signal(payload: dict) -> tuple[str, str, str, dict] | None:
+    """Pipeline Hook 里存在成功的 Deploy 阶段 job 时返回 (environment, ref, sha, build)。
+
+    Deploy job 未声明 environment 时以 pipeline ref（去掉 refs/heads/）作为环境名，
+    这样 deploy_env_map 可按分支名（如 nightly）配置映射。
+    """
+    attrs = payload.get("object_attributes") or {}
+    if attrs.get("status") != "success":
+        return None
+    build = next(
+        (
+            b
+            for b in (payload.get("builds") or [])
+            if isinstance(b, dict)
+            and str(b.get("stage") or "").strip().lower() == "deploy"
+            and b.get("status") == "success"
+        ),
+        None,
+    )
+    if not build:
+        return None
+    sha = str(attrs.get("sha") or "").strip()
+    ref = str(attrs.get("ref") or "").strip().removeprefix("refs/heads/")
+    if not sha or not ref:
+        return None
+    environment = _env_name(build.get("environment")) or _env_name(payload.get("environment")) or ref
+    return environment, ref, sha, build
 
 
 _COMMIT_URL_SHA = re.compile(r"/commit/([0-9a-fA-F]{7,40})(?=[/?#]|$)")
