@@ -1,9 +1,11 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { useNavigate } from "react-router-dom";
-import { AlertCircle, Plus, Search } from "lucide-react";
+import { AlertCircle, Clock, FileText, MoreHorizontal, Pencil, PlayCircle, Plus, Search, Trash2 } from "lucide-react";
 import { useTranslation } from "react-i18next";
 import { api, isAdmin } from "../api";
 import ErrorState from "../ui/ErrorState";
+import InlineError from "../ui/InlineError";
+import EmptyState from "../ui/EmptyState";
 import { qa } from "../qa";
 import { useGroup } from "../group";
 import AmSelect from "../components/AmSelect";
@@ -24,6 +26,7 @@ import {
 } from "../components/motion/center-morph-modal";
 import { Input } from "../components/motion/input";
 import EgmReportsDrawer from "../components/EgmReportsDrawer";
+import { TableMenu, type TableMenuItem } from "../components/motion/table/table-menu";
 import {
   MultiSelect,
   MultiSelectContent,
@@ -89,12 +92,19 @@ const empty = {
   audit_prefixes: "",
   auto_approve_prefixes: "",
   deploy_refs: "",
-  deploy_env_map: [] as { gitlab: string; qa: string }[],
+  deploy_env_map: [] as { uid: string; gitlab: string; qa: string }[],
   auto_deploy: true,
   am_team_id: "",
   am_agent_id: "",
   run_egm_bootstrap: false,
 };
+
+let deployRowSeq = 0;
+const newDeployRow = (gitlab = "", qa = "") => ({
+  uid: `deploy-${Date.now()}-${deployRowSeq++}`,
+  gitlab,
+  qa,
+});
 
 /** 逗号/分号分隔的分支名列表；空串 = 未配置（回退 mr_target_branch） */
 const listToDb = (s: string | null | undefined) =>
@@ -129,12 +139,16 @@ export default function Systems() {
   const [qaCounts, setQaCounts] = useState<
     Record<string, { features: number; cases: number }>
   >({});
+  const [qaCountsError, setQaCountsError] = useState<string | null>(null);
+  const [countsTick, setCountsTick] = useState(0);
+  const [envOptsError, setEnvOptsError] = useState<string | null>(null);
   const form = useForm(empty);
   const [peopleLoading, setPeopleLoading] = useState(true);
   const [peopleError, setPeopleError] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
   // 保存失败时在弹窗内展示，避免只依赖全局 toast（z-index 低于模态框会被遮挡）
   const [saveError, setSaveError] = useState<string | null>(null);
+  const [deleteBlocked, setDeleteBlocked] = useState<Record<number, number>>({});
   // 弹窗分支下拉：按研发组 + GitLab 项目 ID 拉分支与 tag（失败不阻塞手输）
   const [branchRefs, setBranchRefs] = useState<{
     branches: string[];
@@ -218,23 +232,43 @@ export default function Systems() {
     };
   }, [editing, form.values.group_id, form.values.gitlab_project_id, t]);
 
-  // QA 侧统计一次批量取回；QA 不可达时只是不显示数字，不阻塞系统列表
+  // QA 侧统计一次批量取回；QA 不可达时显示降级提示+重试，不阻塞系统列表
   useEffect(() => {
     if (!rows.length) return;
     let alive = true;
+    setQaCountsError(null);
     qa<Record<string, { features: number; cases: number }>>(
       "/api/systems/feature-case-counts",
     )
       .then((counts) => {
         if (alive) setQaCounts(counts || {});
       })
-      .catch(() => {
-        if (alive) setQaCounts({});
+      .catch((e: any) => {
+        if (!alive) return;
+        setQaCounts({});
+        setQaCountsError(e?.message || t("common.loadFailed"));
       });
     return () => {
       alive = false;
     };
-  }, [rows]);
+  }, [rows, countsTick, t]);
+
+  const loadEnvOptions = (p: System) => {
+    if (!p.id) return;
+    setEnvOptsError(null);
+    api<string[]>(`/api/systems/${p.id}/gitlab-environments`)
+      .then(setGlEnvs)
+      .catch((e: any) => {
+        setGlEnvs([]);
+        setEnvOptsError(e?.message || t("common.loadFailed"));
+      });
+    qa<{ name: string }[]>(`/api/systems/${p.id}/environments`)
+      .then((list) => setQaEnvs(list.map((e) => e.name)))
+      .catch((e: any) => {
+        setQaEnvs([]);
+        setEnvOptsError(e?.message || t("common.loadFailed"));
+      });
+  };
 
   // 项目筛选下只允许在该项目的组里建系统
   const formGroups = projectId
@@ -259,7 +293,9 @@ export default function Systems() {
           audit_prefixes: prefixToView(p.audit_prefixes),
           auto_approve_prefixes: prefixToView(p.auto_approve_prefixes),
           deploy_refs: (p.deploy_refs ?? []).join(";"),
-          deploy_env_map: (p.deploy_env_map ?? []).map((m) => ({ ...m })),
+          deploy_env_map: (p.deploy_env_map ?? []).map((m) =>
+            newDeployRow(m.gitlab, m.qa),
+          ),
           auto_deploy: p.auto_deploy ?? true,
           am_team_id: p.am_team_id ?? "",
           am_agent_id: p.am_agent_id ?? "",
@@ -273,15 +309,11 @@ export default function Systems() {
     form.reset(values);
     // 部署映射的下拉选项：GitLab 环境（项目维度）+ QA 环境（项目维度）
     if (p?.id) {
-      api<string[]>(`/api/systems/${p.id}/gitlab-environments`)
-        .then(setGlEnvs)
-        .catch(() => setGlEnvs([]));
-      qa<{ name: string }[]>(`/api/systems/${p.id}/environments`)
-        .then((list) => setQaEnvs(list.map((e) => e.name)))
-        .catch(() => setQaEnvs([]));
+      loadEnvOptions(p);
     } else {
       setGlEnvs([]);
       setQaEnvs([]);
+      setEnvOptsError(null);
     }
   };
 
@@ -304,14 +336,22 @@ export default function Systems() {
       })
     )
       return;
+    const incomplete = form.values.deploy_env_map.some(
+      (m) => Boolean(m.gitlab) !== Boolean(m.qa),
+    );
+    if (incomplete) {
+      setSaveError(t("systems.deployIncomplete"));
+      return;
+    }
     const body = {
       ...form.values,
       dev_base_branch: form.values.dev_base_branch.trim(),
       audit_prefixes: prefixToDb(form.values.audit_prefixes),
       auto_approve_prefixes: prefixToDb(form.values.auto_approve_prefixes),
       deploy_refs: listToDb(form.values.deploy_refs),
-      // 半截映射（没选环境）不提交
-      deploy_env_map: form.values.deploy_env_map.filter((m) => m.gitlab && m.qa),
+      deploy_env_map: form.values.deploy_env_map
+        .filter((m) => m.gitlab && m.qa)
+        .map((m) => ({ gitlab: m.gitlab, qa: m.qa })),
     };
     setSaving(true);
     try {
@@ -370,16 +410,47 @@ export default function Systems() {
       )
     : rows;
 
+  const removeSystem = async (r: System) => {
+    try {
+      const reqs = await api<unknown[]>(`/api/requirements?system_id=${r.id}`);
+      if (reqs.length > 0) {
+        setDeleteBlocked((prev) => ({ ...prev, [r.id]: reqs.length }));
+        toast.error(t("systems.deleteHasRequirements", { n: reqs.length }));
+        return;
+      }
+    } catch (e: any) {
+      toast.error(e.message);
+      return;
+    }
+    const ok = await confirm({
+      title: t("systems.deleteConfirm", { name: r.name }),
+      description: t("systems.deleteDesc"),
+      confirmText: t("common.delete"),
+      danger: true,
+    });
+    if (!ok) return;
+    try {
+      await api(`/api/systems/${r.id}`, { method: "DELETE" });
+      toast.success(t("common.deleted"));
+      void refreshSystems();
+    } catch (e: any) {
+      toast.error(e.message);
+    }
+  };
+
   const columns: DataTableColumn<System>[] = [
     {
       title: t("systems.colSystem"),
       dataIndex: "path",
       width: 160,
+      sortable: true,
       render: (v) => <span className="font-mono text-[12px]">{v}</span>,
     },
     {
       title: t("systems.colGroup"),
       width: 80,
+      sortable: true,
+      sortValue: (r) => gname(r.group_id),
       render: (_, r) => gname(r.group_id),
     },
     {
@@ -399,12 +470,14 @@ export default function Systems() {
       title: "GitLab ID",
       dataIndex: "gitlab_project_id",
       width: 88,
+      sortable: true,
       render: (v) => <span className="font-mono text-[12px]">{v}</span>,
     },
     {
       title: t("systems.colPrefix"),
       dataIndex: "code_prefix",
       width: 84,
+      sortable: true,
       render: (v) => <Badge tone="info">{v}</Badge>,
     },
     {
@@ -469,55 +542,56 @@ export default function Systems() {
     },
     {
       title: t("common.actions"),
-      width: 124,
-      render: (_, r) => (
-        <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
-          <button
-            type="button"
-            className={linkClass}
-            onClick={() => nav(`/systems/${r.id}/qa`)}
-          >
-            {t("qa.entry")}
-          </button>
-          <button
-            type="button"
-            className={linkClass}
-            onClick={() => nav(`/systems/${r.id}`)}
-          >
-            {t("systemDetail.timeline")}
-          </button>
-          {r.can_edit || isAdmin() ? (
-            <button type="button" className={linkClass} onClick={() => open(r)}>
-              {t("common.edit")}
-            </button>
-          ) : null}
-          <button type="button" className={linkClass} onClick={() => setEgmFor(r)}>
-            {t("systems.egmReports")}
-          </button>
-          {isAdmin() ? (
-            <button
-              type="button"
-              className={dangerLinkClass}
-              onClick={async () => {
-                const ok = await confirm({
-                  title: t("systems.deleteConfirm"),
-                  confirmText: t("common.delete"),
-                  danger: true,
-                });
-                if (!ok) return;
-                try {
-                  await api(`/api/systems/${r.id}`, { method: "DELETE" });
-                  void refreshSystems();
-                } catch (e: any) {
-                  toast.error(e.message);
-                }
-              }}
-            >
-              {t("common.delete")}
-            </button>
-          ) : null}
-        </div>
-      ),
+      width: 72,
+      render: (_, r) => {
+        const items: TableMenuItem[] = [
+          {
+            label: t("qa.entry"),
+            icon: <PlayCircle />,
+            onSelect: () => nav(`/systems/${r.id}/qa`),
+          },
+          {
+            label: t("systemDetail.timeline"),
+            icon: <Clock />,
+            onSelect: () => nav(`/systems/${r.id}`),
+          },
+          ...(r.can_edit || isAdmin()
+            ? [
+                {
+                  label: t("common.edit"),
+                  icon: <Pencil />,
+                  onSelect: () => open(r),
+                },
+              ]
+            : []),
+          {
+            label: t("systems.egmReports"),
+            icon: <FileText />,
+            onSelect: () => setEgmFor(r),
+          },
+          ...(isAdmin()
+            ? [
+                {
+                  label: deleteBlocked[r.id]
+                    ? t("systems.deleteBlocked", { n: deleteBlocked[r.id] })
+                    : t("common.delete"),
+                  icon: <Trash2 />,
+                  destructive: true,
+                  disabled: !!deleteBlocked[r.id],
+                  onSelect: () => void removeSystem(r),
+                },
+              ]
+            : []),
+        ];
+        return (
+          <TableMenu
+            ariaLabel={t("common.more")}
+            trigger={<MoreHorizontal className="size-4" />}
+            triggerClassName="inline-flex size-7 items-center justify-center rounded-lg text-muted-foreground transition-colors hover:bg-muted hover:text-foreground"
+            items={items}
+          />
+        );
+      },
     },
   ];
 
@@ -543,6 +617,13 @@ export default function Systems() {
         className="mb-3 max-w-sm"
       />
 
+      {qaCountsError ? (
+        <InlineError
+          className="mb-3"
+          message={t("systems.qaCountsFailed", { error: qaCountsError })}
+          onRetry={() => setCountsTick((n) => n + 1)}
+        />
+      ) : null}
       {error ? (
         <ErrorState message={error} onRetry={retry} />
       ) : (
@@ -551,7 +632,25 @@ export default function Systems() {
           dataSource={shown}
           columns={columns}
           loading={loading}
-          emptyText={t("common.noData")}
+          resetPageKey={keyword}
+          emptyText={
+            term ? (
+              <EmptyState title={t("common.noResults")} />
+            ) : (
+              <EmptyState
+                title={t("emptyStates.systems.title")}
+                description={t("emptyStates.systems.description")}
+                action={
+                  isAdmin() ? (
+                    <Button size="sm" className="rounded-lg" onClick={() => open()}>
+                      <Plus className="size-3.5" />
+                      {t("systems.new")}
+                    </Button>
+                  ) : undefined
+                }
+              />
+            )
+          }
         />
       )}
 
@@ -568,7 +667,13 @@ export default function Systems() {
           }
           className="max-w-[760px]"
         >
-          <div className="flex max-h-[85vh] flex-col">
+          <form
+            className="flex max-h-[85vh] flex-col"
+            onSubmit={(e) => {
+              e.preventDefault();
+              void save();
+            }}
+          >
             <h2 className="m-0 px-6 pb-1 pt-5 text-lg font-semibold tracking-[-0.01em] text-foreground">
               {editing?.id ? t("systems.editTitle") : t("systems.createTitle")}
             </h2>
@@ -592,6 +697,7 @@ export default function Systems() {
                 value={form.values.gitlab_project_id}
                 onChange={(v) => form.set("gitlab_project_id", v)}
                 disabled={!!editing?.id}
+                autoFocus={!editing?.id}
                 error={form.errors.gitlab_project_id}
                 classNames={{ field: "rounded-lg" }}
               />
@@ -672,9 +778,11 @@ export default function Systems() {
                 />
               </Field>
               {branchRefsError ? (
-                <p className="m-0 px-1 text-[12px] text-muted-foreground sm:col-span-2">
-                  {t("systems.branchRefsError", { msg: branchRefsError })}
-                </p>
+                <div className="sm:col-span-2">
+                  <InlineError
+                    message={t("systems.branchUnavailable", { msg: branchRefsError })}
+                  />
+                </div>
               ) : null}
 
               <div className="sm:col-span-2">
@@ -695,8 +803,14 @@ export default function Systems() {
                 </div>
                 {editing?.id ? (
                   <div className="mt-3 flex flex-col gap-2">
+                    {envOptsError ? (
+                      <InlineError
+                        message={t("systems.envOptsFailed", { error: envOptsError })}
+                        onRetry={() => loadEnvOptions(editing)}
+                      />
+                    ) : null}
                     {form.values.deploy_env_map.map((m, i) => (
-                      <div key={i} className="flex items-center gap-2">
+                      <div key={m.uid} className="flex items-center gap-2">
                         <div className="flex-1">
                           <SearchSelect
                             value={m.gitlab || null}
@@ -743,7 +857,7 @@ export default function Systems() {
                         onClick={() =>
                           form.set("deploy_env_map", [
                             ...form.values.deploy_env_map,
-                            { gitlab: "", qa: "" },
+                            newDeployRow(),
                           ])
                         }
                       >
@@ -930,20 +1044,20 @@ export default function Systems() {
             ) : null}
             <div className="flex justify-end gap-2 border-t border-border px-6 py-3">
               <CenterMorphModalClose>
-                <Button variant="outline" size="sm" className="rounded-lg">
+                <Button type="button" variant="outline" size="sm" className="rounded-lg">
                   {t("common.cancel")}
                 </Button>
               </CenterMorphModalClose>
               <Button
+                type="submit"
                 size="sm"
                 className="rounded-lg"
-                onClick={save}
-                disabled={saving}
+                disabled={saving || !!branchRefsError}
               >
                 {saving ? t("common.saving") : t("common.save")}
               </Button>
             </div>
-          </div>
+          </form>
         </CenterMorphModalContent>
       </CenterMorphModal>
 

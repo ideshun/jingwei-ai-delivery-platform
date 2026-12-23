@@ -27,6 +27,7 @@ import {
 import { createPortal } from "react-dom";
 import { usePopoverPortalPosition } from "@/components/motion/popover-position";
 import { useDismiss } from "@/lib/hooks/use-dismiss";
+import { focusFirstIn } from "@/lib/hooks/use-focus-trap";
 import {
   type HoverGesture,
   useHoverGesture,
@@ -539,6 +540,16 @@ export function PopoverContent({ children, className }: PopoverContentProps) {
 
   useEffect(() => setPortalReady(true), []);
 
+  // 面板是 role="dialog"：打开后把焦点送进面板首个可聚焦元素；非模态，
+  // 不做全量焦点陷阱（由外部 useFocusTrap 负责模态叠层）。
+  useEffect(() => {
+    if (!open || !portalReady) return;
+    const frame = requestAnimationFrame(() => {
+      focusFirstIn(contentRef.current);
+    });
+    return () => cancelAnimationFrame(frame);
+  }, [open, portalReady, contentRef]);
+
   const geo = useMemo(
     () =>
       buildGeo(
@@ -687,6 +698,7 @@ export function PopoverContent({ children, className }: PopoverContentProps) {
             ref={measureRef}
             id={contentId}
             role="dialog"
+            tabIndex={-1}
             {...hoverHandlers}
             style={{
               position: "absolute",

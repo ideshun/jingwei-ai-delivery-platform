@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Search, X } from "lucide-react";
 import { useTranslation } from "react-i18next";
 import Markdown from "react-markdown";
@@ -12,7 +12,12 @@ import DataTable, { type DataTableColumn } from "../ui/DataTable";
 import Badge, { type BadgeTone } from "../ui/Badge";
 import CopyText from "../ui/CopyText";
 import { toast } from "../ui/toast";
+import { confirm } from "../ui/confirm";
+import InlineError from "../ui/InlineError";
+import EmptyState from "../ui/EmptyState";
+import ErrorState from "../ui/ErrorState";
 import { Button } from "../components/motion/button/index";
+import { fmtTime, timeTitle } from "../lib/time";
 import {
   CenterMorphModal,
   CenterMorphModalContent,
@@ -20,6 +25,7 @@ import {
 import { Input } from "../components/motion/input";
 import { Switch } from "../components/motion/switch";
 import { refreshAmEnabled } from "../am";
+import { useGroup } from "../group";
 import { Drawer } from "../components/motion/drawer";
 import {
   Tabs,
@@ -49,39 +55,53 @@ const FLOW: Record<string, [BadgeTone, MsgKey]> = {
 };
 
 /** 分页表格的公共拉取：三个日志 Tab 结构一致，抽一个 hook 少写三遍。
- *  q 变化回到第一页重新拉（服务端过滤）。 */
-function usePaged<T>(url: string, q: string) {
+ *  过滤（q / 研发组）变化时页状态回到第 1 页并只发一次请求；alive + 序号守卫丢弃过期响应。 */
+function usePaged<T>(url: string, q: string, groupId?: number | null) {
+  const { t } = useTranslation();
   const [data, setData] = useState<Paged<T>>({ items: [], total: 0 });
-  const [page, setPage] = useState(1);
-  const [loading, setLoading] = useState(false);
-  const load = useCallback(
-    async (p: number) => {
-      setLoading(true);
-      try {
-        const qs = new URLSearchParams({
-          page: String(p),
-          page_size: String(PAGE_SIZE),
-        });
-        if (q) qs.set("q", q);
-        setData(await api<Paged<T>>(`${url}?${qs}`));
-      } catch (e: any) {
-        toast.error(e.message);
-      } finally {
-        setLoading(false);
-      }
-    },
-    [url, q],
+  const filterKey = `${url}\u0000${q}\u0000${groupId ?? ""}`;
+  const [pageState, setPageState] = useState({ key: filterKey, page: 1 });
+  const page = pageState.key === filterKey ? pageState.page : 1;
+  const setPage = useCallback(
+    (next: number) => setPageState({ key: filterKey, page: next }),
+    [filterKey],
   );
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState<string | null>(null);
+  const [reloadTick, setReloadTick] = useState(0);
+  const seqRef = useRef(0);
   useEffect(() => {
-    setPage(1);
-  }, [q]);
-  useEffect(() => {
-    load(page);
-  }, [page, load]);
-  return { data, page, setPage, loading };
+    let alive = true;
+    const seq = ++seqRef.current;
+    setLoading(true);
+    setError(null);
+    const qs = new URLSearchParams({
+      page: String(page),
+      page_size: String(PAGE_SIZE),
+    });
+    if (q) qs.set("q", q);
+    if (groupId) qs.set("group_id", String(groupId));
+    api<Paged<T>>(`${url}?${qs}`)
+      .then((res) => {
+        if (!alive || seq !== seqRef.current) return;
+        setData(res);
+      })
+      .catch((e: any) => {
+        if (!alive || seq !== seqRef.current) return;
+        setError(e?.message || t("common.loadFailed"));
+      })
+      .finally(() => {
+        if (alive && seq === seqRef.current) setLoading(false);
+      });
+    return () => {
+      alive = false;
+    };
+  }, [url, q, groupId, page, t, reloadTick]);
+  const reload = useCallback(() => setReloadTick((n) => n + 1), []);
+  return { data, page, setPage, loading, error, reload };
 }
 
-/** 日志检索框：回车/清空即查，和分页 hook 的 q 配套 */
+/** 日志检索框：300ms debounce 自动搜索（与 Tasks 统一），回车可立即生效，清空即查 */
 function LogSearch({
   onChange,
   placeholder,
@@ -90,6 +110,10 @@ function LogSearch({
   placeholder: string;
 }) {
   const [value, setValue] = useState("");
+  useEffect(() => {
+    const timer = window.setTimeout(() => onChange(value.trim()), 300);
+    return () => window.clearTimeout(timer);
+  }, [value, onChange]);
   return (
     <div className="mb-3 max-w-sm">
       <Input
@@ -126,45 +150,96 @@ function Credentials() {
   const [octo, setOcto] = useState<any>(null);
   const [tok, setTok] = useState("");
   const [busy, setBusy] = useState(false);
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState<string | null>(null);
+  const [saveError, setSaveError] = useState<string | null>(null);
 
-  const loadOcto = useCallback(
-    () =>
-      api<any>("/api/integrations/octo")
-        .then(setOcto)
-        .catch((e) => toast.error(e.message)),
-    [],
-  );
+  const load = useCallback(async () => {
+    setLoading(true);
+    setError(null);
+    try {
+      const [summary, octoState] = await Promise.all([
+        api<any>("/api/integrations/summary"),
+        api<any>("/api/integrations/octo"),
+      ]);
+      setSum(summary);
+      setOcto(octoState);
+    } catch (e: any) {
+      setError(e?.message || t("common.loadFailed"));
+    } finally {
+      setLoading(false);
+    }
+  }, [t]);
 
   useEffect(() => {
-    api<any>("/api/integrations/summary")
-      .then(setSum)
-      .catch((e) => toast.error(e.message));
-    loadOcto();
-  }, [loadOcto]);
+    void load();
+  }, [load]);
+
+  const clearOcto = async () => {
+    const ok = await confirm({
+      title: t("integrations.clearOctoConfirm"),
+      description: t("integrations.clearOctoDesc"),
+      confirmText: t("integrations.clearOcto"),
+      danger: true,
+    });
+    if (!ok) return;
+    setBusy(true);
+    setSaveError(null);
+    try {
+      await api("/api/integrations/octo", {
+        method: "PUT",
+        body: JSON.stringify({ bot_token: "" }),
+      });
+      setTok("");
+      setOcto(await api<any>("/api/integrations/octo"));
+      toast.success(t("integrations.octoCleared"));
+    } catch (e: any) {
+      setSaveError(e?.message || t("common.saveFailed"));
+    } finally {
+      setBusy(false);
+    }
+  };
 
   const saveOcto = async () => {
     setBusy(true);
+    setSaveError(null);
     try {
       await api("/api/integrations/octo", {
         method: "PUT",
         body: JSON.stringify({ bot_token: tok }),
       });
       setTok("");
-      await loadOcto();
-      // 保存即验证：能拉到群列表才算真的连上 octo
-      const g = await api<{ items: any[]; error: string | null }>(
-        "/api/integrations/octo-groups",
-      );
-      if (g.error) toast.warning(g.error);
+      const [octoState, g] = await Promise.all([
+        api<any>("/api/integrations/octo"),
+        api<{ items: any[]; error: string | null }>(
+          "/api/integrations/octo-groups",
+        ),
+      ]);
+      setOcto(octoState);
+      if (g.error) setSaveError(g.error);
       else toast.success(t("integrations.octoConnected", { n: g.items.length }));
     } catch (e: any) {
-      toast.error(e.message);
+      setSaveError(e?.message || t("common.saveFailed"));
     } finally {
       setBusy(false);
     }
   };
 
-  if (!sum) return null;
+  if (loading && !sum) {
+    return (
+      <div role="status" className="rounded-xl border border-border bg-card p-4 text-sm text-muted-foreground">
+        {t("common.loading")}
+      </div>
+    );
+  }
+  if (!sum) {
+    return (
+      <InlineError
+        message={error || t("common.loadFailed")}
+        onRetry={() => void load()}
+      />
+    );
+  }
 
   const columns: DataTableColumn<any>[] = [
     { title: t("integrations.colGroup"), dataIndex: "name" },
@@ -188,6 +263,9 @@ function Credentials() {
 
   return (
     <div className="rounded-xl border border-border bg-card p-4">
+      {error ? (
+        <InlineError className="mb-3" message={error} onRetry={() => void load()} />
+      ) : null}
       <p className="m-0 flex flex-wrap items-center gap-2 text-sm text-foreground">
         {t("integrations.octoIntro")}
         {octo?.has_token ? (
@@ -224,7 +302,19 @@ function Credentials() {
         >
           {t("integrations.saveConnect")}
         </Button>
+        {octo?.source === "db" ? (
+          <Button
+            size="sm"
+            variant="outline"
+            className="h-11 rounded-lg px-4 text-destructive"
+            onClick={() => void clearOcto()}
+            disabled={busy}
+          >
+            {t("integrations.clearOcto")}
+          </Button>
+        ) : null}
       </div>
+      {saveError ? <InlineError className="mb-3" message={saveError} /> : null}
       <p className="m-0 text-sm text-foreground">
         {t("integrations.webhookIntro")}
       </p>
@@ -235,7 +325,12 @@ function Credentials() {
           dataSource={sum.groups}
           columns={columns}
           rowHeight={56}
-          emptyText={t("common.noData")}
+          emptyText={
+            <EmptyState
+              title={t("emptyStates.integrationsGroups.title")}
+              description={t("emptyStates.integrationsGroups.description")}
+            />
+          }
         />
       </div>
     </div>
@@ -255,21 +350,32 @@ function AgentMemoryConfig() {
   const [proxy, setProxy] = useState("");
   const [enabled, setEnabled] = useState(false);
   const [busy, setBusy] = useState(false);
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState<string | null>(null);
+  const [saveError, setSaveError] = useState<string | null>(null);
 
-  const load = useCallback(() => {
-    api<any>("/api/integrations/am")
-      .then((c) => {
-        setCfg(c);
-        setUrl(c.source === "db" ? c.url : "");
-        setProxy(c.proxy_source === "db" ? c.proxy_url : "");
-        setEnabled(c.enabled);
-      })
-      .catch((e) => toast.error(e.message));
-  }, []);
-  useEffect(load, [load]);
+  const load = useCallback(async () => {
+    setLoading(true);
+    setError(null);
+    try {
+      const c = await api<any>("/api/integrations/am");
+      setCfg(c);
+      setUrl(c.source === "db" ? c.url : "");
+      setProxy(c.proxy_source === "db" ? c.proxy_url : "");
+      setEnabled(c.enabled);
+    } catch (e: any) {
+      setError(e?.message || t("common.loadFailed"));
+    } finally {
+      setLoading(false);
+    }
+  }, [t]);
+  useEffect(() => {
+    void load();
+  }, [load]);
 
   const save = async () => {
     setBusy(true);
+    setSaveError(null);
     try {
       const c = await api<any>("/api/integrations/am", {
         method: "PUT",
@@ -282,15 +388,32 @@ function AgentMemoryConfig() {
       refreshAmEnabled();
       toast.success(t("integrations.amSaved"));
     } catch (e: any) {
-      toast.error(e.message);
+      setSaveError(e?.message || t("common.saveFailed"));
     } finally {
       setBusy(false);
     }
   };
 
-  if (!cfg) return null;
+  if (loading && !cfg) {
+    return (
+      <div role="status" className="rounded-xl border border-border bg-card p-4 text-sm text-muted-foreground">
+        {t("common.loading")}
+      </div>
+    );
+  }
+  if (!cfg) {
+    return (
+      <InlineError
+        message={error || t("common.loadFailed")}
+        onRetry={() => void load()}
+      />
+    );
+  }
   return (
     <div className="rounded-xl border border-border bg-card p-4">
+      {error ? (
+        <InlineError className="mb-3" message={error} onRetry={() => void load()} />
+      ) : null}
       <p className="m-0 flex flex-wrap items-center gap-2 text-sm text-foreground">
         {t("integrations.amIntro")}
         {cfg.enabled ? (
@@ -334,6 +457,7 @@ function AgentMemoryConfig() {
             {t("integrations.amEnable")}
           </span>
         </div>
+        {saveError ? <InlineError message={saveError} /> : null}
         <div>
           <Button
             size="sm"
@@ -356,9 +480,11 @@ function AiMoodConfig() {
   const { t } = useTranslation();
   const on = useAiBallEnabled();
   const [busy, setBusy] = useState(false);
+  const [saveError, setSaveError] = useState<string | null>(null);
 
   const toggle = async (v: boolean) => {
     setBusy(true);
+    setSaveError(null);
     try {
       await api("/api/integrations/ai-ball", {
         method: "PUT",
@@ -366,7 +492,7 @@ function AiMoodConfig() {
       });
       refreshAiBallEnabled();
     } catch (e: any) {
-      toast.error(e.message);
+      setSaveError(e?.message || t("common.saveFailed"));
     } finally {
       setBusy(false);
     }
@@ -387,6 +513,7 @@ function AiMoodConfig() {
           {t("integrations.aiMoodEnable")}
         </span>
       </div>
+      {saveError ? <InlineError className="mt-3" message={saveError} /> : null}
       <p className="mt-3 text-xs text-muted-foreground">
         {t("integrations.aiMoodHint")}
       </p>
@@ -396,25 +523,35 @@ function AiMoodConfig() {
 
 function GitlabEvents() {
   const { t } = useTranslation();
+  const { groupId, groups } = useGroup();
+  const groupName = useMemo(
+    () => new Map(groups.map((g) => [g.id, g.name])),
+    [groups],
+  );
   const [q, setQ] = useState("");
-  const { data, page, setPage, loading } = usePaged<any>(
+  const { data, page, setPage, loading, error, reload } = usePaged<any>(
     "/api/integrations/events",
     q,
+    groupId,
   );
   const [payload, setPayload] = useState<any>(null);
 
   const columns: DataTableColumn<any>[] = [
-    { title: "ID", dataIndex: "id", width: 70 },
+    { title: "ID", dataIndex: "id", width: 70, sortable: true },
     {
       title: t("integrations.colEvent"),
       dataIndex: "event_type",
       width: 180,
+      sortable: true,
       render: (v) => <Badge>{v}</Badge>,
     },
     {
       title: t("integrations.colGroupShort"),
       dataIndex: "group_id",
-      width: 70,
+      width: 100,
+      sortable: true,
+      sortValue: (r) => groupName.get(r.group_id) || String(r.group_id ?? ""),
+      render: (v) => groupName.get(v) || (v != null ? `#${v}` : "—"),
     },
     {
       title: t("integrations.colSummary"),
@@ -432,9 +569,12 @@ function GitlabEvents() {
       title: t("integrations.colHandled"),
       dataIndex: "handled_at",
       width: 170,
+      sortable: true,
       render: (v) =>
         v ? (
-          <span className="font-mono text-[11px]">{v.slice(0, 19)}</span>
+          <span className="font-mono text-[11px]" title={timeTitle(v)}>
+            {fmtTime(v)}
+          </span>
         ) : (
           t("integrations.unhandled")
         ),
@@ -444,6 +584,9 @@ function GitlabEvents() {
   return (
     <>
       <LogSearch onChange={setQ} placeholder={t("integrations.eventsPlaceholder")} />
+      {error ? (
+        <InlineError className="mb-3" message={error} onRetry={reload} />
+      ) : null}
       <DataTable
         rowKey="id"
         dataSource={data.items}
@@ -456,7 +599,16 @@ function GitlabEvents() {
           pageSize: PAGE_SIZE,
           onPageChange: setPage,
         }}
-        emptyText={t("common.noData")}
+        emptyText={
+          q.trim() ? (
+            <EmptyState title={t("common.noResults")} />
+          ) : (
+            <EmptyState
+              title={t("emptyStates.integrationsEvents.title")}
+              description={t("emptyStates.integrationsEvents.description")}
+            />
+          )
+        }
       />
       <CenterMorphModal
         open={payload != null}
@@ -481,24 +633,40 @@ function GitlabEvents() {
 
 function NotifyLogs() {
   const { t } = useTranslation();
+  const { groupId, groups } = useGroup();
+  const groupName = useMemo(
+    () => new Map(groups.map((g) => [g.id, g.name])),
+    [groups],
+  );
   const [q, setQ] = useState("");
-  const { data, page, setPage, loading } = usePaged<any>(
+  const { data, page, setPage, loading, error, reload } = usePaged<any>(
     "/api/integrations/notify-logs",
     q,
+    groupId,
   );
 
   const columns: DataTableColumn<any>[] = [
-    { title: "ID", dataIndex: "id", width: 70 },
+    { title: "ID", dataIndex: "id", width: 70, sortable: true },
+    {
+      title: t("integrations.colGroupShort"),
+      dataIndex: "group_id",
+      width: 90,
+      sortable: true,
+      sortValue: (r) => groupName.get(r.group_id) || String(r.group_id ?? ""),
+      render: (v) => groupName.get(v) || (v != null ? `#${v}` : "—"),
+    },
     {
       title: t("integrations.colReason"),
       dataIndex: "reason",
       width: 160,
+      sortable: true,
       render: (v) => <Badge>{v}</Badge>,
     },
     {
       title: t("integrations.colResult"),
       dataIndex: "ok",
       width: 100,
+      sortable: true,
       render: (v) =>
         v ? (
           <Badge tone="success">{t("integrations.delivered")}</Badge>
@@ -525,8 +693,11 @@ function NotifyLogs() {
       title: t("integrations.colTime"),
       dataIndex: "created_at",
       width: 170,
+      sortable: true,
       render: (v) => (
-        <span className="font-mono text-[11px]">{v?.slice(0, 19)}</span>
+        <span className="font-mono text-[11px]" title={timeTitle(v)}>
+          {fmtTime(v)}
+        </span>
       ),
     },
   ];
@@ -534,6 +705,9 @@ function NotifyLogs() {
   return (
     <>
       <LogSearch onChange={setQ} placeholder={t("integrations.notifyPlaceholder")} />
+      {error ? (
+        <InlineError className="mb-3" message={error} onRetry={reload} />
+      ) : null}
       <DataTable
         rowKey="id"
         dataSource={data.items}
@@ -545,7 +719,16 @@ function NotifyLogs() {
           pageSize: PAGE_SIZE,
           onPageChange: setPage,
         }}
-        emptyText={t("common.noData")}
+        emptyText={
+          q.trim() ? (
+            <EmptyState title={t("common.noResults")} />
+          ) : (
+            <EmptyState
+              title={t("emptyStates.integrationsNotify.title")}
+              description={t("emptyStates.integrationsNotify.description")}
+            />
+          )
+        }
       />
     </>
   );
@@ -564,11 +747,13 @@ function briefSummary(s: string) {
 
 function MrReviews() {
   const { t } = useTranslation();
+  const { groupId } = useGroup();
   const [q, setQ] = useState("");
   const [current, setCurrent] = useState<any>(null);
-  const { data, page, setPage, loading } = usePaged<any>(
+  const { data, page, setPage, loading, error, reload } = usePaged<any>(
     "/api/integrations/mr-reviews",
     q,
+    groupId,
   );
 
   const columns: DataTableColumn<any>[] = [
@@ -584,6 +769,7 @@ function MrReviews() {
     {
       title: t("integrations.colTitle"),
       dataIndex: "title",
+      sortable: true,
       render: (v) => (
         <span className="truncate">
           {v}
@@ -594,6 +780,7 @@ function MrReviews() {
       title: t("integrations.colVerdict"),
       dataIndex: "verdict",
       width: 120,
+      sortable: true,
       render: (v, r) => {
         const pair = VERDICT[v];
         return (
@@ -608,6 +795,7 @@ function MrReviews() {
       title: t("integrations.colRelease"),
       dataIndex: "flow_state",
       width: 130,
+      sortable: true,
       render: (v) => {
         if (!v) return <Badge>{t("integrations.pending")}</Badge>;
         const pair = FLOW[v];
@@ -660,6 +848,9 @@ function MrReviews() {
   return (
     <>
       <LogSearch onChange={setQ} placeholder={t("integrations.mrPlaceholder")} />
+      {error ? (
+        <InlineError className="mb-3" message={error} onRetry={reload} />
+      ) : null}
       <DataTable
         rowKey="id"
         dataSource={data.items}
@@ -672,7 +863,16 @@ function MrReviews() {
           pageSize: PAGE_SIZE,
           onPageChange: setPage,
         }}
-        emptyText={t("common.noData")}
+        emptyText={
+          q.trim() ? (
+            <EmptyState title={t("common.noResults")} />
+          ) : (
+            <EmptyState
+              title={t("emptyStates.integrationsMr.title")}
+              description={t("emptyStates.integrationsMr.description")}
+            />
+          )
+        }
       />
       <Drawer
         open={!!current}
@@ -716,6 +916,13 @@ function MrReviews() {
 
 export default function Integrations() {
   const { t } = useTranslation();
+  if (!isAdmin()) {
+    return (
+      <Page title={t("common.adminOnly")}>
+        <ErrorState message={t("common.adminOnlyHint")} />
+      </Page>
+    );
+  }
   return (
     <Page title={t("nav.integrations")} desc={t("integrations.desc")}>
       <Tabs defaultValue="cred" variant="segment">

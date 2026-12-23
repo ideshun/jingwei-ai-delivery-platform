@@ -15,6 +15,10 @@ export interface SwitchProps {
   label?: string;
   ariaLabel?: string;
   className?: string;
+  /** 供外部 label/错误说明关联（Field 注入）。 */
+  id?: string;
+  "aria-describedby"?: string;
+  "aria-invalid"?: boolean | "true" | "false";
 }
 
 export function Switch({
@@ -24,8 +28,12 @@ export function Switch({
   label,
   ariaLabel,
   className,
+  id: idProp,
+  "aria-describedby": ariaDescribedBy,
+  "aria-invalid": ariaInvalid,
 }: SwitchProps) {
-  const id = useId();
+  const autoId = useId();
+  const id = idProp ?? autoId;
   const thumbRef = useRef<HTMLDivElement>(null);
   const reduce = useReducedMotion();
   const [isPressed, setIsPressed] = useState(false);
@@ -54,6 +62,8 @@ export function Switch({
           role="switch"
           aria-checked={checked}
           aria-label={ariaLabel}
+          aria-describedby={ariaDescribedBy}
+          aria-invalid={ariaInvalid}
           disabled={disabled}
           onClick={() => !disabled && onCheckedChange(!checked)}
           onPointerDown={(e) => {

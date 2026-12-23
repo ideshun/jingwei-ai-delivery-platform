@@ -21,13 +21,14 @@ export function LogoMark({
   className?: string;
   style?: CSSProperties;
 }) {
+  const { t } = useTranslation();
   return (
     <svg
       width={size}
       height={size}
       viewBox="0 0 24 24"
       role="img"
-      aria-label="经纬AI研发交付平台"
+      aria-label={t("app.title")}
       className={className ? `jw-mark ${className}` : "jw-mark"}
       style={style}
     >

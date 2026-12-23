@@ -1,6 +1,7 @@
 "use client";
 
 import { type RefObject, useEffect, useLayoutEffect, useRef } from "react";
+import { isTopEscapeLayer, registerEscapeLayer } from "./use-dismiss";
 
 const FOCUSABLE =
   'button:not(:disabled), a[href], input:not(:disabled), select:not(:disabled), textarea:not(:disabled), [tabindex]:not([tabindex="-1"])';
@@ -15,6 +16,14 @@ export function focusablesIn(container: Element | null) {
   return Array.from(
     container?.querySelectorAll<HTMLElement>(FOCUSABLE) ?? [],
   ).filter((element) => element.tabIndex >= 0 && !element.closest("[inert]"));
+}
+
+/** Focus the first Tab-reachable element in `container`, or the container itself. */
+export function focusFirstIn(container: Element | null) {
+  const target =
+    focusablesIn(container)[0] ??
+    (container instanceof HTMLElement ? container : null);
+  target?.focus({ preventScroll: true });
 }
 
 /**
@@ -54,13 +63,14 @@ export function useFocusTrap(
     if (!open || !panel.current) return;
     const self = {};
     traps.push(self);
+    const unregisterLayer = registerEscapeLayer(self);
     const innermost = () => traps[traps.length - 1] === self;
     const returnFocus =
       document.activeElement instanceof HTMLElement
         ? document.activeElement
         : null;
-    const focusables = () => focusablesIn(panel.current);    const focusFirst = () =>
-      (focusables()[0] ?? panel.current)?.focus({ preventScroll: true });
+    const focusables = () => focusablesIn(panel.current);
+    const focusFirst = () => focusFirstIn(panel.current);
     if (!panel.current.contains(document.activeElement)) focusFirst();
 
     const onFocus = (event: FocusEvent) => {
@@ -74,13 +84,14 @@ export function useFocusTrap(
         focusFirst();
     };
     const onKey = (event: KeyboardEvent) => {
-      if (!innermost() || event.defaultPrevented) return;
-      if (event.key === "Escape" && escapeRef.current) {
+      if (event.defaultPrevented) return;
+      if (event.key === "Escape") {
+        if (!escapeRef.current || !isTopEscapeLayer(self)) return;
         event.preventDefault();
         escapeRef.current();
         return;
       }
-      if (event.key !== "Tab") return;
+      if (!innermost() || event.key !== "Tab") return;
       const elements = focusables();
       const first = elements[0];
       const last = elements[elements.length - 1];
@@ -101,6 +112,7 @@ export function useFocusTrap(
     return () => {
       document.removeEventListener("focusin", onFocus);
       document.removeEventListener("keydown", onKey);
+      unregisterLayer();
       traps.splice(traps.indexOf(self), 1);
       if (returnFocus?.isConnected && !returnFocus.closest("[inert]"))
         returnFocus.focus({ preventScroll: true });

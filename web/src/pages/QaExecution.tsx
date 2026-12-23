@@ -1,55 +1,33 @@
 import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
 import { Link, useNavigate, useParams } from "react-router-dom";
-import { Bot, RefreshCw, Trophy, X } from "lucide-react";
+import { Bot, RefreshCw, Square, Trophy, X } from "lucide-react";
 import { useTranslation } from "react-i18next";
 import Page from "../Page";
-import { ErrorHint, QaNav, ReqLink, TriggerBadge, failureKindLabel, useHiddenPolling } from "./qa/kit";
-import type { MsgKey } from "../i18n";
+import {
+  BatchStatus,
+  ErrorHint,
+  FailureKindBadge,
+  OwnerBadge,
+  QaNav,
+  ReqLink,
+  ReportStatusBadge,
+  RunStatusBadge,
+  TriggerBadge,
+  VerdictBadge,
+  useHiddenPolling,
+} from "./qa/kit";
+import { fmtTime, timeTitle } from "../lib/time";
 import { dur, qa, type QaBatchDetail, type QaRunItem } from "../qa";
 import DataTable, { type DataTableColumn } from "../ui/DataTable";
 import MiniTable from "../ui/MiniTable";
-import Badge, { type BadgeTone } from "../ui/Badge";
+import Badge from "../ui/Badge";
 import { toast } from "../ui/toast";
+import { confirm } from "../ui/confirm";
 import { Button } from "../components/motion/button/index";
 import { Drawer } from "../components/motion/drawer";
 import type { TableColumn } from "../components/motion/table";
 
-const RUN_ST: Record<string, [BadgeTone, MsgKey]> = {
-  queued: ["neutral", "qa.status.queued"],
-  preparing: ["info", "qa.runStatus.preparing"],
-  running: ["info", "qa.status.running"],
-  parsing: ["info", "qa.runStatus.parsing"],
-  succeeded: ["success", "qa.runStatus.succeeded"],
-  failed: ["danger", "qa.status.failed"],
-  cancelled: ["neutral", "qa.status.cancelled"],
-  timed_out: ["danger", "qa.runStatus.timed_out"],
-};
-
-const BATCH_ST: Record<string, [BadgeTone, MsgKey]> = {
-  draft: ["neutral", "qa.status.draft"],
-  queued: ["neutral", "qa.status.queued"],
-  running: ["info", "qa.status.running"],
-  completed: ["success", "qa.status.completed"],
-  completed_with_failures: ["warning", "qa.status.completed_with_failures"],
-  failed: ["danger", "qa.status.failed"],
-  cancelled: ["neutral", "qa.status.cancelled"],
-};
-
 const ACTIVE = new Set(["queued", "preparing", "running", "parsing"]);
-
-// 评估结论的枚举是给机器看的，界面上换成中文
-const VERDICT: Record<string, [BadgeTone, MsgKey]> = {
-  healthy: ["success", "qa.exec.vHealthy"],
-  risky: ["warning", "qa.exec.vRisky"],
-  needs_attention: ["danger", "qa.exec.vAttention"],
-};
-
-// 逐条诊断的责任归属：这条失败该修谁
-const OWNER: Record<string, [BadgeTone, MsgKey]> = {
-  case: ["info", "qa.exec.ownerCase"],
-  product: ["danger", "qa.exec.ownerProduct"],
-  env: ["neutral", "qa.exec.ownerEnv"],
-};
 
 export default function QaExecutionPage() {
   const { t } = useTranslation();
@@ -60,6 +38,7 @@ export default function QaExecutionPage() {
   const [cases, setCases] = useState<any[]>([]);
   const [ai, setAi] = useState<any>(null);
   const [aiLoaded, setAiLoaded] = useState(false);
+  const [autoAiStopped, setAutoAiStopped] = useState(false);
   const [busy, setBusy] = useState(false);
   const [loadErr, setLoadErr] = useState<string | null>(null);
 
@@ -105,13 +84,13 @@ export default function QaExecutionPage() {
 
   // 有失败才评估；成功没有评估的意义。后端在批次收尾时也会入队一次，这里只补漏。
   useEffect(() => {
-    if (!hasFailure || !aiLoaded || autoTried.current) return;
+    if (!hasFailure || !aiLoaded || autoTried.current || autoAiStopped) return;
     if (ai && ai.status !== "none") return;
     autoTried.current = true;
     qa(`/api/batches/${bid}/ai-check`, { method: "POST" })
       .then(setAi)
       .catch(() => {});
-  }, [hasFailure, aiLoaded, ai, bid]);
+  }, [hasFailure, aiLoaded, ai, bid, autoAiStopped]);
 
   // 评估在 API 进程里异步跑，pending 时自动轮询（页面不可见暂停、不重入），不用手动刷新
   useHiddenPolling(
@@ -122,7 +101,7 @@ export default function QaExecutionPage() {
         .catch(() => {});
     },
     4000,
-    ai?.status === "pending",
+    ai?.status === "pending" && !autoAiStopped,
   );
 
   // 批次/run 本体执行中自动推进；到终态停止，单次失败后继续 poll 自恢复
@@ -142,6 +121,13 @@ export default function QaExecutionPage() {
   };
 
   const cancel = async (run: QaRunItem) => {
+    const ok = await confirm({
+      title: t("qa.exec.cancelConfirm"),
+      description: t("qa.exec.cancelDesc"),
+      confirmText: t("qa.exec.cancel"),
+      danger: true,
+    });
+    if (!ok) return;
     try {
       const r = await qa<{ status: string }>(`/api/runs/${run.id}/cancel`, { method: "POST" });
       toast.success(r.status === "cancelling" ? t("qa.exec.cancelling") : t("qa.status.cancelled"));
@@ -180,8 +166,14 @@ export default function QaExecutionPage() {
     }
   };
 
+  const stopAi = () => {
+    setAutoAiStopped(true);
+    toast.info(t("qa.exec.aiStopped"));
+  };
+
   const runAi = async () => {
     setBusy(true);
+    setAutoAiStopped(false);
     try {
       const r = await qa(`/api/batches/${bid}/ai-check`, { method: "POST" });
       setAi(r);
@@ -217,14 +209,12 @@ export default function QaExecutionPage() {
       </Page>
     );
   }
-  const aiVerdict = ai?.verdict ? VERDICT[ai.verdict] : undefined;
   const canRerun = batch.status !== "running" && batch.status !== "queued";
-  const batchPair = BATCH_ST[batch.status];
 
   const facts: [string, ReactNode][] = [
     [
       t("qa.batch.status"),
-      <Badge tone={batchPair?.[0] ?? "neutral"}>{batchPair ? t(batchPair[1]) : batch.status}</Badge>,
+      <BatchStatus status={batch.status} />,
     ],
     [t("qa.batch.trigger"), <TriggerBadge trigger={batch.trigger} />],
     [t("qa.batch.environment"), batch.environment_name || t("qa.env.default")],
@@ -279,10 +269,7 @@ export default function QaExecutionPage() {
       title: t("qa.batch.status"),
       dataIndex: "status",
       width: 110,
-      render: (v) => {
-        const pair = RUN_ST[v];
-        return <Badge tone={pair?.[0] ?? "neutral"}>{pair ? t(pair[1]) : v}</Badge>;
-      },
+      render: (v) => <RunStatusBadge status={v} />,
     },
     {
       title: t("qa.stats.cases"),
@@ -315,7 +302,7 @@ export default function QaExecutionPage() {
       title: t("qa.exec.failureKind"),
       dataIndex: "failure_kind",
       width: 110,
-      render: (v) => (v ? <Badge tone="warning">{failureKindLabel(t, v)}</Badge> : "—"),
+      render: (v) => <FailureKindBadge kind={v} />,
     },
     {
       title: t("qa.common.actions"),
@@ -354,11 +341,7 @@ export default function QaExecutionPage() {
       key: "status",
       header: t("qa.batch.status"),
       width: "100px",
-      cell: (r) => (
-        <Badge tone={r.status === "passed" ? "success" : r.status === "failed" ? "danger" : "neutral"}>
-          {r.status}
-        </Badge>
-      ),
+      cell: (r) => <ReportStatusBadge status={r.status} />,
     },
     { key: "attempt_count", header: t("qa.exec.attempts"), width: "90px" },
     {
@@ -435,17 +418,24 @@ export default function QaExecutionPage() {
           <div className="flex flex-wrap items-center gap-2">
             <Bot className="size-4 text-primary" />
             <span className="text-[14px] font-semibold text-foreground">{t("qa.exec.aiCheck")}</span>
-            {ai?.status === "done" && (
-              <Badge tone={aiVerdict?.[0] ?? "neutral"}>
-                {aiVerdict ? t(aiVerdict[1]) : ai.verdict || "—"}
-              </Badge>
-            )}
+            {ai?.status === "done" && <VerdictBadge verdict={ai.verdict} />}
+            {ai?.status === "pending" && !autoAiStopped ? (
+              <Button
+                variant="outline"
+                size="sm"
+                className="ml-auto rounded-lg"
+                onClick={stopAi}
+              >
+                <Square className="size-3.5" />
+                {t("qa.exec.aiStop")}
+              </Button>
+            ) : null}
             <Button
               variant="outline"
               size="sm"
-              className="ml-auto rounded-lg"
+              className={ai?.status === "pending" && !autoAiStopped ? "rounded-lg" : "ml-auto rounded-lg"}
               onClick={runAi}
-              disabled={busy || ai?.status === "pending"}
+              disabled={busy || (ai?.status === "pending" && !autoAiStopped)}
             >
               <RefreshCw className="size-3.5" />
               {t("qa.exec.reassess")}
@@ -473,11 +463,7 @@ export default function QaExecutionPage() {
                         <li key={i} className="mb-1.5">
                           <div className="flex flex-wrap items-center gap-2">
                             {d.case && <span className="font-medium">{d.case}</span>}
-                            {d.owner && (
-                              <Badge tone={OWNER[d.owner]?.[0] ?? "neutral"}>
-                                {OWNER[d.owner] ? t(OWNER[d.owner][1]) : d.owner}
-                              </Badge>
-                            )}
+                            {d.owner && <OwnerBadge owner={d.owner} />}
                           </div>
                           {d.cause && <div className="mt-0.5">{d.cause}</div>}
                           {d.action && (
@@ -504,7 +490,9 @@ export default function QaExecutionPage() {
                 <div className="text-[12px] text-muted-foreground">
                   {[
                     ai.model_name ? t("qa.exec.byModel", { model: ai.model_name }) : null,
-                    ai.created_at ? new Date(ai.created_at).toLocaleString() : null,
+                    ai.created_at ? (
+                      <span title={timeTitle(ai.created_at)}>{fmtTime(ai.created_at)}</span>
+                    ) : null,
                     t("qa.exec.disclaimer"),
                   ]
                     .filter(Boolean)
@@ -517,11 +505,14 @@ export default function QaExecutionPage() {
                 {ai.error ? ` · ${ai.error}` : ""}
               </span>
             ) : ai?.status === "pending" ? (
-              <span className="text-muted-foreground">{t("qa.exec.aiPending")}</span>
+              <span className="text-muted-foreground">
+                {autoAiStopped ? t("qa.exec.aiStopped") : t("qa.exec.aiPending")}
+              </span>
             ) : (
               <span className="text-muted-foreground">{t("qa.exec.aiEmpty")}</span>
             )}
           </div>
+          <div className="mt-3 text-[11px] text-muted-foreground">{t("qa.exec.aiCostHint")}</div>
         </div>
       )}
 

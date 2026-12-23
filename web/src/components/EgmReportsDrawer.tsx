@@ -1,5 +1,6 @@
 import { useEffect, useState } from "react";
 import { useTranslation } from "react-i18next";
+import { fmtTime, parseTime } from "../lib/time";
 import Markdown from "react-markdown";
 import remarkGfm from "remark-gfm";
 import { Loader2, X } from "lucide-react";
@@ -37,31 +38,9 @@ const ST: Record<string, { tone: BadgeTone; dot: string; text: MsgKey }> = {
   failed: { tone: "danger", dot: "bg-danger", text: "systems.egm.failed" },
 };
 
-/** 后端存的是 naive UTC（str(datetime)），按 UTC 解析后再转本地时区。 */
-const asDate = (v?: string | null) => {
-  if (!v) return null;
-  const s = v.includes("T") ? v : v.replace(" ", "T");
-  // Postgres 带 +00:00；SQLite 的 naive datetime 无时区，按 UTC 解析
-  const iso = /(?:Z|[+-]\d{2}(?::?\d{2})?)$/i.test(s) ? s : `${s}Z`;
-  const d = new Date(iso);
-  return Number.isNaN(d.getTime()) ? null : d;
-};
-
-const fmtTime = (v?: string | null) => {
-  const d = asDate(v);
-  return d
-    ? d.toLocaleString(undefined, {
-        month: "2-digit",
-        day: "2-digit",
-        hour: "2-digit",
-        minute: "2-digit",
-      })
-    : v || "—";
-};
-
 const fmtDuration = (a?: string | null, b?: string | null) => {
-  const from = asDate(a);
-  const to = asDate(b);
+  const from = parseTime(a);
+  const to = parseTime(b);
   if (!from || !to) return "";
   const sec = Math.max(0, Math.round((to.getTime() - from.getTime()) / 1000));
   if (sec < 60) return `${sec}s`;

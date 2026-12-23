@@ -17,9 +17,31 @@ import {
 } from "../components/motion/tabs";
 import CodeStats from "./CodeStats";
 import { normalizeReq, type Req } from "./workbenchFlowModel";
+import Badge from "../ui/Badge";
+import type { MsgKey } from "../i18n";
+import { toast } from "../ui/toast";
 
 // 流程图连同 G6 只在有进行中需求时才加载渲染
 const WorkbenchFlow = lazy(() => import("./WorkbenchFlow"));
+
+const REQ_STATUS_LABEL: Record<string, MsgKey> = {
+  pool: "workbench.reqStatus.pool",
+  claimed: "workbench.reqStatus.claimed",
+  confirmed: "workbench.reqStatus.confirmed",
+  archived: "workbench.reqStatus.archived",
+  online: "workbench.reqStatus.online",
+};
+const TASK_STATUS_LABEL: Record<string, MsgKey> = {
+  pending: "workbench.taskStatus.pending",
+  queued: "workbench.taskStatus.queued",
+  running: "workbench.taskStatus.running",
+  pushed: "workbench.taskStatus.pushed",
+  mr_created: "workbench.taskStatus.mr_created",
+  reviewing: "workbench.taskStatus.reviewing",
+  cicd: "workbench.taskStatus.cicd",
+  done: "workbench.taskStatus.done",
+  failed: "workbench.taskStatus.failed",
+};
 
 /**
  * 工作台：需求 → 任务 → MR → CI → 合入 的实时流程图。
@@ -159,6 +181,7 @@ export default function Workbench() {
       <Tabs defaultValue="flow" variant="segment">
         <TabsList className="mb-3">
           <TabsTrigger value="flow">{t("workbench.tabFlow")}</TabsTrigger>
+          <TabsTrigger value="list">{t("workbench.tabList")}</TabsTrigger>
           <TabsTrigger value="stats">{t("workbench.tabStats")}</TabsTrigger>
         </TabsList>
         <TabsContent value="flow">
@@ -229,6 +252,66 @@ export default function Workbench() {
       </div>
 
               </TabsContent>
+        <TabsContent value="list">
+          {loadErr ? (
+            <ErrorState message={loadErr} onRetry={() => { setLoadErr(""); setLoading(true); load(); }} />
+          ) : loading ? (
+            <div className="flex items-center justify-center gap-2 py-12 text-sm text-muted-foreground" role="status">
+              <LoaderCircle size={16} className="animate-spin" aria-hidden="true" />
+              {t("common.loading")}
+            </div>
+          ) : active.length === 0 ? (
+            <div className="page-card py-12 text-center text-sm text-muted-foreground">
+              {t("workbench.empty")}
+            </div>
+          ) : (
+            <ul className="m-0 flex list-none flex-col gap-3 p-0">
+              {active.map((r) => (
+                <li key={r.id} className="rounded-xl border border-border bg-card p-3">
+                  <div className="flex flex-wrap items-center gap-2">
+                    <button
+                      type="button"
+                      onClick={() =>
+                        r.can_open ? nav(`/reqs/${r.id}`) : toast.info(t("errors.denied"))
+                      }
+                      className="min-w-0 truncate text-left text-[13px] font-medium text-foreground hover:underline"
+                    >
+                      {r.title || r.code}
+                    </button>
+                    <span className="font-mono text-[11px] text-muted-foreground">{r.code}</span>
+                    <Badge>{REQ_STATUS_LABEL[r.status] ? t(REQ_STATUS_LABEL[r.status]) : r.status}</Badge>
+                    <span className="ml-auto text-[11.5px] text-muted-foreground">
+                      {r.system_name} · {t("workbench.taskCount", { n: r.tasks.length })}
+                    </span>
+                  </div>
+                  {r.tasks.length > 0 ? (
+                    <ul className="m-0 mt-2 flex list-none flex-col gap-1 border-t border-border pt-2 p-0">
+                      {r.tasks.map((task) => (
+                        <li key={task.id} className="flex flex-wrap items-center gap-2 text-[12px]">
+                          <button
+                            type="button"
+                            onClick={() =>
+                              task.can_open
+                                ? nav(`/tasks/${task.id}`)
+                                : toast.info(t("errors.denied"))
+                            }
+                            className="min-w-0 truncate text-left text-primary hover:underline"
+                          >
+                            {task.title || task.code}
+                          </button>
+                          <span className="font-mono text-[11px] text-muted-foreground">{task.code}</span>
+                          <span className="text-muted-foreground">
+                            {TASK_STATUS_LABEL[task.status] ? t(TASK_STATUS_LABEL[task.status]) : task.status}
+                          </span>
+                        </li>
+                      ))}
+                    </ul>
+                  ) : null}
+                </li>
+              ))}
+            </ul>
+          )}
+        </TabsContent>
         <TabsContent value="stats">
           <CodeStats groupId={groupId ?? undefined} projectId={projectId} />
         </TabsContent>

@@ -57,7 +57,9 @@ import {
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "../components/motion/tabs";
 import DataTable, { type DataTableColumn } from "../ui/DataTable";
 import Badge from "../ui/Badge";
+import { fmtTime, timeTitle } from "../lib/time";
 import SearchSelect from "../ui/SearchSelect";
+import { Field, URL_PATTERN } from "../ui/form";
 import Textarea from "../ui/Textarea";
 import { Input } from "../components/motion/input";
 import { Switch } from "../components/motion/switch";
@@ -70,6 +72,9 @@ import {
   CenterMorphModalContent,
 } from "../components/motion/center-morph-modal";
 import { toast } from "../ui/toast";
+import InlineError from "../ui/InlineError";
+import EmptyState from "../ui/EmptyState";
+import { ErrorHint } from "./qa/kit";
 import { confirm } from "../ui/confirm";
 import { confirmDiscard, isDeepEqual } from "../lib/dirty";
 
@@ -77,8 +82,7 @@ const selectCls =
   "h-9 rounded-lg border border-border bg-card px-2 text-sm outline-none focus-visible:border-primary";
 
 const text = (value: unknown) => (value == null ? "" : String(value));
-const when = (v: string | null | undefined) =>
-  v ? v.slice(0, 19).replace("T", " ") : "—";
+
 
 const is404 = (error: unknown) => error instanceof QaError && error.status === 404;
 
@@ -152,6 +156,10 @@ function ModelTab({ projectId }: { projectId: number }) {
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
   const [testing, setTesting] = useState(false);
+  const [loadError, setLoadError] = useState<string | null>(null);
+  const [loadErrorStatus, setLoadErrorStatus] = useState<number | null>(null);
+  const [saveError, setSaveError] = useState<string | null>(null);
+  const [testError, setTestError] = useState<string | null>(null);
   const [form, setForm] = useState({
     model_name: "",
     model_family: "",
@@ -160,10 +168,12 @@ function ModelTab({ projectId }: { projectId: number }) {
     api_key: "",
     token_quota: "",
   });
-  const [reasoning, setReasoning] = useState(false);
+  const [reasoning, setReasoning] = useState<"" | "true" | "false">("");
 
   const load = async () => {
     setLoading(true);
+    setLoadError(null);
+    setLoadErrorStatus(null);
     try {
       const next = await getQaProjectModelConfig(projectId);
       setConfig(next);
@@ -176,10 +186,15 @@ function ModelTab({ projectId }: { projectId: number }) {
         api_key: "",
         token_quota: text(next.token_quota),
       });
-      setReasoning(next.reasoning_enabled === true);
+      setReasoning(
+        next.reasoning_enabled == null ? "" : next.reasoning_enabled ? "true" : "false",
+      );
     } catch (error: any) {
       if (is404(error)) setUnsupported(true);
-      else toast.error(error.message);
+      else {
+        setLoadError(error?.message || String(error));
+        setLoadErrorStatus(error instanceof QaError ? error.status : null);
+      }
     } finally {
       setLoading(false);
     }
@@ -192,13 +207,16 @@ function ModelTab({ projectId }: { projectId: number }) {
 
   const save = async (extra: Record<string, unknown> = {}) => {
     setSaving(true);
+    setSaveError(null);
     try {
       const next = await saveQaProjectModelConfig(projectId, {
         model_name: form.model_name || null,
         model_family: form.model_family || null,
         base_url: form.base_url || null,
         init_config_json: form.init_config_json || null,
-        reasoning_enabled: reasoning,
+        ...(reasoning === ""
+          ? { clear_reasoning: true }
+          : { reasoning_enabled: reasoning === "true" }),
         token_quota: form.token_quota ? Number(form.token_quota) : null,
         ...(form.api_key ? { api_key: form.api_key } : {}),
         ...extra,
@@ -207,7 +225,7 @@ function ModelTab({ projectId }: { projectId: number }) {
       setForm((prev) => ({ ...prev, api_key: "" }));
       toast.success(t("qa.common.saved"));
     } catch (error: any) {
-      toast.error(error.message);
+      setSaveError(error?.message || String(error));
     } finally {
       setSaving(false);
     }
@@ -215,6 +233,7 @@ function ModelTab({ projectId }: { projectId: number }) {
 
   const test = async () => {
     setTesting(true);
+    setTestError(null);
     try {
       const result = await testQaProjectModelConfig(projectId, {
         model_name: form.model_name || null,
@@ -224,10 +243,10 @@ function ModelTab({ projectId }: { projectId: number }) {
       if (result.ok) {
         toast.success(`${result.message} · ${result.latency_ms}ms`);
       } else {
-        toast.error(result.message);
+        setTestError(result.message);
       }
     } catch (error: any) {
-      toast.error(error.message);
+      setTestError(error?.message || String(error));
     } finally {
       setTesting(false);
     }
@@ -238,6 +257,11 @@ function ModelTab({ projectId }: { projectId: number }) {
   }
   if (unsupported) {
     return <Unsupported hint={t("qa.settings.modelUnsupported")} />;
+  }
+  if (loadError) {
+    return (
+      <ErrorHint error={loadError} errorStatus={loadErrorStatus} onRetry={() => void load()} />
+    );
   }
 
   return (
@@ -279,13 +303,17 @@ function ModelTab({ projectId }: { projectId: number }) {
             type="number"
             min={0}
           />
-          <div className="flex items-end pb-1">
-            <Switch
-              checked={reasoning}
-              onCheckedChange={setReasoning}
-              label={t("qa.settings.reasoning")}
+          <Field label={t("qa.settings.reasoning")}>
+            <SearchSelect
+              value={reasoning}
+              onChange={(v) => setReasoning(v == null ? "" : (String(v) as "" | "true" | "false"))}
+              options={[
+                { value: "", label: t("qa.model.reasoningFollow") },
+                { value: "true", label: t("qa.common.on") },
+                { value: "false", label: t("qa.common.off") },
+              ]}
             />
-          </div>
+          </Field>
         </div>
         <div className="mt-3">
           <Textarea
@@ -296,13 +324,26 @@ function ModelTab({ projectId }: { projectId: number }) {
             placeholder='{"temperature": 0}'
           />
         </div>
+        {saveError || testError ? (
+          <div className="mt-4">
+            <InlineError message={saveError || testError || ""} />
+          </div>
+        ) : null}
         <div className="mt-4 flex flex-wrap justify-end gap-2">
           {config?.api_key_set ? (
             <Button
               size="sm"
               variant="outline"
               className="text-destructive"
-              onClick={() => void save({ clear_api_key: true })}
+              onClick={async () => {
+                const ok = await confirm({
+                  title: t("qa.settings.clearKeyConfirm"),
+                  description: t("qa.settings.clearKeyDesc"),
+                  confirmText: t("qa.settings.clearKey"),
+                  danger: true,
+                });
+                if (ok) void save({ clear_api_key: true });
+              }}
             >
               <KeyRound className="size-3.5" />
               {t("qa.settings.clearKey")}
@@ -367,6 +408,10 @@ function EnvTab({ projectId }: { projectId: number }) {
   const { t } = useTranslation();
   const [envs, setEnvs] = useState<QaEnv[]>([]);
   const [loading, setLoading] = useState(true);
+  const [loadError, setLoadError] = useState<string | null>(null);
+  const [loadErrorStatus, setLoadErrorStatus] = useState<number | null>(null);
+  const [saveError, setSaveError] = useState<string | null>(null);
+  const [varsSaveError, setVarsSaveError] = useState<string | null>(null);
   const [editing, setEditing] = useState<QaEnv | "new" | null>(null);
   const [form, setForm] = useState({ name: "", base_url: "" });
   const [formBaseline, setFormBaseline] = useState({ name: "", base_url: "" });
@@ -383,10 +428,13 @@ function EnvTab({ projectId }: { projectId: number }) {
 
   const load = async () => {
     setLoading(true);
+    setLoadError(null);
+    setLoadErrorStatus(null);
     try {
       setEnvs(await listQaEnvironments(projectId));
     } catch (error: any) {
-      toast.error(error.message);
+      setLoadError(error?.message || String(error));
+      setLoadErrorStatus(error instanceof QaError ? error.status : null);
     } finally {
       setLoading(false);
     }
@@ -405,15 +453,21 @@ function EnvTab({ projectId }: { projectId: number }) {
     setEditing(env);
     setForm(next);
     setFormBaseline(next);
+    setSaveError(null);
   };
   const envDirty = editing !== null && !isDeepEqual(form, formBaseline);
 
   const save = async () => {
     if (!form.name.trim()) {
-      toast.error(t("qa.settings.nameRequired"));
+      setSaveError(t("qa.settings.nameRequired"));
+      return;
+    }
+    if (form.base_url.trim() && !URL_PATTERN.test(form.base_url.trim())) {
+      setSaveError(t("profileModal.urlInvalid"));
       return;
     }
     setSaving(true);
+    setSaveError(null);
     try {
       if (editing === "new") {
         await createQaEnvironment(projectId, {
@@ -430,7 +484,7 @@ function EnvTab({ projectId }: { projectId: number }) {
       setEditing(null);
       void load();
     } catch (error: any) {
-      toast.error(error.message);
+      setSaveError(error?.message || String(error));
     } finally {
       setSaving(false);
     }
@@ -438,7 +492,7 @@ function EnvTab({ projectId }: { projectId: number }) {
 
   const remove = async (env: QaEnv) => {
     const ok = await confirm({
-      title: t("qa.settings.deleteEnvTitle"),
+      title: t("qa.settings.deleteEnvTitle", { name: env.name }),
       description: t("qa.settings.deleteEnvDesc", { name: env.name }),
       confirmText: t("qa.common.delete"),
       danger: true,
@@ -449,7 +503,7 @@ function EnvTab({ projectId }: { projectId: number }) {
       toast.success(t("qa.common.saved"));
       void load();
     } catch (error: any) {
-      toast.error(error.message);
+      setLoadError(error?.message || String(error));
     }
   };
 
@@ -475,6 +529,7 @@ function EnvTab({ projectId }: { projectId: number }) {
     setRowsBaseline({ rows: nextRows, cleared: [] });
     setVarErrors({});
     setCleared([]);
+    setVarsSaveError(null);
   };
   const varsDirty =
     varsEnv !== null &&
@@ -500,6 +555,7 @@ function EnvTab({ projectId }: { projectId: number }) {
     const errors = validateEnvVarKeys(rows);
     setVarErrors(errors);
     if (Object.keys(errors).length > 0) return;
+    setVarsSaveError(null);
     try {
       const next = await setQaEnvironmentVariables(
         varsEnv.id,
@@ -509,7 +565,7 @@ function EnvTab({ projectId }: { projectId: number }) {
       setVarsEnv(null);
       setEnvs((prev) => prev.map((env) => (env.id === next.id ? next : env)));
     } catch (error: any) {
-      toast.error(t("common.saveFailed"), error.message);
+      setVarsSaveError(error?.message || String(error));
     }
   };
 
@@ -592,12 +648,28 @@ function EnvTab({ projectId }: { projectId: number }) {
           {t("qa.settings.newEnv")}
         </Button>
       </div>
+      {loadError ? (
+        <div className="mb-3">
+          <ErrorHint error={loadError} errorStatus={loadErrorStatus} onRetry={() => void load()} />
+        </div>
+      ) : null}
       <DataTable<QaEnv>
         rowKey="id"
         dataSource={envs}
         columns={columns}
         loading={loading}
-        emptyText={t("common.noData")}
+        emptyText={
+          <EmptyState
+            title={t("qa.env.emptyTitle")}
+            description={t("qa.env.emptyDesc")}
+            action={
+              <Button size="sm" className="rounded-lg" onClick={() => openEditor("new")}>
+                <Plus className="size-3.5" />
+                {t("qa.settings.newEnv")}
+              </Button>
+            }
+          />
+        }
       />
 
       <CenterMorphModal
@@ -608,7 +680,13 @@ function EnvTab({ projectId }: { projectId: number }) {
         }}
       >
         <CenterMorphModalContent ariaLabel={t("qa.settings.newEnv")} className="max-w-[520px]">
-          <div className="p-6">
+          <form
+            className="p-6"
+            onSubmit={(e) => {
+              e.preventDefault();
+              void save();
+            }}
+          >
             <h2 className="m-0 text-lg font-semibold text-foreground">
               {editing === "new" ? t("qa.settings.newEnv") : t("qa.settings.editEnv")}
             </h2>
@@ -618,28 +696,38 @@ function EnvTab({ projectId }: { projectId: number }) {
                 value={form.name}
                 onChange={(value) => setForm((prev) => ({ ...prev, name: value }))}
                 placeholder="staging"
+                autoFocus
               />
               <Input
+                type="url"
                 label={t("qa.settings.baseUrl")}
                 value={form.base_url}
                 onChange={(value) => setForm((prev) => ({ ...prev, base_url: value }))}
+                onBlur={() => {
+                  if (form.base_url.trim() && !URL_PATTERN.test(form.base_url.trim())) {
+                    setSaveError(t("profileModal.urlInvalid"));
+                  } else if (saveError === t("profileModal.urlInvalid")) {
+                    setSaveError(null);
+                  }
+                }}
                 placeholder="https://staging.example.com"
               />
               <p className="text-[11px] text-muted-foreground">
                 {t("qa.settings.envCompatHint")}
               </p>
             </div>
+            {saveError ? <InlineError className="mt-4" message={saveError} /> : null}
             <div className="mt-6 flex justify-end gap-2">
               <CenterMorphModalClose>
-                <Button size="sm" variant="outline">
+                <Button type="button" size="sm" variant="outline">
                   {t("common.cancel")}
                 </Button>
               </CenterMorphModalClose>
-              <Button size="sm" disabled={saving} onClick={() => void save()}>
+              <Button type="submit" size="sm" disabled={saving}>
                 {t("qa.common.save")}
               </Button>
             </div>
-          </div>
+          </form>
         </CenterMorphModalContent>
       </CenterMorphModal>
 
@@ -745,6 +833,11 @@ function EnvTab({ projectId }: { projectId: number }) {
               {t("qa.settings.addVar")}
             </Button>
           </div>
+          {varsSaveError ? (
+            <div className="px-5 pt-3">
+              <InlineError message={varsSaveError} />
+            </div>
+          ) : null}
           <div className="flex justify-end gap-2 border-t border-border px-5 py-3">
             <Button size="sm" variant="outline" onClick={() => void closeVars()}>
               {t("common.cancel")}
@@ -803,14 +896,19 @@ function DataSourceTab({ projectId }: { projectId: number }) {
   const [formBaseline, setFormBaseline] = useState<DsForm>(emptyDs);
   const [saving, setSaving] = useState(false);
   const [testResult, setTestResult] = useState<QaDataSourceTestResult | null>(null);
+  const [envsError, setEnvsError] = useState<string | null>(null);
+  const [loadError, setLoadError] = useState<string | null>(null);
+  const [loadErrorStatus, setLoadErrorStatus] = useState<number | null>(null);
+  const [saveError, setSaveError] = useState<string | null>(null);
 
   useEffect(() => {
+    setEnvsError(null);
     listQaEnvironments(projectId)
       .then((list) => {
         setEnvs(list);
         setEnvId((list.find((item) => item.is_default) ?? list[0])?.id ?? null);
       })
-      .catch((error: any) => toast.error(error.message));
+      .catch((error: any) => setEnvsError(error?.message || String(error)));
   }, [projectId]);
 
   const load = async () => {
@@ -819,6 +917,8 @@ function DataSourceTab({ projectId }: { projectId: number }) {
       return;
     }
     setLoading(true);
+    setLoadError(null);
+    setLoadErrorStatus(null);
     try {
       setItems(await listQaEnvironmentDataSources(envId));
       setUnsupported(false);
@@ -827,7 +927,8 @@ function DataSourceTab({ projectId }: { projectId: number }) {
         setUnsupported(true);
         setItems([]);
       } else {
-        toast.error(error.message);
+        setLoadError(error?.message || String(error));
+        setLoadErrorStatus(error instanceof QaError ? error.status : null);
       }
     } finally {
       setLoading(false);
@@ -858,6 +959,7 @@ function DataSourceTab({ projectId }: { projectId: number }) {
             max_rows: String(item.max_rows),
           };
     setTestResult(null);
+    setSaveError(null);
     setEditing(item);
     setForm(next);
     setFormBaseline(next);
@@ -882,10 +984,11 @@ function DataSourceTab({ projectId }: { projectId: number }) {
   const save = async () => {
     if (!envId) return;
     if (!form.name.trim() || !form.host.trim() || !form.database.trim()) {
-      toast.error(t("qa.settings.dsRequired"));
+      setSaveError(t("qa.settings.dsRequired"));
       return;
     }
     setSaving(true);
+    setSaveError(null);
     try {
       if (editing === "new") {
         await createQaEnvironmentDataSource(envId, input());
@@ -896,7 +999,7 @@ function DataSourceTab({ projectId }: { projectId: number }) {
       setEditing(null);
       void load();
     } catch (error: any) {
-      toast.error(error.message);
+      setSaveError(error?.message || String(error));
     } finally {
       setSaving(false);
     }
@@ -910,15 +1013,16 @@ function DataSourceTab({ projectId }: { projectId: number }) {
         ...(editing && editing !== "new" ? { id: editing.id } : {}),
       } as any);
       setTestResult(result);
+      setSaveError(null);
     } catch (error: any) {
-      toast.error(error.message);
+      setSaveError(error?.message || String(error));
     }
   };
 
   const remove = async (item: QaEnvironmentDataSource) => {
     if (!envId) return;
     const ok = await confirm({
-      title: t("qa.settings.deleteDsTitle"),
+      title: t("qa.settings.deleteDsTitle", { name: item.name }),
       description: t("qa.settings.deleteDsDesc", { name: item.name }),
       confirmText: t("qa.common.delete"),
       danger: true,
@@ -929,7 +1033,7 @@ function DataSourceTab({ projectId }: { projectId: number }) {
       toast.success(t("qa.common.saved"));
       void load();
     } catch (error: any) {
-      toast.error(error.message);
+      setLoadError(error?.message || String(error));
     }
   };
 
@@ -1010,6 +1114,16 @@ function DataSourceTab({ projectId }: { projectId: number }) {
           </Button>
         </div>
       </div>
+      {envsError ? (
+        <div className="mb-3">
+          <InlineError message={envsError} />
+        </div>
+      ) : null}
+      {loadError ? (
+        <div className="mb-3">
+          <ErrorHint error={loadError} errorStatus={loadErrorStatus} onRetry={() => void load()} />
+        </div>
+      ) : null}
       {unsupported ? (
         <Unsupported hint={t("qa.settings.dsUnsupported")} />
       ) : (
@@ -1018,7 +1132,7 @@ function DataSourceTab({ projectId }: { projectId: number }) {
           dataSource={items}
           columns={columns}
           loading={loading}
-          emptyText={t("common.noData")}
+          emptyText={<EmptyState title={t("qa.settings.dsEmpty")} />}
         />
       )}
 
@@ -1033,7 +1147,13 @@ function DataSourceTab({ projectId }: { projectId: number }) {
           ariaLabel={t("qa.settings.newDataSource")}
           className="max-w-[640px]"
         >
-          <div className="p-6">
+          <form
+            className="p-6"
+            onSubmit={(e) => {
+              e.preventDefault();
+              void save();
+            }}
+          >
             <h2 className="m-0 text-lg font-semibold text-foreground">
               {editing === "new" ? t("qa.settings.newDataSource") : t("qa.settings.editDataSource")}
             </h2>
@@ -1042,6 +1162,7 @@ function DataSourceTab({ projectId }: { projectId: number }) {
                 label={t("qa.common.name")}
                 value={form.name}
                 onChange={(value) => setForm((prev) => ({ ...prev, name: value }))}
+                autoFocus
               />
               <label className="flex flex-col gap-1.5">
                 <span className="px-1 text-sm font-medium text-foreground">
@@ -1144,21 +1265,22 @@ function DataSourceTab({ projectId }: { projectId: number }) {
                 ) : null}
               </div>
             ) : null}
+            {saveError ? <InlineError className="mt-4" message={saveError} /> : null}
             <div className="mt-6 flex justify-end gap-2">
               <CenterMorphModalClose>
-                <Button size="sm" variant="outline">
+                <Button type="button" size="sm" variant="outline">
                   {t("common.cancel")}
                 </Button>
               </CenterMorphModalClose>
-              <Button size="sm" variant="outline" onClick={() => void test()}>
+              <Button type="button" size="sm" variant="outline" onClick={() => void test()}>
                 <Wand2 className="size-3.5" />
                 {t("qa.settings.testConnection")}
               </Button>
-              <Button size="sm" disabled={saving} onClick={() => void save()}>
+              <Button type="submit" size="sm" disabled={saving}>
                 {t("qa.common.save")}
               </Button>
             </div>
-          </div>
+          </form>
         </CenterMorphModalContent>
       </CenterMorphModal>
     </>
@@ -1188,16 +1310,21 @@ function FileTab({ projectId }: { projectId: number }) {
   const [uploadReplace, setUploadReplace] = useState(false);
   const [uploadFile, setUploadFile] = useState<File | null>(null);
   const [uploading, setUploading] = useState(false);
+  const [envsError, setEnvsError] = useState<string | null>(null);
+  const [loadError, setLoadError] = useState<string | null>(null);
+  const [loadErrorStatus, setLoadErrorStatus] = useState<number | null>(null);
+  const [uploadError, setUploadError] = useState<string | null>(null);
   const fileRef = useRef<HTMLInputElement>(null);
   const pageSize = 20;
 
   useEffect(() => {
+    setEnvsError(null);
     listQaEnvironments(projectId)
       .then((list) => {
         setEnvs(list);
         setEnvId((list.find((item) => item.is_default) ?? list[0])?.id ?? null);
       })
-      .catch((error: any) => toast.error(error.message));
+      .catch((error: any) => setEnvsError(error?.message || String(error)));
   }, [projectId]);
 
   const load = async () => {
@@ -1207,6 +1334,8 @@ function FileTab({ projectId }: { projectId: number }) {
       return;
     }
     setLoading(true);
+    setLoadError(null);
+    setLoadErrorStatus(null);
     try {
       const result = await listQaEnvironmentFiles(envId, {
         limit: pageSize,
@@ -1221,7 +1350,8 @@ function FileTab({ projectId }: { projectId: number }) {
         setItems([]);
         setTotal(0);
       } else {
-        toast.error(error.message);
+        setLoadError(error?.message || String(error));
+        setLoadErrorStatus(error instanceof QaError ? error.status : null);
       }
     } finally {
       setLoading(false);
@@ -1238,15 +1368,17 @@ function FileTab({ projectId }: { projectId: number }) {
     setUploadDesc("");
     setUploadReplace(false);
     setUploadFile(null);
+    setUploadError(null);
     setUploadOpen(true);
   };
 
   const doUpload = async () => {
     if (!envId || !uploadFile || !uploadKey.trim()) {
-      toast.error(t("qa.settings.fileRequired"));
+      setUploadError(t("qa.settings.fileRequired"));
       return;
     }
     setUploading(true);
+    setUploadError(null);
     try {
       await uploadQaEnvironmentFile(envId, {
         key: uploadKey.trim(),
@@ -1259,7 +1391,7 @@ function FileTab({ projectId }: { projectId: number }) {
       setPage(1);
       void load();
     } catch (error: any) {
-      toast.error(error.message);
+      setUploadError(error?.message || String(error));
     } finally {
       setUploading(false);
     }
@@ -1268,7 +1400,7 @@ function FileTab({ projectId }: { projectId: number }) {
   const remove = async (file: QaProjectFile) => {
     if (!envId) return;
     const ok = await confirm({
-      title: t("qa.settings.deleteFileTitle"),
+      title: t("qa.settings.deleteFileTitle", { name: file.original_name }),
       description: t("qa.settings.deleteFileDesc", { name: file.original_name }),
       confirmText: t("qa.common.delete"),
       danger: true,
@@ -1279,7 +1411,7 @@ function FileTab({ projectId }: { projectId: number }) {
       toast.success(t("qa.common.saved"));
       void load();
     } catch (error: any) {
-      toast.error(error.message);
+      setLoadError(error?.message || String(error));
     }
   };
 
@@ -1315,7 +1447,7 @@ function FileTab({ projectId }: { projectId: number }) {
       width: 180,
       render: (_, row) => (
         <span className="text-[11px] text-muted-foreground">
-          {row.created_by_name || "—"} · {when(row.created_at)}
+          {row.created_by_name || "—"} · <span title={timeTitle(row.created_at)}>{fmtTime(row.created_at)}</span>
         </span>
       ),
     },
@@ -1373,6 +1505,16 @@ function FileTab({ projectId }: { projectId: number }) {
           </Button>
         </div>
       </div>
+      {envsError ? (
+        <div className="mb-3">
+          <InlineError message={envsError} />
+        </div>
+      ) : null}
+      {loadError ? (
+        <div className="mb-3">
+          <ErrorHint error={loadError} errorStatus={loadErrorStatus} onRetry={() => void load()} />
+        </div>
+      ) : null}
       {unsupported ? (
         <Unsupported hint={t("qa.settings.fileUnsupported")} />
       ) : (
@@ -1381,7 +1523,7 @@ function FileTab({ projectId }: { projectId: number }) {
           dataSource={items}
           columns={columns}
           loading={loading}
-          emptyText={t("common.noData")}
+          emptyText={<EmptyState title={t("qa.settings.fileEmpty")} />}
           serverPagination={{
             page,
             total,
@@ -1397,7 +1539,13 @@ function FileTab({ projectId }: { projectId: number }) {
         onOpenChange={setUploadOpen}
       >
         <CenterMorphModalContent ariaLabel={t("qa.settings.upload")} className="max-w-[520px]">
-          <div className="p-6">
+          <form
+            className="p-6"
+            onSubmit={(e) => {
+              e.preventDefault();
+              void doUpload();
+            }}
+          >
             <h2 className="m-0 text-lg font-semibold text-foreground">
               {t("qa.settings.upload")}
             </h2>
@@ -1438,17 +1586,18 @@ function FileTab({ projectId }: { projectId: number }) {
                 label={t("qa.settings.replace")}
               />
             </div>
+            {uploadError ? <InlineError className="mt-4" message={uploadError} /> : null}
             <div className="mt-6 flex justify-end gap-2">
               <CenterMorphModalClose>
-                <Button size="sm" variant="outline">
+                <Button type="button" size="sm" variant="outline">
                   {t("common.cancel")}
                 </Button>
               </CenterMorphModalClose>
-              <Button size="sm" disabled={uploading} onClick={() => void doUpload()}>
+              <Button type="submit" size="sm" disabled={uploading}>
                 {t("qa.settings.upload")}
               </Button>
             </div>
-          </div>
+          </form>
         </CenterMorphModalContent>
       </CenterMorphModal>
     </>
@@ -1467,11 +1616,14 @@ function OpenApiTab({ projectId }: { projectId: number }) {
   const [loading, setLoading] = useState(false);
   const [importing, setImporting] = useState(false);
   const [result, setResult] = useState<string | null>(null);
+  const [changes, setChanges] = useState<string[]>([]);
+  const [actionError, setActionError] = useState<string | null>(null);
 
   const doPreview = async () => {
     if (!spec.trim()) return;
     setLoading(true);
     setResult(null);
+    setActionError(null);
     try {
       const next = await previewQaOpenApi(projectId, spec);
       setPreview(next);
@@ -1479,8 +1631,9 @@ function OpenApiTab({ projectId }: { projectId: number }) {
         next.operations.filter((item) => !item.existing).map((item) => item.id),
       );
     } catch (error: any) {
-      if (is404(error)) toast.error(t("qa.settings.openApiUnsupported"));
-      else toast.error(error.message);
+      setActionError(
+        is404(error) ? t("qa.settings.openApiUnsupported") : error?.message || String(error),
+      );
     } finally {
       setLoading(false);
     }
@@ -1488,7 +1641,22 @@ function OpenApiTab({ projectId }: { projectId: number }) {
 
   const doImport = async () => {
     if (!preview || selected.length === 0) return;
+    const existingOps = preview.operations.filter(
+      (op) => selected.includes(op.id) && op.existing,
+    );
+    if (existingOps.length > 0) {
+      const ok = await confirm({
+        title: t("qa.settings.openApiOverwriteTitle", { n: existingOps.length }),
+        description: t("qa.settings.openApiOverwriteDesc", {
+          paths: existingOps.map((op) => `${op.method} ${op.path}`).join("、"),
+        }),
+        confirmText: t("qa.settings.import"),
+        danger: true,
+      });
+      if (!ok) return;
+    }
     setImporting(true);
+    setActionError(null);
     try {
       const r = await importQaOpenApi(
         projectId,
@@ -1504,9 +1672,18 @@ function OpenApiTab({ projectId }: { projectId: number }) {
           skipped: r.cases_skipped,
         }),
       );
+      setChanges(
+        r.changes?.length
+          ? r.changes
+          : preview.operations
+              .filter((op) => selected.includes(op.id))
+              .flatMap((op) =>
+                (op.changes || []).map((c) => `${op.method} ${op.path}: ${c}`),
+              ),
+      );
       toast.success(t("qa.settings.importDoneShort"));
     } catch (error: any) {
-      toast.error(error.message);
+      setActionError(error?.message || String(error));
     } finally {
       setImporting(false);
     }
@@ -1580,6 +1757,7 @@ function OpenApiTab({ projectId }: { projectId: number }) {
           rows={10}
           placeholder={t("qa.settings.openApiPlaceholder")}
         />
+        {actionError ? <InlineError className="mt-3" message={actionError} /> : null}
         <div className="mt-3 flex justify-end">
           <Button size="sm" variant="outline" disabled={loading || !spec.trim()} onClick={() => void doPreview()}>
             <Wand2 className="size-3.5" />
@@ -1602,7 +1780,7 @@ function OpenApiTab({ projectId }: { projectId: number }) {
             rowKey="id"
             dataSource={preview.operations}
             columns={columns}
-            emptyText={t("common.noData")}
+            emptyText={<EmptyState title={t("qa.settings.apiEmpty")} />}
           />
           <div className="mt-3 flex flex-wrap items-end gap-3 rounded-xl border border-border bg-card p-3">
             <Input
@@ -1627,6 +1805,20 @@ function OpenApiTab({ projectId }: { projectId: number }) {
           </div>
           {result ? (
             <p className="mt-2 text-[12px] text-success">{result}</p>
+          ) : null}
+          {result && changes.length > 0 ? (
+            <div className="mt-2 rounded-lg border border-border bg-muted/30 px-3 py-2 text-[12px]">
+              <div className="mb-1 font-medium text-foreground">
+                {t("qa.settings.importChanges")}
+              </div>
+              <ul className="m-0 list-disc space-y-0.5 pl-5 text-muted-foreground">
+                {changes.map((c, i) => (
+                  <li key={i} className="break-words font-mono">
+                    {c}
+                  </li>
+                ))}
+              </ul>
+            </div>
           ) : null}
         </div>
       ) : null}

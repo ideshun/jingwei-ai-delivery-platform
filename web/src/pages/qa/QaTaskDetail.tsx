@@ -17,7 +17,10 @@ import {
 } from "../../components/motion/center-morph-modal";
 import { toast } from "../../ui/toast";
 import { confirm } from "../../ui/confirm";
-import { dur, qa, type QaBatch, type QaEnv, type QaTask } from "../../qa";
+import InlineError from "../../ui/InlineError";
+import EmptyState from "../../ui/EmptyState";
+import { dur, qa, type QaBatch, type QaTask } from "../../qa";
+import { QA_DEFAULT_ENV, intersectEnvNames } from "../../lib/qaEnvs";
 import {
   BatchStatus,
   Card,
@@ -26,8 +29,10 @@ import {
   Hint,
   Progress,
   QaNav,
+  QueryState,
   RefreshButton,
   ReqLink,
+  StageBadge,
   Toolbar,
   fmtWhen,
   useQaData,
@@ -146,7 +151,7 @@ export default function QaTaskDetail() {
 
   const removeTask = async () => {
     const ok = await confirm({
-      title: t("qa.tasks.deleteTitle"),
+      title: t("qa.tasks.deleteTitle", { name: task.data?.name || "" }),
       description: t("qa.tasks.deleteDesc"),
       danger: true,
       confirmText: t("qa.common.delete"),
@@ -167,7 +172,11 @@ export default function QaTaskDetail() {
     return (
       <Page title={t("qa.taskDetail.title")}>
         <QaNav />
-        <ErrorHint error={task.error} onRetry={() => task.reload()} />
+        <ErrorHint
+          error={task.error}
+          errorStatus={task.errorStatus}
+          onRetry={() => task.reload()}
+        />
         <div className="mt-3">
           <Link to="/qa/tasks" className="text-[13px] text-primary hover:underline">
             {t("qa.taskDetail.back")}
@@ -298,6 +307,7 @@ function CasesTab({ taskId }: { taskId: string }) {
     {
       title: t("qa.stats.caseName"),
       dataIndex: "name",
+      sortable: true,
       render: (_v, c) => (
         <Link
           to={`/qa/cases/${c.id}`}
@@ -326,9 +336,7 @@ function CasesTab({ taskId }: { taskId: string }) {
       width: 90,
       render: (_v, c) => (
         <span className="text-[12px]">
-          {c.effective_stage === "released"
-            ? t("qa.features.stageReleased")
-            : t("qa.features.stageIteration")}
+          <StageBadge stage={c.effective_stage} />
         </span>
       ),
     },
@@ -350,12 +358,21 @@ function CasesTab({ taskId }: { taskId: string }) {
           {t("qa.taskDetail.caseHint", { n: cases.data.length })}
         </span>
       </Toolbar>
+      {cases.error ? (
+        <div className="mb-3">
+          <ErrorHint
+            error={cases.error}
+            errorStatus={cases.errorStatus}
+            onRetry={() => cases.reload()}
+          />
+        </div>
+      ) : null}
       <DataTable
         rowKey="id"
         dataSource={cases.data}
         columns={columns}
         loading={cases.loading}
-        emptyText={t("qa.taskDetail.noCases")}
+        emptyText={<EmptyState title={t("qa.taskDetail.noCases")} />}
       />
     </>
   );
@@ -374,6 +391,7 @@ function TaskFeaturesTab({ taskId }: { taskId: string }) {
     {
       title: t("qa.stats.feature"),
       dataIndex: "name",
+      sortable: true,
       render: (_v, f) => (
         <Link
           to={`/qa/features/${f.id}`}
@@ -387,11 +405,7 @@ function TaskFeaturesTab({ taskId }: { taskId: string }) {
       title: t("qa.taskDetail.colStage"),
       width: 110,
       render: (_v, f) => (
-        <Badge tone={f.stage === "released" ? "success" : "info"}>
-          {f.stage === "released"
-            ? t("qa.features.stageReleased")
-            : t("qa.features.stageIteration")}
-        </Badge>
+        <StageBadge stage={f.stage} />
       ),
     },
     {
@@ -406,13 +420,24 @@ function TaskFeaturesTab({ taskId }: { taskId: string }) {
     },
   ];
   return (
-    <DataTable
-      rowKey="id"
-      dataSource={features.data}
-      columns={columns}
-      loading={features.loading}
-      emptyText={t("qa.feature.caseCount")}
-    />
+    <>
+      {features.error ? (
+        <div className="mb-3">
+          <ErrorHint
+            error={features.error}
+            errorStatus={features.errorStatus}
+            onRetry={() => features.reload()}
+          />
+        </div>
+      ) : null}
+      <DataTable
+        rowKey="id"
+        dataSource={features.data}
+        columns={columns}
+        loading={features.loading}
+        emptyText={<EmptyState title={t("qa.feature.caseCount")} />}
+      />
+    </>
   );
 }
 
@@ -476,12 +501,21 @@ function TaskBatchesTab({ task }: { task: QaTask }) {
           {t("qa.taskDetail.allBatches")}
         </Link>
       </Toolbar>
+      {batches.error ? (
+        <div className="mb-3">
+          <ErrorHint
+            error={batches.error}
+            errorStatus={batches.errorStatus}
+            onRetry={() => batches.reload()}
+          />
+        </div>
+      ) : null}
       <DataTable
         rowKey="id"
         dataSource={batches.data.items}
         columns={columns}
         loading={batches.loading}
-        emptyText={t("qa.tasks.noRun")}
+        emptyText={<EmptyState title={t("qa.tasks.noRun")} />}
         onRowClick={(b) => nav(`/qa/executions/${b.id}`)}
       />
     </>
@@ -556,6 +590,20 @@ function TaskFlowTab({ task }: { task: QaTask }) {
 
   return (
     <div className="space-y-4">
+      {flows.error ? (
+        <ErrorHint
+          error={flows.error}
+          errorStatus={flows.errorStatus}
+          onRetry={() => flows.reload()}
+        />
+      ) : null}
+      {deps.error ? (
+        <ErrorHint
+          error={deps.error}
+          errorStatus={deps.errorStatus}
+          onRetry={() => deps.reload()}
+        />
+      ) : null}
       <Card
         title={t("qa.taskDetail.flowTitle")}
         extra={
@@ -660,6 +708,18 @@ function TaskTagsTab({ task }: { task: QaTask }) {
         </Button>
       }
     >
+      {own.error || all.error ? (
+        <div className="mb-3">
+          <ErrorHint
+            error={own.error || all.error}
+            errorStatus={own.error ? own.errorStatus : all.errorStatus}
+            onRetry={() => {
+              own.reload();
+              all.reload();
+            }}
+          />
+        </div>
+      ) : null}
       {all.data.length === 0 ? (
         <Empty>{t("qa.taskDetail.noTags")}</Empty>
       ) : (
@@ -701,6 +761,7 @@ function TaskScheduleTab({ taskId }: { taskId: string }) {
   const [timezone, setTimezone] = useState("Asia/Shanghai");
   const [enabled, setEnabled] = useState(true);
   const [saving, setSaving] = useState(false);
+  const [saveError, setSaveError] = useState<string | null>(null);
 
   useEffect(() => {
     const s = schedule.data;
@@ -712,6 +773,7 @@ function TaskScheduleTab({ taskId }: { taskId: string }) {
   }, [schedule.data]);
 
   const save = async () => {
+    setSaveError(null);
     if (!cron.trim()) {
       toast.error(t("qa.taskDetail.cronRequired"));
       return;
@@ -725,7 +787,7 @@ function TaskScheduleTab({ taskId }: { taskId: string }) {
       schedule.setData(r);
       toast.success(t("qa.common.saved"));
     } catch (e: any) {
-      toast.error(e?.message || String(e));
+      setSaveError(e?.message || String(e));
     } finally {
       setSaving(false);
     }
@@ -740,7 +802,7 @@ function TaskScheduleTab({ taskId }: { taskId: string }) {
       setCron("");
       toast.success(t("qa.common.saved"));
     } catch (e: any) {
-      toast.error(e?.message || String(e));
+      setSaveError(e?.message || String(e));
     }
   };
 
@@ -748,6 +810,14 @@ function TaskScheduleTab({ taskId }: { taskId: string }) {
   return (
     <Card title={t("qa.taskDetail.scheduleTitle")}>
       <div className="grid max-w-xl gap-3">
+        {schedule.error ? (
+          <ErrorHint
+            error={schedule.error}
+            errorStatus={schedule.errorStatus}
+            onRetry={() => schedule.reload()}
+          />
+        ) : null}
+        {saveError ? <InlineError message={saveError} /> : null}
         <Input
           label={t("qa.taskDetail.cron")}
           value={cron}
@@ -814,9 +884,11 @@ function TaskSignoffTab({ taskId }: { taskId: string }) {
   );
   const [note, setNote] = useState("");
   const [busy, setBusy] = useState(false);
+  const [actionError, setActionError] = useState<string | null>(null);
 
   const sign = async () => {
     setBusy(true);
+    setActionError(null);
     try {
       const r = await qa<Signoff>(`/api/tasks/${taskId}/signoff`, {
         method: "POST",
@@ -826,7 +898,7 @@ function TaskSignoffTab({ taskId }: { taskId: string }) {
       setNote("");
       toast.success(t("qa.taskDetail.signed"));
     } catch (e: any) {
-      toast.error(e?.message || String(e));
+      setActionError(e?.message || String(e));
     } finally {
       setBusy(false);
     }
@@ -836,6 +908,7 @@ function TaskSignoffTab({ taskId }: { taskId: string }) {
     const ok = await confirm({ title: t("qa.taskDetail.revokeConfirm"), danger: true });
     if (!ok) return;
     setBusy(true);
+    setActionError(null);
     try {
       const r = await qa<Signoff>(`/api/tasks/${taskId}/signoff/revoke`, {
         method: "POST",
@@ -844,7 +917,7 @@ function TaskSignoffTab({ taskId }: { taskId: string }) {
       signoff.setData(r);
       toast.success(t("qa.taskDetail.revoked"));
     } catch (e: any) {
-      toast.error(e?.message || String(e));
+      setActionError(e?.message || String(e));
     } finally {
       setBusy(false);
     }
@@ -854,6 +927,14 @@ function TaskSignoffTab({ taskId }: { taskId: string }) {
   return (
     <Card title={t("qa.taskDetail.signoffTitle")}>
       <div className="max-w-xl space-y-3">
+        {signoff.error ? (
+          <ErrorHint
+            error={signoff.error}
+            errorStatus={signoff.errorStatus}
+            onRetry={() => signoff.reload()}
+          />
+        ) : null}
+        {actionError ? <InlineError message={actionError} /> : null}
         {s.signed && s.signoff ? (
           <div className="space-y-1 text-[13px]">
             <div className="flex items-center gap-2">
@@ -921,8 +1002,10 @@ function EditTaskModal({
     gate_min_pass_rate: "",
     gate_fail_on_p0: false,
   });
-  const [envs, setEnvs] = useState<QaEnv[]>([]);
+  const [envNames, setEnvNames] = useState<string[]>([]);
+  const [envsError, setEnvsError] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
+  const [saveError, setSaveError] = useState<string | null>(null);
 
   useEffect(() => {
     if (!open) return;
@@ -936,12 +1019,45 @@ function EditTaskModal({
         task.gate_min_pass_rate != null ? String(task.gate_min_pass_rate) : "",
       gate_fail_on_p0: !!task.gate_fail_on_p0,
     });
-    qa<QaEnv[]>(`/api/systems/${task.system_id}/environments`)
-      .then(setEnvs)
-      .catch(() => setEnvs([]));
-  }, [open, task]);
+    setEnvsError(null);
+    setSaveError(null);
+    setEnvNames([]);
+    let alive = true;
+    (async () => {
+      try {
+        const feats = await qa<{ id: string; system_id: number }[]>(
+          `/api/tasks/${task.id}/features`,
+        );
+        const systemIds = [...new Set(feats.map((f) => f.system_id))];
+        if (!systemIds.length) systemIds.push(task.system_id);
+        const lists = await Promise.all(
+          systemIds.map((sid) =>
+            qa<{ name: string }[]>(`/api/systems/${sid}/environments`),
+          ),
+        );
+        if (!alive) return;
+        const names = intersectEnvNames(lists);
+        setEnvNames(names);
+        setForm((cur) =>
+          cur.environment_name &&
+          cur.environment_name !== QA_DEFAULT_ENV &&
+          !names.includes(cur.environment_name)
+            ? { ...cur, environment_name: "" }
+            : cur,
+        );
+      } catch (e: any) {
+        if (!alive) return;
+        setEnvNames([]);
+        setEnvsError(e?.message || t("common.loadFailed"));
+      }
+    })();
+    return () => {
+      alive = false;
+    };
+  }, [open, task, t]);
 
   const save = async () => {
+    setSaveError(null);
     if (!form.name.trim()) {
       toast.error(t("qa.tasks.nameRequired"));
       return;
@@ -966,7 +1082,7 @@ function EditTaskModal({
       toast.success(t("qa.common.saved"));
       onSaved();
     } catch (e: any) {
-      toast.error(e?.message || String(e));
+      setSaveError(e?.message || String(e));
     } finally {
       setSaving(false);
     }
@@ -975,12 +1091,19 @@ function EditTaskModal({
   return (
     <CenterMorphModal open={open} onOpenChange={onOpenChange}>
       <CenterMorphModalContent ariaLabel={t("qa.tasks.editTitle")} className="max-w-[560px]">
-        <div className="space-y-3 p-6">
+        <form
+          className="space-y-3 p-6"
+          onSubmit={(e) => {
+            e.preventDefault();
+            void save();
+          }}
+        >
           <h2 className="m-0 text-lg font-semibold text-foreground">{t("qa.tasks.editTitle")}</h2>
           <Input
             label={t("qa.common.name")}
             value={form.name}
             onChange={(v) => setForm({ ...form, name: v })}
+            autoFocus
             classNames={{ field: "rounded-lg" }}
           />
           <Textarea
@@ -995,10 +1118,13 @@ function EditTaskModal({
               <SearchSelect
                 value={form.environment_name || null}
                 onChange={(v) => setForm({ ...form, environment_name: v == null ? "" : String(v) })}
-                options={envs.map((e) => ({ value: e.name, label: e.name }))}
+                options={envNames.map((name) => ({ value: name, label: name }))}
                 placeholder={t("qa.env.default")}
                 clearable
               />
+              {envsError ? (
+                <InlineError className="mt-1" message={envsError} />
+              ) : null}
             </div>
             <Input
               type="number"
@@ -1037,15 +1163,16 @@ function EditTaskModal({
               </div>
             )}
           </div>
+          {saveError ? <InlineError message={saveError} /> : null}
           <div className="flex justify-end gap-2 pt-1">
-            <Button variant="outline" size="sm" className="rounded-lg" onClick={() => onOpenChange(false)}>
+            <Button type="button" variant="outline" size="sm" className="rounded-lg" onClick={() => onOpenChange(false)}>
               {t("qa.common.close")}
             </Button>
-            <Button size="sm" className="rounded-lg" disabled={saving} onClick={save}>
+            <Button type="submit" size="sm" className="rounded-lg" disabled={saving}>
               {t("qa.common.save")}
             </Button>
           </div>
-        </div>
+        </form>
       </CenterMorphModalContent>
     </CenterMorphModal>
   );

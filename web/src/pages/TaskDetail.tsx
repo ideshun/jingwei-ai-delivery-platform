@@ -18,6 +18,7 @@ import { confirm } from "../ui/confirm";
 import { toast } from "../ui/toast";
 import DocPreview from "../components/DocPreview";
 import { STATUS, type TaskEvent } from "./Tasks";
+import { fmtTime, timeTitle } from "../lib/time";
 import {
   actionRow,
   chainExpandSetter,
@@ -415,7 +416,7 @@ export default function TaskDetail() {
               name: task.system_name || d.project?.name || `#${req.system_id}`,
             })}
           </span>
-          <span>{t("taskDetail.created", { time: (task.created_at || "").slice(0, 19) })}</span>
+          <span title={timeTitle(task.created_at)}>{t("taskDetail.created", { time: fmtTime(task.created_at) })}</span>
         </div>
         {task.scope && (
           <div className="td-scope">

@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { Link, useNavigate, useParams } from "react-router-dom";
 import { useTranslation } from "react-i18next";
 import {
@@ -19,7 +19,7 @@ import { Button } from "../components/motion/button/index";
 import { confirm } from "../ui/confirm";
 import { toast } from "../ui/toast";
 import { qa, type QaCase, type QaFeature, type QaSystem } from "../qa";
-import { Hint, QaNav, ReqLink } from "./qa/kit";
+import { Hint, QaNav, ReqLink, StageBadge } from "./qa/kit";
 
 /**
  * 功能详情页：对齐 aster-qa 的功能详情信息架构。
@@ -36,6 +36,7 @@ export default function QaFeaturePage() {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
   const [running, setRunning] = useState(false);
+  const runningRef = useRef(false);
 
   const load = () => {
     if (!fid) return;
@@ -103,7 +104,7 @@ export default function QaFeaturePage() {
 
   const remove = async (c: QaCase) => {
     const ok = await confirm({
-      title: t("qa.case.deleteConfirm"),
+      title: t("qa.case.deleteConfirm", { name: c.name }),
       confirmText: t("qa.common.delete"),
       danger: true,
     });
@@ -118,34 +119,37 @@ export default function QaFeaturePage() {
   };
 
   const runFeature = async () => {
-    if (!feature) return;
-    const ok = await confirm({
-      title: t("qa.feature.runConfirm"),
-      confirmText: t("qa.feature.run"),
-    });
-    if (!ok) return;
+    if (!feature || runningRef.current) return;
+    runningRef.current = true;
     setRunning(true);
     try {
-      await qa(`/api/systems/${feature.system_id}/tasks`, {
-        method: "POST",
-        body: JSON.stringify({
-          name: feature.name,
-          type: "feature_regression",
-          feature_ids: [feature.id],
-          run_now: true,
-        }),
+      const ok = await confirm({
+        title: t("qa.feature.runConfirm"),
+        confirmText: t("qa.feature.run"),
       });
+      if (!ok) return;
+      const res = await qa<{ id?: string; batch_id?: string | null }>(
+        `/api/systems/${feature.system_id}/tasks`,
+        {
+          method: "POST",
+          body: JSON.stringify({
+            name: feature.name,
+            type: "feature_regression",
+            feature_ids: [feature.id],
+            run_now: true,
+          }),
+        },
+      );
       toast.success(t("qa.feature.started"));
-      nav("/qa/executions");
+      if (res?.batch_id) nav(`/qa/executions/${res.batch_id}`);
+      else nav("/qa/executions");
     } catch (e: any) {
       toast.error(e?.message || String(e));
     } finally {
+      runningRef.current = false;
       setRunning(false);
     }
   };
-
-  const stageLabel = (stage: string) =>
-    stage === "released" ? t("qa.feature.stageReleased") : t("qa.feature.stageIteration");
 
   const columns: DataTableColumn<QaCase>[] = [
     {
@@ -176,11 +180,7 @@ export default function QaFeaturePage() {
     {
       title: t("qa.feature.stage"),
       width: 100,
-      render: (_v, r) => (
-        <Badge tone={r.effective_stage === "released" ? "success" : "info"}>
-          {stageLabel(r.effective_stage)}
-        </Badge>
-      ),
+      render: (_v, r) => <StageBadge stage={r.effective_stage} />,
     },
     {
       title: t("qa.common.description"),
@@ -337,9 +337,7 @@ export default function QaFeaturePage() {
               <h2 className="m-0 text-[20px] font-semibold leading-tight tracking-[-0.02em] text-foreground">
                 {feature.name}
               </h2>
-              <Badge tone={feature.stage === "released" ? "success" : "info"}>
-                {stageLabel(feature.stage)}
-              </Badge>
+              <StageBadge stage={feature.stage} />
             </div>
             <p className="mt-2 max-w-[820px] whitespace-pre-wrap text-[13px] leading-relaxed text-muted-foreground">
               {feature.description || t("qa.common.noData")}
@@ -379,9 +377,7 @@ export default function QaFeaturePage() {
                   <span className="truncate text-[14px] font-medium text-foreground group-hover:text-primary">
                     {child.name}
                   </span>
-                  <Badge tone={child.stage === "released" ? "success" : "info"}>
-                    {stageLabel(child.stage)}
-                  </Badge>
+                  <StageBadge stage={child.stage} />
                 </div>
                 {child.description ? (
                   <p className="mt-1.5 line-clamp-2 text-[12px] leading-relaxed text-muted-foreground">

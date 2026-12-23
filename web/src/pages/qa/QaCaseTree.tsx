@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState, type ReactNode } from "react";
+import { useEffect, useId, useMemo, useState, type ReactNode } from "react";
 import { useNavigate } from "react-router-dom";
 import { useTranslation } from "react-i18next";
 import {
@@ -40,6 +40,7 @@ export default function QaCaseTree({
   const [cases, setCases] = useState<QaCase[]>([]);
   const [casesLoading, setCasesLoading] = useState(false);
   const [query, setQuery] = useState("");
+  const searchScopeId = useId();
   const [err, setErr] = useState("");
   const [loaded, setLoaded] = useState(false);
 
@@ -260,9 +261,13 @@ export default function QaCaseTree({
             value={query}
             onChange={(e) => setQuery(e.target.value)}
             placeholder={t("qa.case.treeSearch")}
+            aria-describedby={searchScopeId}
             className="w-full rounded-md border border-border bg-background py-1 pr-2 pl-7 text-[12px] outline-none focus:border-primary"
           />
         </div>
+        <p id={searchScopeId} className="mt-1 mb-0 text-[10.5px] text-muted-foreground">
+          {t("qa.case.treeSearchScope")}
+        </p>
       </div>
       <div className="min-h-0 flex-1 overflow-y-auto p-1.5">
         {err ? (

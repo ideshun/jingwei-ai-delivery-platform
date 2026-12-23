@@ -14,6 +14,7 @@ import { usePolling } from "../hooks/usePolling";
 import { toast } from "../ui/toast";
 import { confirm } from "../ui/confirm";
 import { Input } from "../components/motion/input";
+import { fmtTime, timeTitle } from "../lib/time";
 
 interface Task {
   id: number;
@@ -115,6 +116,11 @@ export default function Tasks() {
     load();
   }, [load]);
   usePolling(load, 5000); // 状态自动刷新（不可见暂停、不重叠）
+  // 搜索统一 300ms debounce；回车仍可立即搜索
+  useEffect(() => {
+    const timer = window.setTimeout(() => setKeyword(draft.trim()), 300);
+    return () => window.clearTimeout(timer);
+  }, [draft]);
 
   const meId = Number(localStorage.getItem("vega_me"));
   const canRedispatch = (r: Task) =>
@@ -157,12 +163,15 @@ export default function Tasks() {
       title: t("tasks.colCode"),
       dataIndex: "code",
       width: 144,
+      sortable: true,
       render: (v, r) => openOrTell(r, `/tasks/${r.id}`, v, "font-mono text-[12px] text-primary"),
     },
     {
       title: t("tasks.colTitle"),
       dataIndex: "title",
       width: 252,
+      sortable: true,
+      sortValue: (r) => r.scope || r.title || "",
       render: (v, r) => <span className="truncate">{r.scope || v || "—"}</span>,
     },
     {
@@ -175,6 +184,7 @@ export default function Tasks() {
       title: `${t("tasks.colSystem")} / ${t("tasks.colRunner")}`,
       dataIndex: "system_name",
       width: 140,
+      sortable: true,
       render: (v, r) => (
         <span className="flex min-w-0 flex-col">
           <span className="truncate">{v || (r.system_id ? `#${r.system_id}` : "—")}</span>
@@ -186,6 +196,7 @@ export default function Tasks() {
       title: t("common.status"),
       dataIndex: "status",
       width: 112,
+      sortable: true,
       render: (v, r) => {
         const pair = STATUS[v];
         const blocked = (v === "pending" || v === "failed") && !!r.dispatch_error;
@@ -210,6 +221,7 @@ export default function Tasks() {
       title: `${t("tasks.colBranch")} / MR`,
       dataIndex: "branch",
       width: 140,
+      sortable: true,
       render: (v, r) => (
         <span className="flex min-w-0 flex-col">
           <span className="truncate font-mono text-[12px]" title={v ?? ""}>
@@ -249,11 +261,11 @@ export default function Tasks() {
       title: t("tasks.colCreated"),
       dataIndex: "created_at",
       width: 112,
+      sortable: true,
       render: (v) =>
         v ? (
-          <span className="flex flex-col font-mono text-[11px] leading-tight">
-            <span>{v.slice(0, 10)}</span>
-            <span className="text-muted-foreground">{v.slice(11, 16)}</span>
+          <span className="font-mono text-[11px]" title={timeTitle(v)}>
+            {fmtTime(v)}
           </span>
         ) : (
           "—"
@@ -318,7 +330,14 @@ export default function Tasks() {
       {loadErr ? (
         <ErrorState message={loadErr} onRetry={() => { setLoadErr(""); setLoading(true); load(); }} />
       ) : (
-        <DataTable<Task> rowKey="id" loading={loading} dataSource={rows} columns={columns} emptyText={t("common.noData")} />
+        <DataTable<Task>
+          rowKey="id"
+          loading={loading}
+          dataSource={rows}
+          columns={columns}
+          emptyText={t("common.noData")}
+          resetPageKey={`${groupId ?? ""}|${projectId ?? ""}|${systemFilter ?? ""}|${status ?? ""}|${keyword}`}
+        />
       )}
     </Page>
   );

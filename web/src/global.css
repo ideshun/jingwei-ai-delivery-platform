@@ -3615,3 +3615,67 @@ button.rc-fchip:hover { border-color: var(--accent); color: var(--accent); }
 .thin-scroll::-webkit-scrollbar-track {
   background: transparent;
 }
+
+
+/* ===== 专项 H：触控目标 ≥ 40px（伪元素扩展命中区，不撑大视觉尺寸） ===== */
+.rc-send { position: relative; }
+.rc-send::after { content: ""; position: absolute; inset: -5px; }
+.rc-tool-btn { position: relative; }
+.rc-tool-btn::after { content: ""; position: absolute; inset: -7px; }
+.wb-zoom button { position: relative; }
+.wb-zoom button::after { content: ""; position: absolute; inset: -7px; }
+.rc-preview-full { position: relative; }
+.rc-preview-full::after { content: ""; position: absolute; inset: -8px; }
+
+/* 跳过导航直达主内容 */
+.skip-link {
+  position: fixed;
+  top: 8px;
+  left: 8px;
+  z-index: 200;
+  padding: 8px 12px;
+  border-radius: 8px;
+  background: var(--ink);
+  color: #fff;
+  font-size: 13px;
+  text-decoration: none;
+  transform: translateY(-160%);
+  transition: transform 0.15s ease;
+}
+.skip-link:focus { transform: translateY(0); outline: 2px solid var(--accent); outline-offset: 2px; }
+
+/* 危险模式常驻警示 */
+.rc-perm-warning {
+  display: flex;
+  align-items: flex-start;
+  gap: 6px;
+  margin: 0 0 6px;
+  padding: 6px 8px;
+  border: 1px solid rgba(190, 60, 50, 0.35);
+  border-radius: 8px;
+  background: rgba(190, 60, 50, 0.06);
+  color: var(--danger);
+  font-size: 12px;
+  line-height: 1.45;
+}
+.rc-perm-warning svg { flex: none; margin-top: 2px; }
+
+/* 流程图画布键盘焦点 */
+.qa-flow-edge:focus-visible .qa-flow-edge-visible {
+  stroke: var(--accent);
+  stroke-width: 2.5;
+}
+.wb-card:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+
+/* 全局 reduced-motion 兜底：压掉所有 CSS 动画/过渡与平滑滚动 */
+@media (prefers-reduced-motion: reduce) {
+  html { scroll-behavior: auto !important; }
+  *, *::before, *::after {
+    animation: none !important;
+    transition: none !important;
+    scroll-behavior: auto !important;
+  }
+}

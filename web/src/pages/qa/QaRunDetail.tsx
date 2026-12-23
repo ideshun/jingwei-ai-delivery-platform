@@ -13,16 +13,20 @@ import {
 } from "../../components/motion/center-morph-modal";
 import { toast } from "../../ui/toast";
 import { confirm } from "../../ui/confirm";
+import EmptyState from "../../ui/EmptyState";
 import { dur, pct, qa, type QaRunCase, type QaRunDetail as RunDetail } from "../../qa";
 import {
   BatchStatus,
   Card,
   ErrorHint,
+  FailureKindBadge,
   Hint,
   Kpi,
   QaNav,
+  QueryState,
   RefreshButton,
   Toolbar,
+  failureKindLabel,
   fmtDur,
   fmtWhen,
   useQaData,
@@ -126,7 +130,7 @@ export default function QaRunDetail() {
             <BatchStatus status={r.status} />
             {r.model_name && <Badge tone="neutral">{r.model_name}</Badge>}
             {r.environment_name && <span>{r.environment_name}</span>}
-            {r.failure_kind && <Badge tone="danger">{r.failure_kind}</Badge>}
+            {r.failure_kind && <FailureKindBadge kind={r.failure_kind} />}
             <Link to={`/qa/executions/${r.batch_id}`} className="text-primary hover:underline">
               {t("qa.runDetail.batch")} {(r.batch_id || "").slice(0, 8)}
             </Link>
@@ -170,7 +174,18 @@ export default function QaRunDetail() {
       }
     >
       <QaNav />
-      {run.error && <ErrorHint error={run.error} onRetry={() => { run.reload(); cases.reload(); }} />}
+      {run.error ? (
+        <div className="mb-3">
+          <ErrorHint
+            error={run.error}
+            errorStatus={run.errorStatus}
+            onRetry={() => {
+              run.reload();
+              cases.reload();
+            }}
+          />
+        </div>
+      ) : null}
       {r && (
         <>
           <div className="grid grid-cols-2 gap-3 lg:grid-cols-6">
@@ -240,7 +255,15 @@ export default function QaRunDetail() {
             <TabsTrigger value="info">{t("qa.runDetail.tabInfo")}</TabsTrigger>
           </TabsList>
           <TabsContent value="cases">
-            <RunCases cases={cases.data} loading={cases.loading} runId={runId} onFixed={cases.reload} />
+            <RunCases
+              cases={cases.data}
+              loading={cases.loading}
+              error={cases.error}
+              errorStatus={cases.errorStatus}
+              onRetry={cases.reload}
+              runId={runId}
+              onFixed={cases.reload}
+            />
           </TabsContent>
           <TabsContent value="info">
             <Card title={t("qa.runDetail.tabInfo")}>
@@ -254,7 +277,10 @@ export default function QaRunDetail() {
                   <Info label="exit_code" value={r.exit_code != null ? String(r.exit_code) : "—"} />
                   <Info label="not_run" value={String(r.not_run ?? "—")} />
                   <Info label="work_dir" value={<span className="break-all font-mono">{r.work_dir || "—"}</span>} />
-                  <Info label="failure_kind" value={r.failure_kind || "—"} />
+                  <Info
+                    label={t("qa.exec.failureKind")}
+                    value={r.failure_kind ? failureKindLabel(t, r.failure_kind) : "—"}
+                  />
                 </dl>
               ) : (
                 <div className="text-[13px] text-muted-foreground">{t("qa.common.loading")}</div>
@@ -279,11 +305,17 @@ function Info({ label, value }: { label: string; value: React.ReactNode }) {
 function RunCases({
   cases,
   loading,
+  error,
+  errorStatus,
+  onRetry,
   runId,
   onFixed,
 }: {
   cases: QaRunCase[];
   loading: boolean;
+  error?: string | null;
+  errorStatus?: number | null;
+  onRetry?: () => void;
   runId: string;
   onFixed: () => void;
 }) {
@@ -296,6 +328,7 @@ function RunCases({
     error: string | null;
     result: AiFixResult | null;
   }>({ open: false, caseId: null, name: "", loading: false, error: null, result: null });
+  const [applying, setApplying] = useState(false);
 
   const askFix = async (c: QaRunCase) => {
     if (!c.test_case_id) {
@@ -311,6 +344,55 @@ function RunCases({
       setFix((f) => ({ ...f, loading: false, result: res }));
     } catch (e: any) {
       setFix((f) => ({ ...f, loading: false, error: e?.message || String(e) }));
+    }
+  };
+
+  const applyFix = async () => {
+    if (applying || !fix.caseId || !fix.result?.proposed_yaml || !fix.result.yaml_ok) return;
+    const target = fix.name || fix.caseId.slice(0, 8);
+    const ok = await confirm({
+      title: t("qa.runDetail.applyFixTitle"),
+      description: (
+        <div className="space-y-2 text-left">
+          <p className="m-0">{t("qa.runDetail.applyFixConfirmDesc", { name: target })}</p>
+          <pre className="max-h-[220px] overflow-auto whitespace-pre-wrap rounded-lg border border-border bg-muted/40 p-2 font-mono text-[11px] leading-relaxed">
+            {fix.result.diff || fix.result.proposed_yaml}
+          </pre>
+        </div>
+      ),
+      confirmText: t("qa.runDetail.applyFix"),
+      danger: true,
+    });
+    if (!ok) return;
+    setApplying(true);
+    try {
+      const c = await qa<{
+        name: string;
+        description?: string | null;
+        priority?: string | null;
+        defect_ids?: string | null;
+        stage_override?: string | null;
+      }>(`/api/cases/${fix.caseId}`);
+      await qa(`/api/cases/${fix.caseId}`, {
+        method: "PATCH",
+        body: JSON.stringify({
+          name: c.name,
+          description: c.description ?? null,
+          priority: c.priority ?? null,
+          defect_ids: c.defect_ids ?? null,
+          stage_override: c.stage_override ?? null,
+          yaml_content: fix.result.proposed_yaml,
+          change_source: "ai_fix",
+          change_note: t("qa.runDetail.applyFixNote"),
+        }),
+      });
+      toast.success(t("qa.runDetail.applyFixDone"));
+      setFix((f) => ({ ...f, open: false }));
+      onFixed();
+    } catch (e: any) {
+      setFix((f) => ({ ...f, error: e?.message || String(e) }));
+    } finally {
+      setApplying(false);
     }
   };
 
@@ -385,13 +467,23 @@ function RunCases({
           {t("qa.runDetail.caseCount", { n: cases.length })}
         </span>
       </Toolbar>
-      <DataTable
-        rowKey="id"
-        dataSource={cases}
-        columns={columns}
+      <QueryState
+        error={error}
+        errorStatus={errorStatus}
         loading={loading}
-        emptyText={t("qa.runDetail.noCases")}
-      />
+        empty={cases.length === 0}
+        emptyText={<EmptyState title={t("qa.runDetail.noCases")} />}
+        onRetry={onRetry}
+        keepDataOnError
+      >
+        <DataTable
+          rowKey="id"
+          dataSource={cases}
+          columns={columns}
+          loading={loading}
+          emptyText={<EmptyState title={t("qa.runDetail.noCases")} />}
+        />
+      </QueryState>
 
       <CenterMorphModal open={fix.open} onOpenChange={(v) => setFix((f) => ({ ...f, open: v }))}>
         <CenterMorphModalContent ariaLabel={t("qa.runDetail.aiFix")} className="max-w-[760px]">
@@ -449,6 +541,19 @@ function RunCases({
                 }}
               >
                 {t("qa.common.close")}
+              </Button>
+              <Button
+                size="sm"
+                className="rounded-lg"
+                disabled={
+                  applying ||
+                  fix.loading ||
+                  !fix.result?.proposed_yaml ||
+                  !fix.result?.yaml_ok
+                }
+                onClick={() => void applyFix()}
+              >
+                {applying ? t("common.saving") : t("qa.runDetail.applyFix")}
               </Button>
             </div>
           </div>

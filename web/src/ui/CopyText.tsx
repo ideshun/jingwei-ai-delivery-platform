@@ -78,7 +78,7 @@ export default function CopyText({
         type="button"
         onClick={copy}
         aria-label={copied ? t("common.copied") : t("common.copy")}
-        className="grid size-6 shrink-0 place-items-center rounded-md text-muted-foreground transition-colors hover:bg-muted hover:text-foreground"
+        className="relative grid size-6 shrink-0 place-items-center rounded-md text-muted-foreground transition-colors after:absolute after:-inset-2 after:content-[''] hover:bg-muted hover:text-foreground"
       >
         {copied ? (
           <Check className="size-3.5 text-success" />

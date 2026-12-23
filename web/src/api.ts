@@ -29,7 +29,7 @@ export class ApiError extends Error {
 export type ApiOptions = RequestInit & { timeoutMs?: number };
 
 /** FastAPI 的 detail 可能是字符串、校验错误数组或对象：统一拼成可读提示，杜绝 [object Object]。 */
-function detailText(detail: unknown): string {
+export function detailText(detail: unknown): string {
   if (typeof detail === "string") return detail;
   if (Array.isArray(detail)) {
     return detail

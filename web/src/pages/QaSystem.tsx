@@ -3,9 +3,8 @@ import { Link, useNavigate, useParams, useSearchParams } from "react-router-dom"
 import { Plus, RefreshCw } from "lucide-react";
 import { useTranslation } from "react-i18next";
 import Page from "../Page";
-import { ErrorHint, QaNav } from "./qa/kit";
+import { BatchStatus, ErrorHint, QaNav, TriggerBadge } from "./qa/kit";
 import { api } from "../api";
-import type { MsgKey } from "../i18n";
 import {
   dur,
   pct,
@@ -18,7 +17,8 @@ import {
 } from "../qa";
 import DataTable, { type DataTableColumn } from "../ui/DataTable";
 import MiniTable from "../ui/MiniTable";
-import Badge, { type BadgeTone } from "../ui/Badge";
+import Badge from "../ui/Badge";
+import { fmtTime, timeTitle } from "../lib/time";
 import SearchSelect from "../ui/SearchSelect";
 import Textarea from "../ui/Textarea";
 import { confirm } from "../ui/confirm";
@@ -38,33 +38,6 @@ import {
   TabsList,
   TabsTrigger,
 } from "../components/motion/tabs";
-
-const BATCH_ST: Record<string, [BadgeTone, MsgKey]> = {
-  draft: ["neutral", "qa.status.draft"],
-  queued: ["neutral", "qa.status.queued"],
-  running: ["info", "qa.status.running"],
-  completed: ["success", "qa.status.completed"],
-  completed_with_failures: ["warning", "qa.status.completed_with_failures"],
-  failed: ["danger", "qa.status.failed"],
-  cancelled: ["neutral", "qa.status.cancelled"],
-};
-
-const TRIGGER: Record<string, MsgKey> = {
-  manual: "qa.trigger.manual",
-  regression: "qa.trigger.regression",
-  rerun: "qa.trigger.rerun",
-  requirement: "qa.trigger.requirement",
-  deployment: "qa.trigger.deployment",
-  schedule: "qa.trigger.schedule",
-  ci: "qa.trigger.ci",
-};
-
-
-function StatusBadge({ status }: { status: string }) {
-  const { t } = useTranslation();
-  const pair = BATCH_ST[status];
-  return <Badge tone={pair?.[0] ?? "neutral"}>{pair ? t(pair[1]) : status}</Badge>;
-}
 
 /** 功能列表：新建/编辑/删除，点进用例页。 */
 function FeaturesTab({ system, requirements }: { system: QaSystem; requirements: any[] }) {
@@ -130,7 +103,7 @@ function FeaturesTab({ system, requirements }: { system: QaSystem; requirements:
 
   const remove = async (f: QaFeature) => {
     const ok = await confirm({
-      title: t("qa.feature.deleteConfirm"),
+      title: t("qa.feature.deleteConfirm", { name: f.name }),
       confirmText: t("qa.common.delete"),
       danger: true,
     });
@@ -150,6 +123,7 @@ function FeaturesTab({ system, requirements }: { system: QaSystem; requirements:
     {
       title: t("qa.common.name"),
       dataIndex: "name",
+      sortable: true,
       render: (v, r) => (
         <button
           type="button"
@@ -164,6 +138,7 @@ function FeaturesTab({ system, requirements }: { system: QaSystem; requirements:
       title: t("qa.feature.requirement"),
       dataIndex: "requirement_id",
       width: 220,
+      sortable: true,
       render: (v) =>
         v == null ? "—" : <Badge tone="info" className="max-w-full truncate">{reqTitle(v)}</Badge>,
     },
@@ -175,6 +150,7 @@ function FeaturesTab({ system, requirements }: { system: QaSystem; requirements:
     {
       title: t("qa.common.description"),
       dataIndex: "description",
+      sortable: true,
       render: (v) => <span className="truncate">{v || "—"}</span>,
     },
     {
@@ -237,7 +213,13 @@ function FeaturesTab({ system, requirements }: { system: QaSystem; requirements:
           ariaLabel={editing?.id ? t("qa.feature.editTitle") : t("qa.feature.new")}
           className="max-w-[520px]"
         >
-          <div className="p-6">
+          <form
+            className="p-6"
+            onSubmit={(e) => {
+              e.preventDefault();
+              void save();
+            }}
+          >
             <h2 className="m-0 text-lg font-semibold tracking-[-0.01em] text-foreground">
               {editing?.id ? t("qa.feature.editTitle") : t("qa.feature.new")}
             </h2>
@@ -248,6 +230,7 @@ function FeaturesTab({ system, requirements }: { system: QaSystem; requirements:
                 onChange={(v) => form.set("name", v)}
                 error={form.errors.name}
                 maxLength={128}
+                autoFocus
                 classNames={{ field: "rounded-lg" }}
               />
               <Field label={t("qa.feature.requirement")}>
@@ -271,6 +254,7 @@ function FeaturesTab({ system, requirements }: { system: QaSystem; requirements:
             </div>
             <div className="mt-6 flex justify-end gap-2">
               <Button
+                type="button"
                 variant="outline"
                 size="sm"
                 className="rounded-lg"
@@ -278,11 +262,11 @@ function FeaturesTab({ system, requirements }: { system: QaSystem; requirements:
               >
                 {t("common.cancel")}
               </Button>
-              <Button size="sm" className="rounded-lg" onClick={save}>
+              <Button type="submit" size="sm" className="rounded-lg">
                 {t("common.save")}
               </Button>
             </div>
-          </div>
+          </form>
         </CenterMorphModalContent>
       </CenterMorphModal>
     </div>
@@ -332,6 +316,7 @@ function BatchesTab({ system }: { system: QaSystem }) {
     {
       title: t("qa.batch.colName"),
       dataIndex: "name",
+      sortable: true,
       render: (v, r) => (
         <button
           type="button"
@@ -346,13 +331,15 @@ function BatchesTab({ system }: { system: QaSystem }) {
       title: t("qa.batch.trigger"),
       dataIndex: "trigger",
       width: 110,
-      render: (v) => <Badge>{TRIGGER[v] ? t(TRIGGER[v]) : v}</Badge>,
+      sortable: true,
+      render: (v) => <TriggerBadge trigger={v} />,
     },
     {
       title: t("qa.batch.status"),
       dataIndex: "status",
       width: 130,
-      render: (v) => <StatusBadge status={v} />,
+      sortable: true,
+      render: (v) => <BatchStatus status={v} />,
     },
     {
       title: t("qa.batch.counts"),
@@ -367,20 +354,25 @@ function BatchesTab({ system }: { system: QaSystem }) {
       title: t("qa.batch.environment"),
       dataIndex: "environment_name",
       width: 120,
+      sortable: true,
       render: (v) => <span className="truncate">{v || t("qa.env.default")}</span>,
     },
     {
       title: t("qa.batch.created"),
       dataIndex: "created_at",
       width: 170,
+      sortable: true,
       render: (v) => (
-        <span className="font-mono text-[12px]">{(v || "").slice(0, 19).replace("T", " ")}</span>
+        <span className="font-mono text-[12px]" title={timeTitle(v)}>
+          {fmtTime(v)}
+        </span>
       ),
     },
     {
       title: t("qa.batch.duration"),
       dataIndex: "duration_ms",
       width: 100,
+      sortable: true,
       render: (v) => dur(v),
     },
     {
@@ -597,10 +589,18 @@ function ConfigTab({ system }: { system: QaSystem }) {
 
   const testModel = async () => {
     setTesting(true);
+    const v = modelForm.values;
     try {
       const r = await qa<{ ok: boolean; message: string; latency_ms: number }>(
         `/api/systems/${system.id}/model-config/test`,
-        { method: "POST", body: JSON.stringify({}) },
+        {
+          method: "POST",
+          body: JSON.stringify({
+            model_name: v.model_name || null,
+            base_url: v.base_url || null,
+            ...(v.api_key ? { api_key: v.api_key } : {}),
+          }),
+        },
       );
       r.ok
         ? toast.success(`${r.message}（${r.latency_ms}ms）`)

@@ -19,7 +19,8 @@ import { Button } from "../../components/motion/button/index";
 import { confirm } from "../../ui/confirm";
 import { toast } from "../../ui/toast";
 import { qa, type QaCase, type QaCaseVersion } from "../../qa";
-import { Hint, fmtDur, fmtWhen, QaNav } from "./kit";
+import { ChangeSourceBadge, Hint, QaNav, ReportStatusBadge, fmtDur, fmtWhen } from "./kit";
+import { yamlErrorLine } from "./stepYaml";
 import { isDeepEqual } from "../../lib/dirty";
 import { useUnsavedGuard } from "../../hooks/useUnsavedGuard";
 
@@ -239,6 +240,18 @@ export default function QaCaseEditor() {
     if (tab === "versions" && cid) loadVersions();
   }, [tab, cid, loadHistory, loadVersions]);
 
+  const locateEditorLine = (line: number) => {
+    const el = document.getElementById("case-yaml") as HTMLTextAreaElement | null;
+    if (!el) return;
+    const lines = yamlContent.split("\n");
+    const before = lines.slice(0, line - 1).join("\n").length + (line > 1 ? 1 : 0);
+    const lineText = lines[line - 1] ?? "";
+    el.focus();
+    el.setSelectionRange(before, before + lineText.length);
+    const lh = parseFloat(getComputedStyle(el).lineHeight) || 20;
+    el.scrollTop = Math.max(0, (line - 3) * lh);
+  };
+
   /* ------------------------------------------------------------ 保存 / 回滚 */
   const save = async () => {
     if (saving) return;
@@ -251,6 +264,19 @@ export default function QaCaseEditor() {
       toast.error(t("qa.caseEditor.needYaml"));
       setTab("edit");
       return;
+    }
+    const currentErrors = validation?.ok === false ? validation.errors : [];
+    if (currentErrors.length > 0) {
+      const ok = await confirm({
+        title: t("qa.case.saveInvalidTitle"),
+        description: t("qa.case.saveInvalidDesc", { n: currentErrors.length }),
+        confirmText: t("qa.case.saveAnyway"),
+        danger: true,
+      });
+      if (!ok) {
+        setTab("edit");
+        return;
+      }
     }
     const body = {
       name: name.trim(),
@@ -360,14 +386,7 @@ export default function QaCaseEditor() {
         title: t("qa.caseEditor.colResult"),
         dataIndex: "status",
         width: 110,
-        render: (v) =>
-          v === "success" ? (
-            <Badge tone="success">{t("qa.caseEditor.passed")}</Badge>
-          ) : v === "failed" ? (
-            <Badge tone="danger">{t("qa.caseEditor.failed")}</Badge>
-          ) : (
-            <Badge>{v || "—"}</Badge>
-          ),
+        render: (v) => <ReportStatusBadge status={v} />,
       },
       {
         title: t("qa.caseEditor.colDuration"),
@@ -411,7 +430,7 @@ export default function QaCaseEditor() {
         title: t("qa.case.changeSource"),
         dataIndex: "change_source",
         width: 110,
-        render: (v) => <Badge>{v || "—"}</Badge>,
+        render: (v) => <ChangeSourceBadge source={v} />,
       },
       {
         title: t("qa.caseEditor.changeNote"),
@@ -702,9 +721,27 @@ export default function QaCaseEditor() {
                   {t("qa.caseEditor.validationFailed")}
                 </div>
                 <ul className="mt-1.5 list-disc space-y-1 pl-4 text-[12px]">
-                  {validation.errors.map((err, i) => (
-                    <li key={i}>{err}</li>
-                  ))}
+                  {validation.errors.map((err, i) => {
+                    const line = yamlErrorLine(yamlContent, err);
+                    return (
+                      <li key={i}>
+                        {line != null ? (
+                          <button
+                            type="button"
+                            data-testid={`qa-editor-yaml-error-${i}`}
+                            onClick={() => locateEditorLine(line)}
+                            className="text-left hover:underline"
+                            title={t("qa.case.errorLine", { n: line })}
+                          >
+                            <span className="mr-1 font-mono">L{line}</span>
+                            {err}
+                          </button>
+                        ) : (
+                          err
+                        )}
+                      </li>
+                    );
+                  })}
                 </ul>
               </div>
             )}

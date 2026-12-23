@@ -2,6 +2,7 @@
 // beui.dev/components/motion/animated-sidebar
 
 import { ChevronRight } from "lucide-react";
+import { useTranslation } from "react-i18next";
 import {
   AnimatePresence,
   type HTMLMotionProps,
@@ -254,12 +255,20 @@ export function AnimatedSidebarProvider({
   useEffect(() => {
     const handleShortcut = (event: KeyboardEvent) => {
       if (
-        event.key.toLowerCase() === SIDEBAR_KEYBOARD_SHORTCUT &&
-        (event.metaKey || event.ctrlKey)
-      ) {
-        event.preventDefault();
-        toggleSidebar();
-      }
+        event.key.toLowerCase() !== SIDEBAR_KEYBOARD_SHORTCUT ||
+        !(event.metaKey || event.ctrlKey)
+      )
+        return;
+      const target = event.target as HTMLElement | null;
+      // 编辑中不抢 Ctrl+B（粗体/光标等由输入控件自行处理）
+      if (
+        target?.closest(
+          'input, textarea, select, [contenteditable=""], [contenteditable="true"]',
+        )
+      )
+        return;
+      event.preventDefault();
+      toggleSidebar();
     };
 
     window.addEventListener("keydown", handleShortcut);
@@ -314,6 +323,7 @@ function MobileSidebar({
   side: SidebarSide;
 }) {
   const context = useAnimatedSidebar();
+  const { t } = useTranslation();
   const panelRef = useRef<HTMLDivElement>(null);
   const [mounted, setMounted] = useState(false);
   // The sheet is mounted for as long as the viewport is mobile, so it hides
@@ -387,7 +397,7 @@ function MobileSidebar({
     >
       <motion.button
         type="button"
-        aria-label="Close sidebar"
+        aria-label={t("common.closeSidebar")}
         tabIndex={context.openMobile ? 0 : -1}
         initial={false}
         animate={{ opacity: context.openMobile ? 1 : 0 }}
@@ -502,7 +512,7 @@ export const AnimatedSidebar = forwardRef<HTMLElement, AnimatedSidebarProps>(
       side = "left",
       variant = "sidebar",
       collapsible = "icon",
-      ariaLabel = "Sidebar",
+      ariaLabel,
       children,
       className,
       panelClassName,
@@ -512,6 +522,8 @@ export const AnimatedSidebar = forwardRef<HTMLElement, AnimatedSidebarProps>(
     forwardedRef,
   ) {
     const context = useAnimatedSidebar();
+    const { t } = useTranslation();
+    const resolvedAriaLabel = ariaLabel ?? t("app.brand");
     const collapsed = collapsible !== "none" && !context.open;
     const offcanvas = collapsed && collapsible === "offcanvas";
     const width = offcanvas
@@ -523,7 +535,7 @@ export const AnimatedSidebar = forwardRef<HTMLElement, AnimatedSidebarProps>(
     if (context.isMobile) {
       return (
         <MobileSidebar
-          ariaLabel={ariaLabel}
+          ariaLabel={resolvedAriaLabel}
           className={className}
           side={side}
         >
@@ -537,7 +549,7 @@ export const AnimatedSidebar = forwardRef<HTMLElement, AnimatedSidebarProps>(
         {...props}
         ref={forwardedRef}
         initial={false}
-        aria-label={ariaLabel}
+        aria-label={resolvedAriaLabel}
         data-slot="sidebar"
         data-state={collapsed ? "collapsed" : "expanded"}
         data-collapsible={collapsible}
@@ -597,6 +609,7 @@ export const AnimatedSidebarTrigger = forwardRef<
   forwardedRef,
 ) {
   const context = useAnimatedSidebar();
+  const { t } = useTranslation();
   const expanded = context.isMobile ? context.openMobile : context.open;
 
   return (
@@ -608,7 +621,7 @@ export const AnimatedSidebarTrigger = forwardRef<
         else if (forwardedRef) forwardedRef.current = node;
       }}
       type={type}
-      aria-label={props["aria-label"] ?? "Toggle sidebar"}
+      aria-label={props["aria-label"] ?? t("common.toggleSidebar")}
       aria-expanded={expanded}
       data-slot="sidebar-trigger"
       data-state={expanded ? "expanded" : "collapsed"}
@@ -636,13 +649,14 @@ export const AnimatedSidebarClose = forwardRef<
   forwardedRef,
 ) {
   const context = useAnimatedSidebar();
+  const { t } = useTranslation();
 
   return (
     <button
       {...props}
       ref={forwardedRef}
       type={type}
-      aria-label={props["aria-label"] ?? "Close sidebar"}
+      aria-label={props["aria-label"] ?? t("common.closeSidebar")}
       onClick={(event) => {
         onClick?.(event);
         if (event.defaultPrevented) return;
@@ -669,6 +683,7 @@ export const AnimatedSidebarRail = forwardRef<
   forwardedRef,
 ) {
   const context = useAnimatedSidebar();
+  const { t } = useTranslation();
   const panel = useAnimatedSidebarPanel();
 
   return (
@@ -677,15 +692,15 @@ export const AnimatedSidebarRail = forwardRef<
       ref={forwardedRef}
       type={type}
       data-side={panel.side}
-      aria-label={props["aria-label"] ?? "Toggle sidebar"}
-      title="Toggle sidebar"
+      aria-label={props["aria-label"] ?? t("common.toggleSidebar")}
+      title={t("common.toggleSidebar")}
       tabIndex={-1}
       onClick={(event) => {
         onClick?.(event);
         if (!event.defaultPrevented) context.toggleSidebar();
       }}
       className={cn(
-        "absolute inset-y-0 z-20 hidden w-4 -translate-x-1/2 outline-none md:block",
+        "absolute inset-y-0 z-20 hidden w-4 -translate-x-1/2 outline-none before:absolute before:inset-y-0 before:-inset-x-3 before:content-[''] md:block",
         "after:absolute after:inset-y-0 after:left-1/2 after:w-px after:bg-transparent after:transition-colors hover:after:bg-border",
         "data-[side=right]:right-0 data-[side=right]:translate-x-1/2 data-[side=left]:left-full",
         className,

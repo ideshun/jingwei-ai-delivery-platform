@@ -3,13 +3,15 @@ import { Pencil, Plus, Search, Settings2, Trash2, X } from "lucide-react";
 import { useTranslation } from "react-i18next";
 import { api, isAdmin } from "../api";
 import ErrorState from "../ui/ErrorState";
+import InlineError from "../ui/InlineError";
+import EmptyState from "../ui/EmptyState";
 import { qa, type QaEnv } from "../qa";
 import Page from "../Page";
 import DataTable, { type DataTableColumn } from "../ui/DataTable";
 import MiniTable from "../ui/MiniTable";
 import { toast } from "../ui/toast";
 import { confirm } from "../ui/confirm";
-import { Field, useForm } from "../ui/form";
+import { Field, URL_PATTERN, useForm } from "../ui/form";
 import { Input } from "../components/motion/input";
 import { Button } from "../components/motion/button/index";
 import {
@@ -69,8 +71,13 @@ export default function Projects() {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
+  const [saveError, setSaveError] = useState<string | null>(null);
   const [envSaving, setEnvSaving] = useState(false);
+  const [envSaveError, setEnvSaveError] = useState<string | null>(null);
   const [varSaving, setVarSaving] = useState(false);
+  const [varsSaveError, setVarsSaveError] = useState<string | null>(null);
+  const [envsLoading, setEnvsLoading] = useState(false);
+  const [envsError, setEnvsError] = useState<string | null>(null);
 
   // 项目环境：项目下所有系统共用一套环境（一份被测地址 + 一组变量）
   const [envProject, setEnvProject] = useState<Project | null>(null);
@@ -87,7 +94,6 @@ export default function Projects() {
   const [cleared, setCleared] = useState<string[]>([]);
 
   const load = useCallback(async () => {
-    setLoading(true);
     try {
       const [projects, groupList, peopleList] = await Promise.all([
         api<Project[]>("/api/projects"),
@@ -110,6 +116,7 @@ export default function Projects() {
 
   const save = async () => {
     if (saving) return;
+    setSaveError(null);
     if (!form.validate({ name: { required: true, message: t("common.required") } }))
       return;
     setSaving(true);
@@ -128,7 +135,7 @@ export default function Projects() {
       setEditing(null);
       load();
     } catch (e: any) {
-      toast.error(t("common.saveFailed"), e.message);
+      setSaveError(e?.message || t("common.saveFailed"));
     } finally {
       setSaving(false);
     }
@@ -136,14 +143,15 @@ export default function Projects() {
 
   const remove = async (row: Project) => {
     const ok = await confirm({
-      title: t("projects.deleteConfirm"),
+      title: t("projects.deleteConfirm", { name: row.name }),
+      description: t("projects.deleteDesc"),
       confirmText: t("common.delete"),
       danger: true,
     });
     if (!ok) return;
     try {
       await api(`/api/projects/${row.id}`, { method: "DELETE" });
-      toast.success(t("common.saved"));
+      toast.success(t("common.deleted"));
       load();
     } catch (e: any) {
       toast.error(t("common.deleteFailed"), e.message);
@@ -151,37 +159,43 @@ export default function Projects() {
   };
 
   const loadEnvs = async (projectId: number) => {
+    setEnvsLoading(true);
+    setEnvsError(null);
     try {
       setEnvs(await qa<QaEnv[]>(`/api/projects/${projectId}/environments`));
     } catch (e: any) {
-      toast.error(t("common.loadFailed"), e.message);
+      setEnvsError(e?.message || t("common.loadFailed"));
+    } finally {
+      setEnvsLoading(false);
     }
   };
 
   const openEnvs = (project: Project) => {
     setEnvProject(project);
     setEnvs([]);
-    loadEnvs(project.id);
+    setEnvsError(null);
+    void loadEnvs(project.id);
   };
 
   const openEnv = (env?: QaEnv) => {
     if (!envProject) return;
+    setEnvSaveError(null);
     setEnvEditing(env ?? { project_id: envProject.id });
     envForm.reset({ name: env?.name ?? "", base_url: env?.base_url ?? "" });
   };
 
   const saveEnv = async () => {
     if (!envProject || envSaving) return;
-    if (!envEditing?.id) {
-      if (
-        !envForm.validate({
-          name: { required: true, message: t("common.required") },
-        })
-      )
-        return;
-    }
+    if (
+      !envForm.validate({
+        name: { required: true, message: t("common.required") },
+        base_url: { pattern: URL_PATTERN, message: t("profileModal.urlInvalid") },
+      })
+    )
+      return;
     const body = { name: envForm.values.name, base_url: envForm.values.base_url || null };
     setEnvSaving(true);
+    setEnvSaveError(null);
     try {
       if (envEditing?.id) {
         await qa(`/api/environments/${envEditing.id}`, {
@@ -196,9 +210,9 @@ export default function Projects() {
       }
       toast.success(t("common.saved"));
       setEnvEditing(null);
-      loadEnvs(envProject.id);
+      void loadEnvs(envProject.id);
     } catch (e: any) {
-      toast.error(t("common.saveFailed"), e.message);
+      setEnvSaveError(e?.message || t("common.saveFailed"));
     } finally {
       setEnvSaving(false);
     }
@@ -206,16 +220,17 @@ export default function Projects() {
 
   const removeEnv = async (env: QaEnv) => {
     const ok = await confirm({
-      title: t("qa.env.deleteConfirm"),
+      title: t("qa.env.deleteConfirm", { name: env.name }),
       confirmText: t("common.delete"),
       danger: true,
     });
     if (!ok || !envProject) return;
     try {
       await qa(`/api/environments/${env.id}`, { method: "DELETE" });
-      loadEnvs(envProject.id);
+      toast.success(t("common.deleted"));
+      void loadEnvs(envProject.id);
     } catch (e: any) {
-      toast.error(t("common.deleteFailed"), e.message);
+      setEnvsError(e?.message || t("common.deleteFailed"));
     }
   };
 
@@ -226,6 +241,7 @@ export default function Projects() {
     setVarBaseline({ rows, cleared: [] });
     setVarErrors({});
     setCleared([]);
+    setVarsSaveError(null);
   };
 
   const varDirty =
@@ -244,6 +260,7 @@ export default function Projects() {
     setVarErrors(errors);
     if (Object.keys(errors).length > 0) return;
     setVarSaving(true);
+    setVarsSaveError(null);
     try {
       await qa(`/api/environments/${varEnv.id}/variables`, {
         method: "PUT",
@@ -251,9 +268,9 @@ export default function Projects() {
       });
       toast.success(t("common.saved"));
       setVarEnv(null);
-      loadEnvs(envProject.id);
+      void loadEnvs(envProject.id);
     } catch (e: any) {
-      toast.error(t("common.saveFailed"), e.message);
+      setVarsSaveError(e?.message || t("common.saveFailed"));
     } finally {
       setVarSaving(false);
     }
@@ -294,12 +311,14 @@ export default function Projects() {
     {
       title: t("projects.colName"),
       dataIndex: "name",
+      sortable: true,
       render: (v) => <span className="font-medium text-foreground">{v}</span>,
     },
     {
       title: t("projects.colCode"),
       dataIndex: "code",
       width: 130,
+      sortable: true,
       render: (v) =>
         v ? (
           <span className="inline-flex rounded-md bg-secondary px-1.5 py-0.5 font-mono text-[11px] text-foreground">
@@ -313,6 +332,7 @@ export default function Projects() {
       title: t("projects.colOcto"),
       dataIndex: "octo_group_no",
       width: 150,
+      sortable: true,
       render: (v) =>
         v ? (
           <span className="font-mono text-[12px]">{v}</span>
@@ -351,6 +371,7 @@ export default function Projects() {
               <button
                 type="button"
                 onClick={() => {
+                  setSaveError(null);
                   form.reset({
                     name: r.name,
                     code: r.code ?? "",
@@ -451,6 +472,7 @@ export default function Projects() {
             size="sm"
             className="rounded-lg"
             onClick={() => {
+              setSaveError(null);
               form.reset(empty);
               setEditing({ id: 0 } as Project);
             }}
@@ -478,7 +500,33 @@ export default function Projects() {
           dataSource={shown}
           columns={columns}
           loading={loading}
-          emptyText={t("common.noData")}
+          resetPageKey={keyword}
+          emptyText={
+            term ? (
+              <EmptyState title={t("common.noResults")} />
+            ) : (
+              <EmptyState
+                title={t("emptyStates.projects.title")}
+                description={t("emptyStates.projects.description")}
+                action={
+                  isAdmin() ? (
+                    <Button
+                      size="sm"
+                      className="rounded-lg"
+                      onClick={() => {
+                        setSaveError(null);
+                        form.reset(empty);
+                        setEditing({ id: 0 } as Project);
+                      }}
+                    >
+                      <Plus className="size-3.5" />
+                      {t("projects.new")}
+                    </Button>
+                  ) : undefined
+                }
+              />
+            )
+          }
         />
       )}
 
@@ -495,7 +543,13 @@ export default function Projects() {
           }
           className="max-w-[520px]"
         >
-          <div className="p-6">
+          <form
+            className="p-6"
+            onSubmit={(e) => {
+              e.preventDefault();
+              void save();
+            }}
+          >
             <h2 className="m-0 text-lg font-semibold tracking-[-0.01em] text-foreground">
               {editing?.id ? t("projects.editTitle") : t("projects.createTitle")}
             </h2>
@@ -504,7 +558,14 @@ export default function Projects() {
                 label={t("projects.name")}
                 value={form.values.name}
                 onChange={(v) => form.set("name", v)}
+                onBlur={() =>
+                  form.validateField("name", {
+                    required: true,
+                    message: t("common.required"),
+                  })
+                }
                 error={form.errors.name}
+                autoFocus
                 classNames={{ field: "rounded-lg" }}
               />
               <Input
@@ -551,23 +612,24 @@ export default function Projects() {
                   </MultiSelectContent>
                 </MultiSelect>
               </Field>
+              {saveError ? <InlineError message={saveError} /> : null}
             </div>
             <div className="mt-6 flex justify-end gap-2">
               <CenterMorphModalClose>
-                <Button variant="outline" size="sm" className="rounded-lg">
+                <Button type="button" variant="outline" size="sm" className="rounded-lg">
                   {t("common.cancel")}
                 </Button>
               </CenterMorphModalClose>
               <Button
+                type="submit"
                 size="sm"
                 className="rounded-lg"
-                onClick={save}
                 disabled={saving}
               >
                 {saving ? t("common.saving") : t("common.save")}
               </Button>
             </div>
-          </div>
+          </form>
         </CenterMorphModalContent>
       </CenterMorphModal>
 
@@ -605,12 +667,31 @@ export default function Projects() {
             </div>
           </div>
           <div className="flex-1 overflow-y-auto px-5 py-4">
+            {envsError ? (
+              <InlineError
+                className="mb-3"
+                message={envsError}
+                onRetry={() => envProject && void loadEnvs(envProject.id)}
+              />
+            ) : null}
             <MiniTable<QaEnv>
               data={envs}
               columns={envColumns}
               rowKey="id"
               rowHeight={40}
-              emptyText={t("common.noData")}
+              loading={envsLoading}
+              emptyText={
+                <EmptyState
+                  title={t("qa.env.emptyTitle")}
+                  description={t("qa.env.emptyDesc")}
+                  action={
+                    <Button size="sm" className="rounded-lg" onClick={() => openEnv()}>
+                      <Plus className="size-3.5" />
+                      {t("qa.env.new")}
+                    </Button>
+                  }
+                />
+              }
             />
           </div>
         </div>
@@ -627,7 +708,13 @@ export default function Projects() {
           ariaLabel={envEditing?.id ? t("qa.env.editTitle") : t("qa.env.new")}
           className="max-w-[480px]"
         >
-          <div className="p-6">
+          <form
+            className="p-6"
+            onSubmit={(e) => {
+              e.preventDefault();
+              void saveEnv();
+            }}
+          >
             <h2 className="m-0 text-lg font-semibold tracking-[-0.01em] text-foreground">
               {envEditing?.id ? t("qa.env.editTitle") : t("qa.env.new")}
             </h2>
@@ -636,35 +723,51 @@ export default function Projects() {
                 label={t("qa.common.name")}
                 value={envForm.values.name}
                 onChange={(v) => envForm.set("name", v)}
+                onBlur={() =>
+                  envForm.validateField("name", {
+                    required: true,
+                    message: t("common.required"),
+                  })
+                }
                 disabled={!!envEditing?.is_default}
                 maxLength={64}
                 error={envForm.errors.name}
+                autoFocus={!envEditing?.is_default}
                 classNames={{ field: "rounded-lg" }}
               />
               <Input
+                type="url"
                 label={t("qa.env.baseUrl")}
                 value={envForm.values.base_url}
                 onChange={(v) => envForm.set("base_url", v)}
+                onBlur={() =>
+                  envForm.validateField("base_url", {
+                    pattern: URL_PATTERN,
+                    message: t("profileModal.urlInvalid"),
+                  })
+                }
+                error={envForm.errors.base_url}
                 placeholder="https://test.example.com"
                 classNames={{ field: "rounded-lg" }}
               />
+              {envSaveError ? <InlineError message={envSaveError} /> : null}
             </div>
             <div className="mt-6 flex justify-end gap-2">
               <CenterMorphModalClose>
-                <Button variant="outline" size="sm" className="rounded-lg">
+                <Button type="button" variant="outline" size="sm" className="rounded-lg">
                   {t("common.cancel")}
                 </Button>
               </CenterMorphModalClose>
               <Button
+                type="submit"
                 size="sm"
                 className="rounded-lg"
-                onClick={saveEnv}
                 disabled={envSaving}
               >
                 {envSaving ? t("common.saving") : t("common.save")}
               </Button>
             </div>
-          </div>
+          </form>
         </CenterMorphModalContent>
       </CenterMorphModal>
 
@@ -710,6 +813,9 @@ export default function Projects() {
             </div>
           </div>
           <div className="flex-1 overflow-y-auto px-5 py-4">
+            {varsSaveError ? (
+              <InlineError className="mb-3" message={varsSaveError} />
+            ) : null}
             <div className="mb-1 grid grid-cols-[170px_1fr_64px_48px] items-center gap-2 text-xs text-muted-foreground">
               <span>{t("qa.env.varKey")}</span>
               <span>{t("qa.env.varValue")}</span>

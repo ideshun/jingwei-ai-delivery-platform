@@ -4,11 +4,12 @@ import { useTranslation } from "react-i18next";
 import { FileBarChart, RotateCcw, Trash2 } from "lucide-react";
 import Page from "../../ui/Page";
 import DataTable, { type DataTableColumn } from "../../ui/DataTable";
-import Badge, { type BadgeTone } from "../../ui/Badge";
+import Badge from "../../ui/Badge";
 import SearchSelect from "../../ui/SearchSelect";
 import { Button } from "../../components/motion/button/index";
 import { toast } from "../../ui/toast";
 import { confirm } from "../../ui/confirm";
+import EmptyState from "../../ui/EmptyState";
 import { useGroup } from "../../group";
 import { dur, qa, type QaBatch, type QaSystem } from "../../qa";
 import {
@@ -16,23 +17,18 @@ import {
   Hint,
   Progress,
   QaNav,
-  ErrorHint,
+  QueryState,
   RefreshButton,
   ReqLink,
   Toolbar,
   TriggerBadge,
+  VerdictBadge,
   fmtWhen,
   useQaData,
 } from "./kit";
 
 type BatchList = { items: QaBatch[]; total: number };
 const PAGE = 20;
-
-const VERDICT: Record<string, [BadgeTone, string]> = {
-  healthy: ["success", "qa.exec.vHealthy"],
-  risky: ["warning", "qa.exec.vRisky"],
-  needs_attention: ["danger", "qa.exec.vAttention"],
-};
 
 export default function QaExecutions() {
   const { t } = useTranslation();
@@ -79,6 +75,16 @@ export default function QaExecutions() {
     return m;
   }, [systems.data]);
 
+  const filtered = !!(
+    systemId ||
+    trigger ||
+    name ||
+    aiFilter ||
+    requirementId ||
+    taskId ||
+    projectId ||
+    groupId
+  );
   const rows = useMemo(() => {
     if (!aiFilter) return batches.data.items;
     return batches.data.items.filter((b) => {
@@ -133,6 +139,8 @@ export default function QaExecutions() {
       title: t("qa.batch.colName"),
       dataIndex: "name",
       width: 140,
+      sortable: true,
+      sortValue: (b) => b.name || b.task_name || b.id,
       render: (_v, b) => (
         <div className="min-w-0">
           <Link
@@ -189,6 +197,8 @@ export default function QaExecutions() {
     {
       title: t("qa.common.status"),
       width: 104,
+      sortable: true,
+      sortValue: (b) => b.status,
       render: (_v, b) => <BatchStatus status={b.status} />,
     },
     {
@@ -200,8 +210,7 @@ export default function QaExecutions() {
       title: t("qa.exec.colAi"),
       width: 100,
       render: (_v, b) => {
-        const v = b.ai_verdict ? VERDICT[b.ai_verdict] : null;
-        if (v) return <Badge tone={v[0]}>{t(v[1] as any)}</Badge>;
+        if (b.ai_verdict) return <VerdictBadge verdict={b.ai_verdict} />;
         if (b.status === "completed" && b.failed === 0)
           return <span className="text-[12px] text-muted-foreground">{t("qa.exec.aiNotNeeded")}</span>;
         if (b.ai_status === "pending" || b.ai_status === "running")
@@ -250,6 +259,8 @@ export default function QaExecutions() {
     {
       title: t("qa.batch.duration"),
       width: 62,
+      sortable: true,
+      sortValue: (b) => b.duration_ms ?? -1,
       render: (_v, b) => <span className="tabular-nums text-[12px]">{dur(b.duration_ms)}</span>,
     },
     {
@@ -307,6 +318,18 @@ export default function QaExecutions() {
       }
     >
       <QaNav />
+      {systems.error ? (
+        <div className="mb-3">
+          <QueryState
+            error={systems.error}
+            errorStatus={systems.errorStatus}
+            onRetry={() => systems.reload()}
+            empty={false}
+          >
+            <span className="hidden" />
+          </QueryState>
+        </div>
+      ) : null}
       <Toolbar>
         <SearchSelect
           value={systemId}
@@ -336,18 +359,29 @@ export default function QaExecutions() {
           clearable
           className="w-[140px]"
         />
-        <SearchSelect
-          value={aiFilter}
-          onChange={(v) => setAiFilter(v == null ? null : String(v))}
-          options={[
-            { value: "risky", label: t("qa.exec.vRisky") },
-            { value: "healthy", label: t("qa.exec.vHealthy") },
-            { value: "none", label: t("qa.exec.aiUndecided") },
-          ]}
-          placeholder={t("qa.exec.colAi")}
-          clearable
-          className="w-[140px]"
-        />
+        <span className="inline-flex items-center gap-1.5">
+          <SearchSelect
+            value={aiFilter}
+            onChange={(v) => {
+              setAiFilter(v == null ? null : String(v));
+              setPage(1);
+            }}
+            options={[
+              { value: "risky", label: t("qa.exec.vRisky") },
+              { value: "healthy", label: t("qa.exec.vHealthy") },
+              { value: "none", label: t("qa.exec.aiUndecided") },
+            ]}
+            placeholder={t("qa.exec.colAi")}
+            clearable
+            className="w-[140px]"
+          />
+          <span
+            className="text-[11px] text-muted-foreground"
+            title={t("qa.exec.aiFilterLocalOnly")}
+          >
+            {t("qa.exec.aiFilterLocalOnly")}
+          </span>
+        </span>
         <form
           className="flex items-center gap-1"
           onSubmit={(e) => {
@@ -375,17 +409,30 @@ export default function QaExecutions() {
           </span>
         )}
       </Toolbar>
-      {batches.error && (
+      {batches.error ? (
         <div className="mb-3">
-          <ErrorHint error={batches.error} onRetry={() => batches.reload()} />
+          <QueryState
+            error={batches.error}
+            errorStatus={batches.errorStatus}
+            onRetry={() => batches.reload()}
+            empty={false}
+          >
+            <span className="hidden" />
+          </QueryState>
         </div>
-      )}
+      ) : null}
       <DataTable
         rowKey="id"
         dataSource={rows}
         columns={columns}
         loading={batches.loading}
-        emptyText={t("qa.exec.listEmpty")}
+        resetPageKey={`${systemId ?? ""}|${trigger ?? ""}|${name}|${aiFilter ?? ""}|${requirementId ?? ""}|${taskId ?? ""}|${projectId ?? ""}|${groupId ?? ""}`}
+        emptyText={
+          <EmptyState
+            title={t(filtered ? "common.noResults" : "qa.exec.listEmpty")}
+            description={filtered ? undefined : t("qa.exec.listEmptyHint")}
+          />
+        }
         onRowClick={(b) => nav(`/qa/executions/${b.id}`)}
         serverPagination={{
           page,

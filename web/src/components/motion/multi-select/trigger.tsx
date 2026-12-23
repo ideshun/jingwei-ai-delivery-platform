@@ -171,7 +171,7 @@ export interface MultiSelectInputProps
 export function MultiSelectInput({
   ref,
   className,
-  "aria-label": ariaLabel = "Search options",
+  "aria-label": ariaLabel,
   onChange,
   onClick,
   onFocus,
@@ -209,6 +209,7 @@ export function MultiSelectInput({
       else context.setOpen(true);
     } else if (event.key === "Escape" && context.open) {
       event.preventDefault();
+      event.stopPropagation();
       context.setOpen(false, true);
     }
   };
@@ -223,7 +224,19 @@ export function MultiSelectInput({
         ref={mergeRefs(ref, context.inputRef)}
         id={context.inputId}
         role="combobox"
-        aria-label={ariaLabel}
+        aria-label={
+          context.inputHasExternalId
+            ? context.inputAriaLabel
+            : (ariaLabel ?? context.inputAriaLabel ?? "Search options")
+        }
+        aria-describedby={
+          [context.inputAriaDescribedBy, props["aria-describedby"]]
+            .filter(Boolean)
+            .join(" ") || undefined
+        }
+        aria-invalid={
+          context.inputAriaInvalid ?? props["aria-invalid"] ?? undefined
+        }
         aria-autocomplete="list"
         aria-expanded={context.open}
         aria-controls={context.listId}

@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useState } from "react";
 import { useSearchParams } from "react-router-dom";
 import { useTranslation } from "react-i18next";
-import { QaNav, useHiddenPolling } from "./qa/kit";
+import { PlaygroundStatusBadge, QaNav, useHiddenPolling } from "./qa/kit";
 import {
   ExternalLink,
   MonitorPlay,
@@ -40,18 +40,8 @@ import { Input } from "../components/motion/input";
 import { Button } from "../components/motion/button/index";
 import { toast } from "../ui/toast";
 import { confirm } from "../ui/confirm";
+import { fmtTime, timeTitle } from "../lib/time";
 
-const STATUS_TONE: Record<string, "neutral" | "info" | "success" | "warning" | "danger"> = {
-  idle: "neutral",
-  starting: "info",
-  ready: "success",
-  busy: "info",
-  failed: "danger",
-  offline: "danger",
-};
-
-const when = (v: string | null | undefined) =>
-  v ? v.slice(0, 19).replace("T", " ") : "—";
 
 function absolute(url: string) {
   if (/^https?:\/\//.test(url)) return url;
@@ -260,7 +250,7 @@ export default function QaPlayground() {
         title: t("qa.common.status"),
         dataIndex: "status",
         width: 100,
-        render: (value) => <Badge tone={STATUS_TONE[value] ?? "neutral"}>{value}</Badge>,
+        render: (value) => <PlaygroundStatusBadge status={value} />,
       },
       {
         title: t("qa.playground.owner"),
@@ -278,7 +268,11 @@ export default function QaPlayground() {
         title: t("qa.playground.startedAt"),
         dataIndex: "started_at",
         width: 170,
-        render: (value) => <span className="font-mono text-[11px]">{when(value)}</span>,
+        render: (value) => (
+          <span className="font-mono text-[11px]" title={timeTitle(value)}>
+            {fmtTime(value)}
+          </span>
+        ),
       },
       {
         title: t("qa.common.actions"),
@@ -324,7 +318,11 @@ export default function QaPlayground() {
         title: t("qa.playground.startedAt"),
         dataIndex: "startedAt",
         width: 170,
-        render: (value) => <span className="font-mono text-[11px]">{when(value)}</span>,
+        render: (value) => (
+          <span className="font-mono text-[11px]" title={timeTitle(value)}>
+            {fmtTime(value)}
+          </span>
+        ),
       },
     ],
     [t],
@@ -406,9 +404,7 @@ export default function QaPlayground() {
             <div className="mt-3 overflow-hidden rounded-xl border border-border bg-card">
               <div className="flex flex-wrap items-center justify-between gap-2 border-b border-border px-4 py-2">
                 <div className="flex items-center gap-2 text-[12px]">
-                  <Badge tone={STATUS_TONE[status?.status ?? "starting"] ?? "info"}>
-                    {status?.status ?? "starting"}
-                  </Badge>
+                  <PlaygroundStatusBadge status={status?.status} />
                   <span className="font-mono text-muted-foreground">{session.id.slice(0, 8)}</span>
                   {status?.error ? (
                     <span className="text-destructive">{status.error}</span>

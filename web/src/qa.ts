@@ -1,7 +1,8 @@
 /** QA（aster 测试后台）客户端：独立 origin，带同一个 vega_token，401 回登录页。 */
 
 import i18n from "./i18n";
-import { goLogin, token } from "./api";
+import { detailText, goLogin, token } from "./api";
+import { fmtDur } from "./lib/time";
 
 const BASE = (
   import.meta.env.VITE_QA_API_BASE || (import.meta.env.DEV ? "http://localhost:8100" : "")
@@ -60,7 +61,7 @@ export async function qa<T = any>(path: string, opts: QaOptions = {}): Promise<T
       let msg = `HTTP ${r.status}`;
       try {
         const d = await r.json();
-        msg = d.detail || msg;
+        msg = detailText(d?.detail) || detailText(d?.message) || msg;
       } catch {
         /* ignore */
       }
@@ -102,7 +103,8 @@ export async function qaStream(
   if (!r.ok) {
     let msg = `HTTP ${r.status}`;
     try {
-      msg = (await r.json()).detail || msg;
+      const d = await r.json();
+      msg = detailText(d?.detail) || detailText(d?.message) || msg;
     } catch {
       /* ignore */
     }
@@ -407,13 +409,8 @@ export interface QaPreflight {
 export const pct = (v: number | null | undefined) =>
   v == null ? "—" : `${(v * 100).toFixed(1)}%`;
 
-/** 毫秒 → 1m 23s / 12.4s */
-export const dur = (ms: number | null | undefined) => {
-  if (ms == null || ms <= 0) return "—";
-  if (ms < 60_000) return `${(ms / 1000).toFixed(1)}s`;
-  const m = Math.floor(ms / 60_000);
-  return `${m}m ${Math.round((ms % 60_000) / 1000)}s`;
-};
+/** 毫秒 → 时长文本（与 kit.fmtDur 统一：12s / 1m 05s / 1h 02m） */
+export const dur = fmtDur;
 
 // ------------------------------------------------------------ 执行报告（v2 结构）
 
@@ -630,7 +627,7 @@ async function qaRaw(path: string, opts: RequestInit = {}): Promise<Response> {
     let msg = `HTTP ${r.status}`;
     try {
       const d = await r.json();
-      msg = d.detail || msg;
+      msg = detailText(d?.detail) || detailText(d?.message) || msg;
     } catch {
       /* 非 JSON 错误体 */
     }
@@ -1163,6 +1160,8 @@ export interface QaOpenApiPreview {
 }
 
 export interface QaOpenApiImportResult {
+  /** 后端若返回变更明细则优先使用；否则页面回退展示预览里的 changes */
+  changes?: string[];
   feature_id: string | null;
   feature_name: string | null;
   features_created: number;

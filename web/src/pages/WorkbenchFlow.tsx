@@ -350,7 +350,19 @@ function CardShell({
       title={title}
       role={onClick ? "button" : undefined}
       tabIndex={onClick ? 0 : undefined}
-      onClick={onClick}
+      aria-label={
+        onClick
+          ? (title ?? mainTitle ?? (typeof main === "string" ? main : undefined))
+          : undefined
+      }
+      onClick={
+        onClick
+          ? (event) => {
+              if ((event.target as HTMLElement).closest("a,button")) return;
+              onClick();
+            }
+          : undefined
+      }
       onKeyDown={onKeyDown}
     >
       <div className="wb-stage-head">

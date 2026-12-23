@@ -38,6 +38,7 @@ import {
   Search,
   ShieldCheck,
   Sparkles,
+  TriangleAlert,
   Target,
   Trash2,
   Users,
@@ -58,8 +59,9 @@ import { api, downloadApiFile, isAdmin, token } from "../api";
 import { ballForAgentEvent, flashBall, setBallBase } from "../ball";
 import i18n, { type MsgKey } from "../i18n";
 import { qa, type QaEnv, type QaTestRun } from "../qa";
-import { TriggerBadge } from "./qa/kit";
+import { RunStatusBadge, TriggerBadge } from "./qa/kit";
 import { reviewHasBlockers } from "./planReviewModel";
+import { fmtTime, timeTitle } from "../lib/time";
 import { Button } from "../components/motion/button/index";
 import ErrorState from "../ui/ErrorState";
 import { usePolling } from "../hooks/usePolling";
@@ -151,28 +153,7 @@ interface BugRound {
 }
 
 
-/** 需求卡里的执行记录状态：与 QaExecution 的 run 标签保持一致 */
-const QA_RUN_ST: Record<string, [BadgeTone, MsgKey]> = {
-  queued: ["neutral", "qa.status.queued"],
-  preparing: ["info", "qa.runStatus.preparing"],
-  running: ["info", "qa.status.running"],
-  parsing: ["info", "qa.runStatus.parsing"],
-  succeeded: ["success", "qa.runStatus.succeeded"],
-  failed: ["danger", "qa.status.failed"],
-  cancelled: ["neutral", "qa.status.cancelled"],
-  timed_out: ["danger", "qa.runStatus.timed_out"],
-};
-
-/** 执行时间压到「月/日 时:分」，0.3 米宽的侧栏里放得下 */
-const fmtQaTime = (iso: string | null) =>
-  iso
-    ? new Date(iso).toLocaleString(undefined, {
-        month: "2-digit",
-        day: "2-digit",
-        hour: "2-digit",
-        minute: "2-digit",
-      })
-    : "";
+const fmtQaTime = (iso: string | null) => (iso ? fmtTime(iso) : "");
 /** 空对话时的起手示例（按当前讨论模式给，比一个光标干等着好）。 */
 /** claude 的权限模式，逐轮下发；default 不传 flag（对话态）。
  *  plan 由服务端用追加系统提示实现（只读调研后出方案），不透传 CLI 的 plan flag。 */
@@ -3172,7 +3153,11 @@ export default function RequirementChat() {
                 <div><dt>{t("reqChat.fProposer")}</dt><dd>{req.proposer_name || "—"}</dd></div>
                 <div>
                   <dt>{t("reqChat.fCreated")}</dt>
-                  <dd><span className="mono">{(req.created_at || "").slice(0, 19)}</span></dd>
+                  <dd>
+                    <span className="mono" title={timeTitle(req.created_at)}>
+                      {fmtTime(req.created_at)}
+                    </span>
+                  </dd>
                 </div>
               </dl>
             )}
@@ -3410,6 +3395,12 @@ export default function RequirementChat() {
                   ))}
                 </div>
               )}
+              {permMode === "bypassPermissions" && (
+                <div className="rc-perm-warning" role="alert">
+                  <TriangleAlert size={13} aria-hidden="true" />
+                  <span>{t("reqChat.bypassBanner")}</span>
+                </div>
+              )}
               {hostAsk && writable && chatMode === "plan" && (
                 <div className="rc-host-tip">
                   <EgmMark size={12} />
@@ -3570,7 +3561,16 @@ export default function RequirementChat() {
                           key={m}
                           type="button"
                           className={permMode === m ? "on" : ""}
-                          onClick={() => {
+                          onClick={async () => {
+                            if (m === "bypassPermissions" && permMode !== "bypassPermissions") {
+                              const ok = await confirm({
+                                title: t("reqChat.bypassConfirmTitle"),
+                                description: t("reqChat.bypassConfirmDesc"),
+                                confirmText: t("reqChat.bypassConfirmOk"),
+                                danger: true,
+                              });
+                              if (!ok) return;
+                            }
                             setPermMode(m);
                             localStorage.setItem("vega.permMode", m);
                           }}
@@ -3831,7 +3831,7 @@ export default function RequirementChat() {
                         title={t("reqChat.clickPreview")}
                       >
                         <span className="rc-file-name">{v.is_final && <span className="ver-final">🎯 </span>}{t("reqChat.planSnapshot")}</span>
-                        <span className="rc-file-ver">v{v.version} · {(v.created_at || "").slice(5, 10)}</span>
+                        <span className="rc-file-ver" title={timeTitle(v.created_at)}>v{v.version} · {fmtTime(v.created_at)}</span>
                       </div>
                     ))}
                   </>
@@ -3839,7 +3839,17 @@ export default function RequirementChat() {
               </div>
               )}
 
-            <div className={`rc-preview${previewFull ? " full" : ""}`}>
+            <div
+              className={`rc-preview${previewFull ? " full" : ""}`}
+              role={previewFull ? "dialog" : undefined}
+              aria-modal={previewFull ? true : undefined}
+              aria-label={
+                previewFull
+                  ? previewDoc?.filename || t("reqChat.planSnapshot")
+                  : undefined
+              }
+              tabIndex={previewFull ? -1 : undefined}
+            >
               {previewDoc ? (
                 <>
                   <div className="rc-preview-head">
@@ -4278,10 +4288,7 @@ export default function RequirementChat() {
                   <ul className="rc-qa-runs">
                     {qaRuns.map((r) => {
                       // run 成功只代表跑完了；有用例失败时卡片上要显示失败
-                      const [tone, label] =
-                        r.status === "succeeded" && r.failed > 0
-                          ? (["danger", "qa.status.failed"] as [BadgeTone, MsgKey])
-                          : QA_RUN_ST[r.status] ?? (["neutral", "qa.status.draft"] as [BadgeTone, MsgKey]);
+                      const runFailed = r.status === "succeeded" && r.failed > 0;
                       const failed = r.failed > 0 || r.status === "failed";
                       return (
                         <li key={r.run_id}>
@@ -4292,7 +4299,11 @@ export default function RequirementChat() {
                               </span>
                               <span className="flex items-center gap-1">
                                 <TriggerBadge trigger={r.trigger || ""} />
-                                <Badge tone={tone}>{t(label as MsgKey)}</Badge>
+                                {runFailed ? (
+                                  <Badge tone="danger">{t("qa.status.failed")}</Badge>
+                                ) : (
+                                  <RunStatusBadge status={r.status} />
+                                )}
                               </span>
                             </span>
                             <span className="rc-qa-run-meta">
@@ -4496,7 +4507,9 @@ export default function RequirementChat() {
                       {!!r.blockers && (
                         <Badge tone="danger">{t("reqChat.blockersTag", { n: r.blockers })}</Badge>
                       )}
-                      <span style={{ fontSize: 12, opacity: 0.6 }}>{r.created_at}</span>
+                      <span style={{ fontSize: 12, opacity: 0.6 }} title={timeTitle(r.created_at)}>
+                        {fmtTime(r.created_at)}
+                      </span>
                       {running && elapsed != null ? (
                         <span style={{ fontSize: 12, opacity: 0.6 }}>
                           {t("reqChat.reviewElapsedDur", { dur: fmtDuration(elapsed) })}

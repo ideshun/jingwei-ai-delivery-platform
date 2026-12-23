@@ -2,6 +2,7 @@
 // beui.dev/components/motion/drawer
 
 import { AnimatePresence, motion, useReducedMotion } from "motion/react";
+import { useTranslation } from "react-i18next";
 import { useEffect, useRef, type ReactNode } from "react";
 import { EASE_OUT, SPRING_PANEL } from "@/lib/ease";
 import { useFocusTrap } from "@/lib/hooks/use-focus-trap";
@@ -36,6 +37,7 @@ export function Drawer({
   dismissable = true,
   dirty = false,
 }: DrawerProps) {
+  const { t } = useTranslation();
   const reduce = useReducedMotion();
   const panelRef = useRef<HTMLDivElement>(null);
   const dirtyRef = useRef(dirty);
@@ -82,7 +84,7 @@ export function Drawer({
           {({ gate }) => (
             <motion.button
               type="button"
-              aria-label="Close"
+              aria-label={t("common.close")}
               // Outside the panel, so the focus trap never lands on it; it is
               // a pointer target only.
               tabIndex={-1}

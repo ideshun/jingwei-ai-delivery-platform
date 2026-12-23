@@ -4,6 +4,8 @@ import { api, isAdmin } from "../api";
 import DataTable, { type DataTableColumn } from "../ui/DataTable";
 import SearchSelect from "../ui/SearchSelect";
 import { toast } from "../ui/toast";
+import InlineError from "../ui/InlineError";
+import EmptyState from "../ui/EmptyState";
 import { Button } from "../components/motion/button/index";
 import { Tooltip } from "../components/motion/tooltip";
 import { Tabs, TabsList, TabsTrigger } from "../components/motion/tabs";
@@ -226,22 +228,34 @@ export default function CodeStats({ groupId, projectId }: { groupId?: number; pr
   const [loading, setLoading] = useState(false);
   const [pulling, setPulling] = useState(false);
   const [tick, setTick] = useState(0);
+  const [error, setError] = useState<string | null>(null);
+  const [peopleError, setPeopleError] = useState<string | null>(null);
+  const [peopleTick, setPeopleTick] = useState(0);
 
   useEffect(() => {
+    let alive = true;
+    setPeopleError(null);
     api<any[]>("/api/people")
-      .then((list) =>
+      .then((list) => {
+        if (!alive) return;
         setPeople(
           Array.isArray(list)
             ? list.filter((p) => p && typeof p === "object" && p.id != null)
             : [],
-        ),
-      )
-      .catch(() => {});
-  }, []);
+        );
+      })
+      .catch((e: any) => {
+        if (alive) setPeopleError(e?.message || t("common.loadFailed"));
+      });
+    return () => {
+      alive = false;
+    };
+  }, [peopleTick, t]);
 
   useEffect(() => {
     let alive = true;
     setLoading(true);
+    setError(null);
     const [start, end] = range(kind);
     const p = new URLSearchParams({ start, end });
     if (groupId) p.set("group_id", String(groupId));
@@ -249,12 +263,16 @@ export default function CodeStats({ groupId, projectId }: { groupId?: number; pr
     if (personId) p.set("person_id", String(personId));
     api<Stats>(`/api/code-stats?${p}`)
       .then((d) => alive && setData(normalizeStats(d)))
-      .catch(() => alive && setData(null))
+      .catch((e: any) => {
+        if (!alive) return;
+        setData(null);
+        setError(e?.message || t("common.loadFailed"));
+      })
       .finally(() => alive && setLoading(false));
     return () => {
       alive = false;
     };
-  }, [kind, groupId, projectId, personId, tick]);
+  }, [kind, groupId, projectId, personId, tick, t]);
 
   const pull = async () => {
     if (!groupId) {
@@ -334,6 +352,21 @@ export default function CodeStats({ groupId, projectId }: { groupId?: number; pr
         )}
       </div>
 
+      {peopleError ? (
+        <InlineError
+          className="mb-3"
+          message={peopleError}
+          onRetry={() => setPeopleTick((n) => n + 1)}
+        />
+      ) : null}
+      {error ? (
+        <InlineError
+          className="mb-3"
+          message={error}
+          onRetry={() => setTick((n) => n + 1)}
+        />
+      ) : null}
+
       <div className="wb-stats" style={{ gridTemplateColumns: `repeat(${cards.length}, 1fr)` }}>
         {cards.map(([label, value, tone]) => (
           <div className={`wb-stat ${tone}`} key={label}>
@@ -412,7 +445,9 @@ export default function CodeStats({ groupId, projectId }: { groupId?: number; pr
             loading={loading}
             dataSource={Array.isArray(data?.hot_files) ? data.hot_files : []}
             className="rounded-none border-0 bg-transparent"
-            emptyText={t("common.noData")}
+            emptyText={
+              <EmptyState title={t("common.noData")} description={t("codeStats.noCommits")} />
+            }
             columns={[
               {
                 title: t("codeStats.colFile"),
@@ -450,7 +485,9 @@ export default function CodeStats({ groupId, projectId }: { groupId?: number; pr
           loading={loading}
           dataSource={Array.isArray(data?.daily) ? data.daily : []}
           className="rounded-none border-0 bg-transparent"
-          emptyText={t("common.noData")}
+          emptyText={
+            <EmptyState title={t("common.noData")} description={t("codeStats.emptyRange")} />
+          }
           columns={[
             { title: t("codeStats.colDate"), dataIndex: "date" },
             num(t("codeStats.colCommits"), "commits"),

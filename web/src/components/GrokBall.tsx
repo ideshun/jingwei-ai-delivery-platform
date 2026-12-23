@@ -90,6 +90,7 @@ export default function GrokBall() {
     loadEngine()
       .then((Grok) => {
         if (dead || !hostRef.current) return;
+        if (window.matchMedia("(prefers-reduced-motion: reduce)").matches) return;
         engineRef.current = Grok.create(hostRef.current, {
           emotion: "02",
           label: "AI",

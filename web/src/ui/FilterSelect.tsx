@@ -3,7 +3,6 @@ import { ComboboxContent } from "../components/motion/combobox/content";
 import {
   ComboboxInput,
   ComboboxTrigger,
-  ComboboxValue,
 } from "../components/motion/combobox/trigger";
 import { ComboboxItem, ComboboxList } from "../components/motion/combobox/list";
 import { cn } from "@/lib/utils";
@@ -39,16 +38,15 @@ export default function FilterSelect({
           className,
         )}
       >
-        <ComboboxValue placeholder={placeholder} />
+        <ComboboxInput
+          aria-label={placeholder}
+          placeholder={placeholder}
+          showIcon={false}
+          wrapperClassName="min-w-0"
+          className="min-w-0"
+        />
       </ComboboxTrigger>
       <ComboboxContent>
-        <div className="border-b border-border p-1.5">
-          <ComboboxInput
-            placeholder={placeholder}
-            wrapperClassName="rounded-lg bg-muted/50 px-2"
-            className="h-8 text-sm outline-none placeholder:text-muted-foreground"
-          />
-        </div>
         <ComboboxList>
           {items.map((item) => (
             <ComboboxItem

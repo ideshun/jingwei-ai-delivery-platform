@@ -10,6 +10,8 @@ import { Input } from "../../components/motion/input";
 import { Button } from "../../components/motion/button/index";
 import { toast } from "../../ui/toast";
 import { confirm } from "../../ui/confirm";
+import InlineError from "../../ui/InlineError";
+import EmptyState from "../../ui/EmptyState";
 import { dur, pct, qa, qaBase, type QaBatchDetail, type QaRunItem } from "../../qa";
 import { QaReportView } from "../QaReport";
 import { loadBatchReport, type ReportSource } from "./reportSource";
@@ -22,8 +24,11 @@ import {
   Progress,
   QaNav,
   ReqLink,
+  FailureKindBadge,
+  OwnerBadge,
+  RunStatusBadge,
+  StageBadge,
   TriggerBadge,
-  failureKindLabel,
   fmtWhen,
   useQaData,
 } from "./kit";
@@ -63,6 +68,7 @@ export default function QaBatchReport() {
   const nav = useNavigate();
   const [note, setNote] = useState("");
   const [signing, setSigning] = useState(false);
+  const [signError, setSignError] = useState<string | null>(null);
   const [aiPending, setAiPending] = useState(false);
 
   const batch = useQaData<QaBatchDetail | null>(
@@ -76,14 +82,14 @@ export default function QaBatchReport() {
     },
   );
   const ai = useQaData<AiCheck | null>(
-    () => (bid ? qa<AiCheck>(`/api/batches/${bid}/ai-check`).catch(() => null) : Promise.resolve(null)),
+    () => (bid ? qa<AiCheck>(`/api/batches/${bid}/ai-check`) : Promise.resolve(null)),
     [bid],
     { initial: null, pollMs: aiPending ? 4000 : undefined },
   );
   const signoff = useQaData<Signoff | null>(
     () =>
       bid
-        ? qa<Signoff>(`/api/batches/${bid}/report-signoff`).catch(() => null)
+        ? qa<Signoff>(`/api/batches/${bid}/report-signoff`)
         : Promise.resolve(null),
     [bid],
     { initial: null },
@@ -122,7 +128,7 @@ export default function QaBatchReport() {
         title: t("qa.common.status"),
         dataIndex: "status",
         width: 110,
-        render: (v) => <Badge tone={v === "succeeded" ? "success" : v === "failed" ? "danger" : "neutral"}>{v}</Badge>,
+        render: (v) => <RunStatusBadge status={v} />,
       },
       {
         title: t("qa.report.cases"),
@@ -137,7 +143,7 @@ export default function QaBatchReport() {
         title: t("qa.exec.failureKind"),
         dataIndex: "failure_kind",
         width: 110,
-        render: (v) => (v ? <Badge tone="warning">{failureKindLabel(t, v)}</Badge> : "—"),
+        render: (v) => <FailureKindBadge kind={v} />,
       },
       {
         title: t("qa.stats.model"),
@@ -170,6 +176,7 @@ export default function QaBatchReport() {
   const doSign = async () => {
     if (!bid) return;
     setSigning(true);
+    setSignError(null);
     try {
       await qa(`/api/batches/${bid}/report-signoff`, {
         method: "POST",
@@ -179,7 +186,7 @@ export default function QaBatchReport() {
       setNote("");
       signoff.reload();
     } catch (e: any) {
-      toast.error(e?.message || String(e));
+      setSignError(e?.message || String(e));
     } finally {
       setSigning(false);
     }
@@ -195,12 +202,13 @@ export default function QaBatchReport() {
     });
     if (!ok) return;
     setSigning(true);
+    setSignError(null);
     try {
       await qa(`/api/batches/${bid}/report-signoff/revoke`, { method: "POST" });
       toast.success(t("qa.report.revoked"));
       signoff.reload();
     } catch (e: any) {
-      toast.error(e?.message || String(e));
+      setSignError(e?.message || String(e));
     } finally {
       setSigning(false);
     }
@@ -218,7 +226,11 @@ export default function QaBatchReport() {
     return (
       <Page title={t("qa.report.title")}>
         <QaNav />
-        <ErrorHint error={batch.error} onRetry={() => batch.reload()} />
+        <ErrorHint
+          error={batch.error}
+          errorStatus={batch.errorStatus}
+          onRetry={() => batch.reload()}
+        />
       </Page>
     );
   }
@@ -340,7 +352,8 @@ export default function QaBatchReport() {
         <MiniTable
           data={features}
           rowKey={(r) => r.feature_id}
-          emptyText={t("common.noData")}
+          loading={batch.loading && features.length === 0}
+          emptyText={<EmptyState title={t("qa.report.noScope")} />}
           columns={[
             {
               key: "name",
@@ -351,7 +364,7 @@ export default function QaBatchReport() {
                 </Link>
               ),
             },
-            { key: "stage", header: t("qa.features.colStage"), width: "100px", cell: (r) => r.stage || "—" },
+            { key: "stage", header: t("qa.features.colStage"), width: "100px", cell: (r) => <StageBadge stage={r.stage} /> },
             { key: "passed", header: t("qa.stats.passed"), width: "70px", cell: (r) => r.passed },
             { key: "failed", header: t("qa.stats.failed"), width: "70px", cell: (r) => r.failed },
             { key: "total", header: t("qa.stats.cases"), width: "70px", cell: (r) => r.total },
@@ -364,17 +377,35 @@ export default function QaBatchReport() {
           rowKey="id"
           dataSource={b.run_items || []}
           columns={runCols}
-          emptyText={t("common.noData")}
+          loading={batch.loading && !(b.run_items || []).length}
+          emptyText={<EmptyState title={t("qa.report.noRuns")} />}
         />
       </Card>
 
-      {report.data && (
+      {report.error ? (
+        <Card title={t("qa.report.secPlayback")} className="mb-4">
+          <ErrorHint
+            error={report.error}
+            errorStatus={report.errorStatus}
+            onRetry={() => report.reload()}
+          />
+        </Card>
+      ) : report.data ? (
         <Card title={t("qa.report.secPlayback")} className="mb-4">
           <QaReportView report={report.data.report} assetUrl={report.data.assetUrl} />
         </Card>
-      )}
+      ) : null}
 
       <Card title={t("qa.report.secFailures")} className="mb-4">
+        {ai.error ? (
+          <div className="mb-3">
+            <ErrorHint
+              error={ai.error}
+              errorStatus={ai.errorStatus}
+              onRetry={() => ai.reload()}
+            />
+          </div>
+        ) : null}
         {ai.data?.status === "done" ? (
           <div className="space-y-3 text-[13px]">
             {ai.data.summary && <p className="m-0 text-[14px]">{ai.data.summary}</p>}
@@ -391,7 +422,7 @@ export default function QaBatchReport() {
                   <li key={i} className="mb-1.5">
                     <div className="flex flex-wrap items-center gap-2">
                       {d.case && <span className="font-medium">{d.case}</span>}
-                      {d.owner && <Badge tone={d.owner === "product" ? "danger" : "neutral"}>{d.owner}</Badge>}
+                      {d.owner && <OwnerBadge owner={d.owner} />}
                     </div>
                     {d.cause && <div className="mt-0.5">{d.cause}</div>}
                     {d.action && (
@@ -440,6 +471,16 @@ export default function QaBatchReport() {
       </Card>
 
       <Card title={t("qa.report.secSignoff")}>
+        {signoff.error ? (
+          <div className="mb-3">
+            <ErrorHint
+              error={signoff.error}
+              errorStatus={signoff.errorStatus}
+              onRetry={() => signoff.reload()}
+            />
+          </div>
+        ) : null}
+        {signError ? <InlineError className="mb-3" message={signError} /> : null}
         {s?.signed && s.signoff ? (
           <div className="flex flex-col gap-3">
             <div className="flex flex-wrap items-center gap-2 text-[13px]">

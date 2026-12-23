@@ -1,10 +1,11 @@
 import { Fragment, useCallback, useEffect, useRef, useState } from "react";
 import { Link, useParams } from "react-router-dom";
 import { useTranslation } from "react-i18next";
-import { ChevronLeft, ChevronRight, Pause, Play, RefreshCw, X } from "lucide-react";
+import { ChevronLeft, ChevronRight, ImageOff, Pause, Play, RefreshCw, X } from "lucide-react";
 import Page from "../Page";
 import i18n, { type MsgKey } from "../i18n";
-import { useHiddenPolling } from "./qa/kit";
+import { ReportStatusBadge, useHiddenPolling } from "./qa/kit";
+import { fmtClock, fmtTime, timeTitle } from "../lib/time";
 import {
   dur,
   qa,
@@ -19,20 +20,10 @@ import {
   type QaReportTask,
   type QaRunDetail,
 } from "../qa";
-import Badge, { type BadgeTone } from "../ui/Badge";
 import { Button } from "../components/motion/button/index";
 import { toast } from "../ui/toast";
-
-/** 原始报告里的状态值 → 平台语义色 + 中文标签 */
-const ST: Record<string, [BadgeTone, MsgKey]> = {
-  passed: ["success", "qa.report.stPassed"],
-  success: ["success", "qa.report.stPassed"],
-  succeeded: ["success", "qa.report.stPassed"],
-  failed: ["danger", "qa.report.stFailed"],
-  warning: ["warning", "qa.report.stWarning"],
-  "not-run": ["neutral", "qa.report.stNotRun"],
-  skipped: ["neutral", "qa.report.stNotRun"],
-};
+import { useFocusTrap } from "../lib/hooks/use-focus-trap";
+import { cn } from "@/lib/utils";
 
 const PHASE: Record<string, MsgKey> = {
   beforeEach: "qa.report.phaseBefore",
@@ -68,16 +59,9 @@ const clean = (text: string) =>
 const num = (n: number | null | undefined) =>
   n == null ? "—" : n.toLocaleString("en-US");
 
-const clock = (value: number | string | null | undefined) => {
-  if (value == null) return "—";
-  const date = new Date(value);
-  return Number.isNaN(date.getTime())
-    ? "—"
-    : date.toLocaleTimeString(undefined, { hour12: false });
-};
+const clock = (value: number | string | null | undefined) => fmtClock(value);
 
-const stamp = (value: string | null | undefined) =>
-  value ? new Date(value).toLocaleString() : "—";
+const stamp = (value: string | null | undefined) => fmtTime(value);
 
 const caseKey = (item: QaReportCase) => item.caseUuid || item.id;
 
@@ -85,12 +69,6 @@ type PlayFrame = { frame: QaReportKeyframe; step: QaReportStep };
 
 const playFrames = (item: QaReportCase): PlayFrame[] =>
   item.steps.flatMap((step) => step.keyframes.map((frame) => ({ frame, step })));
-
-function StatusBadge({ status }: { status: string }) {
-  const { t } = useTranslation();
-  const hit = ST[status];
-  return <Badge tone={hit?.[0] ?? "neutral"}>{hit ? t(hit[1]) : status || "—"}</Badge>;
-}
 
 /** 折叠的等宽 JSON / 文本块；空值直接不渲染，避免满屏 "{}" */
 function JsonBlock({ label, value }: { label: string; value: unknown }) {
@@ -139,7 +117,7 @@ function TaskRow({ task }: { task: QaReportTask }) {
       <div className="flex flex-wrap items-baseline gap-x-2 gap-y-0.5">
         <span className="text-[11px] text-muted-foreground tabular-nums">{task.index}</span>
         <span className="text-[12px] font-medium text-foreground">{clean(task.title)}</span>
-        <StatusBadge status={task.status} />
+        <ReportStatusBadge status={task.status} />
         <span className="ml-auto text-[11px] text-muted-foreground tabular-nums">
           {dur(task.durationMs)}
         </span>
@@ -175,7 +153,7 @@ function ExecutionBlock({ execution }: { execution: QaReportExecution }) {
     <div className="rounded-lg border border-border/70 bg-muted/25 p-2.5">
       <div className="flex flex-wrap items-baseline gap-x-2 gap-y-0.5">
         <span className="text-[12px] font-medium text-foreground">{clean(execution.name)}</span>
-        <StatusBadge status={execution.status} />
+        <ReportStatusBadge status={execution.status} />
         <span className="ml-auto text-[11px] text-muted-foreground tabular-nums">
           {dur(execution.durationMs)}
         </span>
@@ -211,6 +189,54 @@ function StepDetail({ step }: { step: QaReportStep }) {
 }
 
 /** AI 明细视图里的单步：文本 + 折叠的执行明细，画面交给「回放」页 */
+/** 报告图片统一走 onError 占位，避免坏图留下空白或破图标。 */
+function SafeImg({
+  src,
+  alt,
+  className,
+  fallbackClassName,
+  loading,
+  compact = false,
+}: {
+  src: string;
+  alt: string;
+  className?: string;
+  fallbackClassName?: string;
+  loading?: "lazy";
+  compact?: boolean;
+}) {
+  const { t } = useTranslation();
+  const [failed, setFailed] = useState(false);
+  useEffect(() => {
+    setFailed(false);
+  }, [src]);
+  if (failed) {
+    return (
+      <span
+        role="img"
+        data-img-fallback="1"
+        aria-label={alt || t("qa.report.imageError")}
+        className={cn(
+          "inline-flex items-center justify-center gap-1 bg-muted text-[11px] text-muted-foreground",
+          fallbackClassName ?? className,
+        )}
+      >
+        <ImageOff className="size-4 shrink-0" aria-hidden="true" />
+        {compact ? null : <span>{t("qa.report.imageError")}</span>}
+      </span>
+    );
+  }
+  return (
+    <img
+      src={src}
+      alt={alt}
+      loading={loading}
+      className={className}
+      onError={() => setFailed(true)}
+    />
+  );
+}
+
 function StepRow({
   step,
   onSeek,
@@ -228,7 +254,7 @@ function StepRow({
     step.outputData != null ||
     step.metrics != null;
   return (
-    <div className="relative">
+    <div className="relative" style={{ contentVisibility: "auto", containIntrinsicSize: "auto 80px" }}>
       <span
         className={`absolute top-[6px] -left-[17px] size-2 rounded-full ring-4 ring-card ${
           DOT[step.status] || "bg-muted-foreground/40"
@@ -240,7 +266,7 @@ function StepRow({
           {PHASE[step.phase] ? t(PHASE[step.phase]) : step.phase}
         </span>
         <span className="text-[13px] font-medium text-foreground">{clean(step.title)}</span>
-        <StatusBadge status={step.status} />
+        <ReportStatusBadge status={step.status} />
         {step.continuedAfterError && (
           <span className="text-[11px] text-warning">{t("qa.report.continued")}</span>
         )}
@@ -300,7 +326,7 @@ function Attempts({ attempts }: { attempts: QaReportAttempt[] }) {
       {attempts.map((attempt) => (
         <span key={attempt.index} className="inline-flex items-center gap-1.5">
           {t("qa.report.attemptN", { n: attempt.index })}
-          <StatusBadge status={attempt.status} />
+          <ReportStatusBadge status={attempt.status} />
           <span className="tabular-nums">{dur(attempt.durationMs)}</span>
         </span>
       ))}
@@ -353,8 +379,6 @@ function Playback({
   const current = frames[Math.min(index, total - 1)];
   if (!current) return null;
 
-  const status = ST[current.step.status];
-
   // 步骤章节：按帧顺序分组，记录每步的起始帧
   const chapters: { step: QaReportStep; start: number; count: number }[] = [];
   frames.forEach((item, i) => {
@@ -384,11 +408,12 @@ function Playback({
         title={t("qa.report.lightboxHint")}
         className="block w-full cursor-zoom-in bg-black"
       >
-        <img
+        <SafeImg
           key={current.frame.id}
           src={assetUrl(current.frame.url)}
           alt={clean(current.frame.label)}
           className="mx-auto h-[clamp(220px,42vh,440px)] w-full object-contain"
+          fallbackClassName="flex h-[clamp(220px,42vh,440px)] w-full items-center justify-center gap-2 bg-muted text-xs text-muted-foreground"
         />
       </button>
 
@@ -398,7 +423,7 @@ function Playback({
           <span className="min-w-0 truncate font-medium text-foreground">
             {clean(current.step.title)}
           </span>
-          {status && <StatusBadge status={current.step.status} />}
+          {current.step.status && <ReportStatusBadge status={current.step.status} />}
           <span className="ml-auto text-[11px] text-muted-foreground tabular-nums">
             {clean(current.frame.label)} · {clock(current.frame.time)}
           </span>
@@ -515,11 +540,13 @@ function Playback({
                     : "border-border opacity-70 hover:opacity-100"
                 }`}
               >
-                <img
+                <SafeImg
                   src={assetUrl(item.frame.url)}
                   alt=""
+                  compact
                   loading="lazy"
                   className="aspect-video w-24 object-cover"
+                  fallbackClassName="flex aspect-video w-24 items-center justify-center bg-muted text-muted-foreground"
                 />
               </button>
             </Fragment>
@@ -549,7 +576,7 @@ function PlaybackCase({
   return (
     <section id={`play-${caseKey(item)}`}>
       <header className="mb-2 flex flex-wrap items-center gap-x-3 gap-y-1.5">
-        <StatusBadge status={item.status} />
+        <ReportStatusBadge status={item.status} />
         <h3 className="m-0 min-w-0 truncate text-[14px] font-semibold text-foreground">
           {clean(item.name)}
         </h3>
@@ -591,10 +618,11 @@ function CaseBlock({
   return (
     <section
       id={`case-${caseKey(item)}`}
+      style={{ contentVisibility: "auto", containIntrinsicSize: "auto 240px" }}
       className="overflow-hidden rounded-xl border border-border bg-card"
     >
       <header className="flex flex-wrap items-center gap-x-3 gap-y-1.5 border-b border-border px-4 py-3">
-        <StatusBadge status={item.status} />
+        <ReportStatusBadge status={item.status} />
         <h3 className="m-0 min-w-0 truncate text-[14px] font-semibold text-foreground">
           {clean(item.name)}
         </h3>
@@ -636,21 +664,31 @@ function Lightbox({
   onClose: () => void;
 }) {
   const { t } = useTranslation();
+  const dialogRef = useRef<HTMLDivElement>(null);
+  useFocusTrap(true, dialogRef, { onEscape: onClose });
+  useEffect(() => {
+    const prevOverflow = document.body.style.overflow;
+    document.body.style.overflow = "hidden";
+    return () => {
+      document.body.style.overflow = prevOverflow;
+    };
+  }, []);
   useEffect(() => {
     const onKey = (event: KeyboardEvent) => {
-      if (event.key === "Escape") onClose();
-      else if (event.key === "ArrowRight") onIndex(Math.min(index + 1, frames.length - 1));
+      if (event.key === "ArrowRight") onIndex(Math.min(index + 1, frames.length - 1));
       else if (event.key === "ArrowLeft") onIndex(Math.max(index - 1, 0));
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-  }, [frames.length, index, onIndex, onClose]);
+  }, [frames.length, index, onIndex]);
 
   const frame = frames[index];
   if (!frame) return null;
   return (
     <div
-      className="fixed inset-0 z-[80] grid place-items-center bg-black/72 p-6 backdrop-blur-sm"
+      ref={dialogRef}
+      tabIndex={-1}
+      className="fixed inset-0 z-[80] grid place-items-center bg-black/72 p-6 backdrop-blur-sm outline-none"
       role="dialog"
       aria-modal="true"
       aria-label={clean(frame.label)}
@@ -660,10 +698,11 @@ function Lightbox({
         className="m-0 flex max-h-full max-w-[min(1280px,94vw)] flex-col items-center gap-2"
         onClick={(event) => event.stopPropagation()}
       >
-        <img
+        <SafeImg
           src={assetUrl(frame.url)}
           alt={clean(frame.label)}
           className="max-h-[84vh] w-auto max-w-full rounded-lg border border-white/10 object-contain"
+          fallbackClassName="flex h-[min(60vh,420px)] w-[min(80vw,720px)] items-center justify-center rounded-lg border border-white/10 bg-white/10 text-xs text-white/80"
         />
         <figcaption className="flex items-center gap-3 text-[12px] text-white/75 tabular-nums">
           <span>{clean(frame.label)}</span>
@@ -685,7 +724,7 @@ function Lightbox({
         <>
           <button
             type="button"
-            aria-label="prev"
+            aria-label={t("qa.report.prevFrame")}
             disabled={index === 0}
             onClick={(event) => {
               event.stopPropagation();
@@ -697,7 +736,7 @@ function Lightbox({
           </button>
           <button
             type="button"
-            aria-label="next"
+            aria-label={t("qa.report.nextFrame")}
             disabled={index >= frames.length - 1}
             onClick={(event) => {
               event.stopPropagation();
@@ -970,7 +1009,9 @@ export function QaReportView({
           <UsageDetails stats={report.stats} />
 
       <div className="mt-4 flex flex-wrap items-center gap-x-3 gap-y-1 text-[11px] text-muted-foreground">
-        <span>{t("qa.report.generatedAt")} {stamp(report.generatedAt)}</span>
+        <span title={timeTitle(report.generatedAt)}>
+          {t("qa.report.generatedAt")} {stamp(report.generatedAt)}
+        </span>
         {report.group.sdkVersion && <span>SDK {report.group.sdkVersion}</span>}
         {report.group.deviceType && <span>{report.group.deviceType}</span>}
         {report.legacy && <span className="text-warning">{t("qa.report.legacy")}</span>}
@@ -1068,10 +1109,14 @@ export default function QaReport() {
       }
     >
       <div className="mb-3 flex flex-wrap items-center gap-x-3 gap-y-1.5 text-[12px] text-muted-foreground">
-        {run && <StatusBadge status={run.status} />}
+        {run && <ReportStatusBadge status={run.status} />}
         {run?.environment_name && <span>{run.environment_name}</span>}
         {run?.model_name && <span className="truncate">{run.model_name}</span>}
-        {run?.started_at && <span className="tabular-nums">{stamp(run.started_at)}</span>}
+        {run?.started_at && (
+          <span className="tabular-nums" title={timeTitle(run.started_at)}>
+            {stamp(run.started_at)}
+          </span>
+        )}
         {run?.duration_ms != null && <span className="tabular-nums">{dur(run.duration_ms)}</span>}
         <span className="font-mono text-[11px] text-muted-foreground/70">
           {rid?.slice(0, 8)}

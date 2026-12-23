@@ -1,4 +1,4 @@
-import { lazy, Suspense, useEffect, useMemo, useState, type CSSProperties } from "react";
+import { lazy, Suspense, useEffect, useMemo, useRef, useState, type CSSProperties, type ReactNode } from "react";
 import {
   createBrowserRouter,
   createHashRouter,
@@ -33,6 +33,7 @@ import {
   PanelLeft,
   PlugZap,
   Settings,
+  SlidersHorizontal,
   Users,
   Workflow,
   type LucideIcon,
@@ -47,8 +48,10 @@ import ProfileModal, { Me } from "./components/ProfileModal";
 import { avatarSrc } from "./components/PersonAvatar";
 import { GroupProvider, useGroup } from "./group";
 import { useAmEnabled } from "./am";
-import { AUTH_EVENT, api, goLogin, pingAuth, token } from "./api";
+import { AUTH_EVENT, api, goLogin, isAdmin, pingAuth, token } from "./api";
 import ErrorBoundary from "./ui/ErrorBoundary";
+import Page from "./ui/Page";
+import ErrorState from "./ui/ErrorState";
 
 // 页面全部按路由懒加载：首屏只带壳层与当前页，构建产物按页拆 chunk。
 const Login = lazy(() => import("./pages/Login"));
@@ -107,6 +110,7 @@ import {
   PopoverTrigger,
 } from "./components/motion/popover";
 import FilterSelect from "./ui/FilterSelect";
+import { Drawer } from "./components/motion/drawer";
 import { Toaster } from "./ui/toast";
 import { ConfirmHost } from "./ui/confirm";
 import StatusBar from "./components/StatusBar";
@@ -121,6 +125,8 @@ type MenuItem = {
   group: "navGroup.delivery" | "navGroup.qa" | "navGroup.org";
   match: string[];
   exact?: boolean;
+  /** 仅管理员可见/可访问（对应后端 require_admin 的页面） */
+  adminOnly?: boolean;
 };
 
 /** 菜单分三组：交付 → 测试 → 组织；组内序按本数组顺序过滤。 */
@@ -152,6 +158,7 @@ const MENU: MenuItem[] = [
     icon: Laptop,
     group: "navGroup.delivery",
     match: ["/nodes"],
+    adminOnly: true,
   },
   {
     path: "/integrations",
@@ -159,6 +166,7 @@ const MENU: MenuItem[] = [
     icon: PlugZap,
     group: "navGroup.delivery",
     match: ["/integrations"],
+    adminOnly: true,
   },
   {
     path: "/projects",
@@ -383,6 +391,16 @@ function AvatarMenu({
   );
 }
 
+const SIDEBAR_STORAGE_KEY = "vega_sidebar_open";
+
+function readSidebarOpen(): boolean {
+  try {
+    return window.localStorage.getItem(SIDEBAR_STORAGE_KEY) !== "0";
+  } catch {
+    return true;
+  }
+}
+
 function Shell() {
   const loc = useLocation();
   const nav = useNavigate();
@@ -391,11 +409,33 @@ function Shell() {
   const ballOn = useAiBallEnabled();
   const { projects, projectId, setProjectId, groups, groupId, setGroupId } =
     useGroup();
+  const admin = isAdmin();
   const reduce = useReducedMotion();
   const [hoveredNav, setHoveredNav] = useState<string | null>(null);
   const [myAvatar, setMyAvatar] = useState<string | null>(null);
   const [meRecord, setMeRecord] = useState<Me | null>(null);
   const [profileOpen, setProfileOpen] = useState(false);
+  const [sidebarOpen, setSidebarOpen] = useState(readSidebarOpen);
+  const [mobileFiltersOpen, setMobileFiltersOpen] = useState(false);
+  const mainRef = useRef<HTMLElement>(null);
+  const prevPathRef = useRef(loc.pathname);
+
+  const changeSidebarOpen = (next: boolean) => {
+    setSidebarOpen(next);
+    try {
+      window.localStorage.setItem(SIDEBAR_STORAGE_KEY, next ? "1" : "0");
+    } catch {
+      // 存储不可用不影响当前会话
+    }
+  };
+
+  // 路由切换后回到顶部并把焦点交给主内容区，读屏会从新页面开始播报
+  useEffect(() => {
+    if (prevPathRef.current === loc.pathname) return;
+    prevPathRef.current = loc.pathname;
+    window.scrollTo(0, 0);
+    mainRef.current?.focus({ preventScroll: true });
+  }, [loc.pathname]);
 
   // 顶栏头像跟随「我的」人员记录：只在挂载/登录与 vega-me-updated 时刷新，不再每次导航拉全量人员
   useEffect(() => {
@@ -435,6 +475,8 @@ function Shell() {
 
   return (
     <AnimatedSidebarProvider
+      open={sidebarOpen}
+      onOpenChange={changeSidebarOpen}
       style={
         {
           "--sidebar-width": "236px",
@@ -442,6 +484,17 @@ function Shell() {
         } as CSSProperties
       }
     >
+      <a
+        href="#main-content"
+        className="skip-link"
+        onClick={(event) => {
+          event.preventDefault();
+          mainRef.current?.scrollIntoView();
+          mainRef.current?.focus({ preventScroll: true });
+        }}
+      >
+        {t("app.skipToContent")}
+      </a>
       <AnimatedSidebar
         collapsible="icon"
         ariaLabel={t("app.brand")}
@@ -463,7 +516,9 @@ function Shell() {
               </AnimatedSidebarGroupLabel>
               <AnimatedSidebarGroupContent>
                 <AnimatedSidebarMenu className="gap-0.5">
-                  {MENU.filter((item) => item.group === groupKey).map((item) => {
+                  {MENU.filter(
+                    (item) => item.group === groupKey && (!item.adminOnly || admin),
+                  ).map((item) => {
                     const Icon = item.icon;
                     const active = activePath(item);
                     return (
@@ -515,7 +570,7 @@ function Shell() {
           ))}
           </div>
         </AnimatedSidebarContent>
-        {ballOn && (
+        {ballOn && !reduce && (
           <div className="shrink-0 px-4 pb-1">
             <GrokBall />
           </div>
@@ -526,7 +581,12 @@ function Shell() {
         <AnimatedSidebarRail />
       </AnimatedSidebar>
 
-      <AnimatedSidebarInset>
+      <AnimatedSidebarInset
+        ref={mainRef}
+        id="main-content"
+        tabIndex={-1}
+        className="outline-none"
+      >
         <header className="sticky top-0 z-40 flex flex-wrap items-center gap-2 border-b border-border bg-background/85 px-3 py-2 backdrop-blur-xl sm:px-4 lg:h-14 lg:flex-nowrap lg:py-0">
           <AnimatedSidebarTrigger
             aria-label={t("app.toggleMenu")}
@@ -561,6 +621,20 @@ function Shell() {
               allLabel={t("app.allGroups")}
               className="w-[170px] max-sm:hidden"
             />
+            <button
+              type="button"
+              onClick={() => setMobileFiltersOpen(true)}
+              aria-label={t("app.filters")}
+              className="inline-flex h-9 shrink-0 items-center gap-1.5 rounded-lg border border-border bg-card px-2.5 text-xs text-muted-foreground transition-colors hover:text-foreground sm:hidden"
+            >
+              <SlidersHorizontal className="size-4" aria-hidden="true" />
+              {t("app.filters")}
+              {projectId || groupId ? (
+                <span className="grid size-4 place-items-center rounded-full bg-primary text-[10px] text-primary-foreground">
+                  {(projectId ? 1 : 0) + (groupId ? 1 : 0)}
+                </span>
+              ) : null}
+            </button>
           </div>
 
           <div className="ml-auto flex items-center gap-2 lg:ml-0">
@@ -635,8 +709,8 @@ function Shell() {
             />
             <Route path="/qa/batches/:bid" element={<QaExecution />} />
             <Route path="/qa/workers" element={<QaWorkers />} />
-            <Route path="/nodes" element={<Nodes />} />
-            <Route path="/integrations" element={<Integrations />} />
+            <Route path="/nodes" element={<RequireAdmin><Nodes /></RequireAdmin>} />
+            <Route path="/integrations" element={<RequireAdmin><Integrations /></RequireAdmin>} />
               </Routes>
             </Suspense>
           </ErrorBoundary>
@@ -644,6 +718,54 @@ function Shell() {
         <StatusBar />
       </AnimatedSidebarInset>
 
+      <Drawer
+        open={mobileFiltersOpen}
+        onOpenChange={setMobileFiltersOpen}
+        side="right"
+        ariaLabel={t("app.filtersTitle")}
+      >
+        <div className="flex h-full flex-col gap-4 p-4">
+          <div className="flex items-center justify-between">
+            <h2 className="m-0 text-base font-semibold text-foreground">
+              {t("app.filtersTitle")}
+            </h2>
+            <button
+              type="button"
+              onClick={() => setMobileFiltersOpen(false)}
+              className="rounded-lg px-2 py-1 text-xs text-muted-foreground hover:bg-muted hover:text-foreground"
+            >
+              {t("common.close")}
+            </button>
+          </div>
+          <label className="flex flex-col gap-1.5 text-xs text-muted-foreground">
+            {t("nav.projects")}
+            <FilterSelect
+              value={projectId}
+              onChange={setProjectId}
+              options={projects.map((p) => ({
+                value: p.id,
+                label: p.code ? `${p.name}（${p.code}）` : p.name,
+              }))}
+              placeholder={t("app.allProjects")}
+              allLabel={t("app.allProjects")}
+              className="w-full"
+            />
+          </label>
+          <label className="flex flex-col gap-1.5 text-xs text-muted-foreground">
+            {t("nav.groups")}
+            <FilterSelect
+              value={groupId}
+              onChange={setGroupId}
+              options={groups
+                .filter((g) => !projectId || g.project_id === projectId)
+                .map((g) => ({ value: g.id, label: g.name }))}
+              placeholder={t("app.allGroups")}
+              allLabel={t("app.allGroups")}
+              className="w-full"
+            />
+          </label>
+        </div>
+      </Drawer>
       <ProfileModal
         open={profileOpen}
         me={meRecord}
@@ -666,6 +788,19 @@ function SidebarTagline() {
       </span>
     </div>
   );
+}
+
+/** 管理页路由门禁：非管理员直接访问菜单隐藏页时给页面级说明，而不是白屏或一屏 403。 */
+function RequireAdmin({ children }: { children: ReactNode }) {
+  const { t } = useTranslation();
+  if (!isAdmin()) {
+    return (
+      <Page title={t("common.adminOnly")}>
+        <ErrorState message={t("common.adminOnlyHint")} />
+      </Page>
+    );
+  }
+  return <>{children}</>;
 }
 
 /** 旧 QA 系统详情链接（/qa/projects/:pid）落到经纬系统测试页。 */

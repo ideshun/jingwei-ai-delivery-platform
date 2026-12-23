@@ -12,11 +12,12 @@ import {
 import Page from "../../ui/Page";
 import { useGroup } from "../../group";
 import { qa, type QaBatch, type QaTaskList, type QaWorkerStatus } from "../../qa";
+import { isActiveTaskStatus } from "../../lib/qaStatus";
 import {
   BatchStatus,
   Card,
   Empty,
-  ErrorHint,
+  QueryState,
   Kpi,
   Progress,
   QaNav,
@@ -86,8 +87,8 @@ export default function QaHome() {
   const w = workers.data;
   const onlineWorkers = w ? w.workers.filter((x) => x.age_seconds <= w.worker_stale_seconds).length : 0;
   const totalWorkers = w ? w.workers.length : 0;
-  const activeTaskCount = tasks.data.items.filter(
-    (x) => x.status === "running" || x.status === "active",
+  const activeTaskCount = tasks.data.items.filter((x) =>
+    isActiveTaskStatus(x.status),
   ).length;
   const projectName = projects.find((p) => p.id === projectId)?.name;
 
@@ -115,11 +116,42 @@ export default function QaHome() {
     >
       <QaNav />
 
-      {batches.error && (
+      {batches.error ? (
         <div className="mb-4">
-          <ErrorHint error={batches.error} onRetry={() => batches.reload()} />
+          <QueryState
+            error={batches.error}
+            errorStatus={batches.errorStatus}
+            onRetry={() => batches.reload()}
+            empty={false}
+          >
+            <span className="hidden" />
+          </QueryState>
         </div>
-      )}
+      ) : null}
+      {workers.error ? (
+        <div className="mb-4">
+          <QueryState
+            error={workers.error}
+            errorStatus={workers.errorStatus}
+            onRetry={() => workers.reload()}
+            empty={false}
+          >
+            <span className="hidden" />
+          </QueryState>
+        </div>
+      ) : null}
+      {tasks.error ? (
+        <div className="mb-4">
+          <QueryState
+            error={tasks.error}
+            errorStatus={tasks.errorStatus}
+            onRetry={() => tasks.reload()}
+            empty={false}
+          >
+            <span className="hidden" />
+          </QueryState>
+        </div>
+      ) : null}
 
       <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
         <Kpi

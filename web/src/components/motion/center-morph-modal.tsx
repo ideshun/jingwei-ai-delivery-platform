@@ -2,6 +2,7 @@
 // beui.dev/components/motion/center-morph-modal
 
 import { X } from "lucide-react";
+import { useTranslation } from "react-i18next";
 import { AnimatePresence, motion, useReducedMotion } from "motion/react";
 import {
   cloneElement,
@@ -202,12 +203,13 @@ export function CenterMorphModalContent({
   ariaDescribedBy,
   dismissible = true,
   showCloseButton = true,
-  closeButtonLabel = "Close modal",
+  closeButtonLabel,
   className,
   backdropClassName,
   style,
 }: CenterMorphModalContentProps) {
   const context = useCenterMorphModalContext("CenterMorphModalContent");
+  const { t } = useTranslation();
   const reduce = useReducedMotion() ?? false;
   const [mounted, setMounted] = useState(false);
   const panelRef = useRef<HTMLDivElement>(null);
@@ -243,7 +245,7 @@ export function CenterMorphModalContent({
             <>
               <motion.button
                 type="button"
-                aria-label="Dismiss modal"
+                aria-label={t("common.close")}
                 tabIndex={-1}
                 disabled={!dismissible}
                 initial={{ opacity: 0 }}
@@ -316,7 +318,7 @@ export function CenterMorphModalContent({
                     {showCloseButton ? (
                       <motion.button
                         type="button"
-                        aria-label={closeButtonLabel}
+                        aria-label={closeButtonLabel ?? t("common.close")}
                         onClick={() => context.setOpen(false)}
                         initial={
                           reduce

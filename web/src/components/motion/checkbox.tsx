@@ -22,6 +22,7 @@ export interface CheckboxProps {
   "aria-label"?: string;
   /** Associates an external message (e.g. a form error) with the control. */
   "aria-describedby"?: string;
+  "aria-invalid"?: boolean | "true" | "false";
 }
 
 export function Checkbox({
@@ -35,6 +36,7 @@ export function Checkbox({
   id: idProp,
   "aria-label": ariaLabel,
   "aria-describedby": ariaDescribedBy,
+  "aria-invalid": ariaInvalid,
 }: CheckboxProps) {
   const autoId = useId();
   const id = idProp ?? autoId;
@@ -65,6 +67,7 @@ export function Checkbox({
         aria-label={ariaLabel}
         aria-labelledby={labelId}
         aria-describedby={describedBy}
+        aria-invalid={ariaInvalid}
         disabled={disabled}
         onClick={() => !disabled && onCheckedChange(!checked)}
         whileTap={reduce || disabled ? undefined : { scale: 0.92 }}

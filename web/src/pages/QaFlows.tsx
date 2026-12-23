@@ -16,9 +16,8 @@ import Badge from "../ui/Badge";
 import { toast } from "../ui/toast";
 import { confirm } from "../ui/confirm";
 import { Button } from "../components/motion/button/index";
+import { fmtTime, timeTitle } from "../lib/time";
 
-const when = (v: string | null | undefined) =>
-  v ? v.slice(0, 19).replace("T", " ") : "—";
 
 export default function QaFlows() {
   const { t } = useTranslation();
@@ -68,6 +67,7 @@ export default function QaFlows() {
     {
       title: t("qa.common.name"),
       dataIndex: "name",
+      sortable: true,
       render: (value, row) => (
         <div className="min-w-0">
           <div className="truncate font-medium text-foreground">{value}</div>
@@ -92,15 +92,17 @@ export default function QaFlows() {
       title: t("qa.flows.colVersion"),
       dataIndex: "current_version_no",
       width: 100,
+      sortable: true,
       render: (value) => <Badge tone="info">v{value}</Badge>,
     },
     {
       title: t("qa.flows.colUpdated"),
       dataIndex: "updated_at",
       width: 180,
+      sortable: true,
       render: (value) => (
         <span className="font-mono text-[12px] text-muted-foreground">
-          {when(value)}
+          <span title={timeTitle(value)}>{fmtTime(value)}</span>
         </span>
       ),
     },

@@ -15,6 +15,7 @@ import {
 } from "lucide-react";
 import { Button } from "../../components/motion/button/index";
 import { toast } from "../../ui/toast";
+import { useFocusTrap } from "../../lib/hooks/use-focus-trap";
 import {
   closeQaPlaygroundSession,
   completeQaPlaygroundSession,
@@ -98,6 +99,7 @@ export default function QaDebugModal({
   const [frameKey, setFrameKey] = useState(0);
   const [closing, setClosing] = useState(false);
   const iframeRef = useRef<HTMLIFrameElement | null>(null);
+  const panelRef = useRef<HTMLDivElement>(null);
   const promptsSent = useRef(false);
   const completionSent = useRef(false);
   const generationRef = useRef(0);
@@ -223,16 +225,28 @@ export default function QaDebugModal({
     };
   }, [session]);
 
+  const targetOrigin = useCallback(() => {
+    const url = sessionRef.current?.url;
+    if (!url) return window.location.origin;
+    try {
+      return new URL(absolute(url), window.location.href).origin;
+    } catch {
+      return window.location.origin;
+    }
+  }, []);
+
   const sendPrompts = useCallback(() => {
     if (promptsSent.current || promptsRef.current.length === 0) return;
     const frame = iframeRef.current?.contentWindow;
     if (!frame) return;
     promptsSent.current = true;
-    frame.postMessage({ type: "qa-prefix", prompts: promptsRef.current }, "*");
-  }, []);
+    frame.postMessage({ type: "qa-prefix", prompts: promptsRef.current }, targetOrigin());
+  }, [targetOrigin]);
 
   useEffect(() => {
     function onMessage(event: MessageEvent) {
+      if (!iframeRef.current?.contentWindow || event.source !== iframeRef.current.contentWindow) return;
+      if (event.origin !== targetOrigin()) return;
       const data = event.data as
         | {
             type?: string;
@@ -282,20 +296,21 @@ export default function QaDebugModal({
     }
     window.addEventListener("message", onMessage);
     return () => window.removeEventListener("message", onMessage);
-  }, [sendPrompts]);
+  }, [sendPrompts, targetOrigin]);
 
-  /* 弹窗隐藏时保留会话；Esc 等同于右上角关闭 */
+  // 弹层焦点圈定、Esc 关闭与焦点归还；与 body 滚动锁一起只在打开时生效
+  useFocusTrap(open, panelRef, { onEscape: onHide });
   useEffect(() => {
     if (!open) return;
-    const onKey = (event: KeyboardEvent) => {
-      if (event.key === "Escape") onHide();
+    const prevOverflow = document.body.style.overflow;
+    document.body.style.overflow = "hidden";
+    return () => {
+      document.body.style.overflow = prevOverflow;
     };
-    window.addEventListener("keydown", onKey);
-    return () => window.removeEventListener("keydown", onKey);
-  }, [open, onHide]);
+  }, [open]);
 
   const stopReplay = () => {
-    iframeRef.current?.contentWindow?.postMessage({ type: "qa-stop" }, "*");
+    iframeRef.current?.contentWindow?.postMessage({ type: "qa-stop" }, targetOrigin());
     setStopping(true);
   };
 
@@ -303,7 +318,7 @@ export default function QaDebugModal({
     if (resumeFrom === null || replayRunning) return;
     iframeRef.current?.contentWindow?.postMessage(
       { type: "qa-resume", from: resumeFrom },
-      "*",
+      targetOrigin(),
     );
     setResumeFrom(null);
     setPrefixStopped(false);
@@ -318,7 +333,7 @@ export default function QaDebugModal({
     }));
     iframeRef.current?.contentWindow?.postMessage(
       { type: "qa-exec", item, index },
-      "*",
+      targetOrigin(),
     );
   };
 
@@ -379,6 +394,8 @@ export default function QaDebugModal({
       data-testid="qa-debug-overlay"
     >
       <div
+        ref={panelRef}
+        tabIndex={-1}
         role="dialog"
         aria-modal="true"
         aria-label={t("qa.case.debugTitle")}

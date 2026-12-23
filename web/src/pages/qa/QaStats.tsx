@@ -3,21 +3,27 @@ import { Link } from "react-router-dom";
 import { useTranslation } from "react-i18next";
 import Page from "../../ui/Page";
 import DataTable, { type DataTableColumn } from "../../ui/DataTable";
-import Badge, { type BadgeTone } from "../../ui/Badge";
+import Badge from "../../ui/Badge";
+import { Button } from "../../components/motion/button/index";
 import MiniTable from "../../ui/MiniTable";
+import EmptyState from "../../ui/EmptyState";
 import type { TableColumn } from "../../components/motion/table";
 import SearchSelect from "../../ui/SearchSelect";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "../../components/motion/tabs";
 import { dur, pct, qa, type QaSystem } from "../../qa";
 import {
+  COVERAGE_META,
+  CoverageStatusBadge,
   Card,
   Empty,
   ErrorHint,
   Hint,
   Kpi,
   QaNav,
+  QueryState,
   RefreshButton,
   ReqLink,
+  STATUS_BREAKDOWN_KEYS,
   Toolbar,
   failureKindLabel,
   fmtWhen,
@@ -111,29 +117,12 @@ type Coverage = {
 
 const DAY_OPTIONS = [7, 14, 30] as const;
 
-const STATUS_BREAKDOWN_KEYS: Record<string, string> = {
-  all_passed: "qa.stats.statusBreakdown.all_passed",
-  with_failures: "qa.stats.statusBreakdown.with_failures",
-  exec_failed: "qa.stats.statusBreakdown.exec_failed",
-  excluded: "qa.stats.statusBreakdown.excluded",
-  interrupted: "qa.stats.statusBreakdown.interrupted",
-};
-
-const COVERAGE_TONE: Record<string, [BadgeTone, string]> = {
-  covered: ["success", "qa.stats.covCovered"],
-  partial: ["warning", "qa.stats.covPartial"],
-  failed: ["danger", "qa.stats.covFailed"],
-  infra: ["warning", "qa.stats.covInfra"],
-  not_run: ["neutral", "qa.stats.covNotRun"],
-  gap: ["danger", "qa.stats.covGap"],
-};
-
 export default function QaStats() {
   const { t } = useTranslation();
   const [systemId, setSystemId] = useState<number | null>(null);
   const [days, setDays] = useState<number>(30);
   const [tab, setTab] = useState("overview");
-  const [userPicked, setUserPicked] = useState(false);
+  const [suggested, setSuggested] = useState<number | null>(null);
   const probedRef = useRef("");
 
   const systems = useQaData<QaSystem[]>(() => qa<QaSystem[]>("/api/systems"), [], {
@@ -174,16 +163,19 @@ export default function QaStats() {
   const o = stats.data.overview;
   const b = stats.data.breakdown;
 
-  // 默认系统近 N 天没有执行记录时，自动切到第一个有数据的系统；用户手动选过后不再干预
+  // 当前系统近 N 天没有执行记录时，后台探测一个有数据的系统作为建议，但保持用户所选不静默切换
   useEffect(() => {
-    if (userPicked || !systemId || stats.loading || stats.error) return;
+    if (!systemId || stats.loading || stats.error) return;
     const cur = stats.data.overview;
-    if (!cur || cur.runs > 0) return;
+    if (!cur || cur.runs > 0) {
+      setSuggested(null);
+      return;
+    }
     const key = `${systemId}:${days}`;
     if (probedRef.current === key) return;
     probedRef.current = key;
+    setSuggested(null);
     let cancelled = false;
-    // 有限并发（4）并行探测，找到有数据的系统即停，避免逐个系统串行等待
     const queue = systems.data.filter((s) => s.id !== systemId);
     const CONCURRENCY = 4;
     const worker = async (): Promise<void> => {
@@ -195,8 +187,7 @@ export default function QaStats() {
           if (cancelled) return;
           if ((ov.runs ?? 0) > 0) {
             cancelled = true;
-            probedRef.current = `${s.id}:${days}`;
-            setSystemId(s.id);
+            setSuggested(s.id);
             return;
           }
         } catch {
@@ -210,7 +201,7 @@ export default function QaStats() {
     return () => {
       cancelled = true;
     };
-  }, [userPicked, systemId, days, stats.loading, stats.error, stats.data.overview, systems.data]);
+  }, [systemId, days, stats.loading, stats.error, stats.data.overview, systems.data]);
 
   const trendCols: TableColumn<TrendRow>[] = [
     { key: "bucket", header: t("qa.stats.day"), cell: (r) => (r.bucket || "").slice(0, 10) },
@@ -308,10 +299,7 @@ export default function QaStats() {
     {
       title: t("qa.common.status"),
       width: 100,
-      render: (_v, r) => {
-        const tone = COVERAGE_TONE[r.status];
-        return tone ? <Badge tone={tone[0]}>{t(tone[1] as any)}</Badge> : <Badge>{r.status}</Badge>;
-      },
+      render: (_v, r) => <CoverageStatusBadge status={r.status} />,
     },
     {
       title: t("qa.stats.colFeatures"),
@@ -382,11 +370,23 @@ export default function QaStats() {
       }
     >
       <QaNav />
+      {systems.error ? (
+        <div className="mb-3">
+          <QueryState
+            error={systems.error}
+            errorStatus={systems.errorStatus}
+            onRetry={() => systems.reload()}
+            empty={false}
+          >
+            <span className="hidden" />
+          </QueryState>
+        </div>
+      ) : null}
       <Toolbar>
         <SearchSelect
           value={systemId}
           onChange={(v) => {
-            setUserPicked(true);
+            setSuggested(null);
             setSystemId(v == null ? null : Number(v));
           }}
           options={systems.data.map((s) => ({ value: s.id, label: s.name }))}
@@ -416,6 +416,7 @@ export default function QaStats() {
         <div className="mb-3">
           <ErrorHint
             error={stats.error}
+            errorStatus={stats.errorStatus}
             onRetry={() => {
               stats.reload();
               coverage.reload();
@@ -474,7 +475,28 @@ export default function QaStats() {
               </div>
 
               {!stats.loading && o && o.runs === 0 && (
-                <Hint>{t("qa.stats.noDataForSystem", { n: days })}</Hint>
+                <div className="flex flex-wrap items-center gap-2" data-testid="qa-stats-empty">
+                  <div className="min-w-0 flex-1">
+                    <Hint>{t("qa.stats.noDataForSystem", { n: days })}</Hint>
+                  </div>
+                  {suggested != null &&
+                    (() => {
+                      const target = systems.data.find((s) => s.id === suggested);
+                      return target ? (
+                        <Button
+                          size="sm"
+                          variant="outline"
+                          className="rounded-lg"
+                          onClick={() => {
+                            setSuggested(null);
+                            setSystemId(target.id);
+                          }}
+                        >
+                          {t("qa.stats.viewSystem", { name: target.name })}
+                        </Button>
+                      ) : null;
+                    })()}
+                </div>
               )}
 
               <Card title={t("qa.stats.trendTitle")}>
@@ -482,7 +504,8 @@ export default function QaStats() {
                   data={stats.data.trend}
                   columns={trendCols}
                   rowKey={(r) => r.bucket || ""}
-                  emptyText={t("common.noData")}
+                  loading={stats.loading}
+                  emptyText={<EmptyState title={t("common.noData")} />}
                 />
               </Card>
 
@@ -498,7 +521,8 @@ export default function QaStats() {
                     }))}
                     columns={statusCols}
                     rowKey={(r) => r.key}
-                    emptyText={t("common.noData")}
+                    loading={stats.loading}
+                    emptyText={<EmptyState title={t("common.noData")} />}
                   />
                 </Card>
                 <Card title={t("qa.stats.failureKinds")}>
@@ -509,7 +533,8 @@ export default function QaStats() {
                     }))}
                     columns={kindCols}
                     rowKey={(r) => r.label}
-                    emptyText={t("common.noData")}
+                    loading={stats.loading}
+                    emptyText={<EmptyState title={t("common.noData")} />}
                   />
                 </Card>
                 <Card title={t("qa.stats.topFeatures")}>
@@ -517,7 +542,8 @@ export default function QaStats() {
                     data={b?.top_failing_features || []}
                     columns={featureCols}
                     rowKey={(r) => r.feature_id}
-                    emptyText={t("common.noData")}
+                    loading={stats.loading}
+                    emptyText={<EmptyState title={t("common.noData")} />}
                   />
                 </Card>
                 <Card title={t("qa.stats.durationDist")}>
@@ -528,7 +554,8 @@ export default function QaStats() {
                     }))}
                     columns={bucketCols}
                     rowKey={(r) => r.bucket}
-                    emptyText={t("common.noData")}
+                    loading={stats.loading}
+                    emptyText={<EmptyState title={t("common.noData")} />}
                   />
                 </Card>
                 <Card title={t("qa.stats.failures")}>
@@ -536,7 +563,8 @@ export default function QaStats() {
                     data={stats.data.failures}
                     columns={failureCols}
                     rowKey="test_case_id"
-                    emptyText={t("common.noData")}
+                    loading={stats.loading}
+                    emptyText={<EmptyState title={t("common.noData")} />}
                   />
                 </Card>
                 <Card title={t("qa.stats.flaky")}>
@@ -544,7 +572,8 @@ export default function QaStats() {
                     data={stats.data.flaky}
                     columns={flakyCols}
                     rowKey="test_case_id"
-                    emptyText={t("common.noData")}
+                    loading={stats.loading}
+                    emptyText={<EmptyState title={t("common.noData")} />}
                   />
                 </Card>
               </div>
@@ -554,7 +583,8 @@ export default function QaStats() {
                   data={stats.data.cost?.by_model || []}
                   columns={modelCols}
                   rowKey={(r) => r.model || "unknown"}
-                  emptyText={t("common.noData")}
+                  loading={stats.loading}
+                  emptyText={<EmptyState title={t("common.noData")} />}
                 />
               </Card>
             </div>
@@ -564,12 +594,18 @@ export default function QaStats() {
         <TabsContent value="coverage">
           {!systemId ? (
             <Empty>{t("qa.stats.pickSystem")}</Empty>
-          ) : coverage.loading && !cov ? (
-            <Empty>{t("qa.common.loading")}</Empty>
-          ) : !cov ? (
-            <Hint tone="danger">{coverage.error || t("common.noData")}</Hint>
           ) : (
-            <div className="flex flex-col gap-4">
+            <QueryState
+              error={coverage.error}
+              errorStatus={coverage.errorStatus}
+              loading={coverage.loading}
+              empty={!cov}
+              emptyText={t("common.noData")}
+              onRetry={() => coverage.reload()}
+              keepDataOnError
+            >
+              {cov ? (
+                <div className="flex flex-col gap-4">
               <div className="grid grid-cols-2 gap-3 lg:grid-cols-6">
                 <Kpi label={t("qa.stats.covTotal")} value={cov.summary.total} />
                 <Kpi label={t("qa.stats.covCovered")} value={cov.summary.covered} tone="success" />
@@ -584,14 +620,16 @@ export default function QaStats() {
                 />
               </div>
               <Hint>{t("qa.stats.coverageHint")}</Hint>
-              <DataTable
-                rowKey="requirement_id"
-                dataSource={cov.requirements}
-                columns={covCols}
-                loading={coverage.loading}
-                emptyText={t("qa.stats.noCoverage")}
-              />
-            </div>
+                  <DataTable
+                    rowKey="requirement_id"
+                    dataSource={cov.requirements}
+                    columns={covCols}
+                    loading={coverage.loading}
+                    emptyText={<EmptyState title={t("qa.stats.noCoverage")} />}
+                  />
+                </div>
+              ) : null}
+            </QueryState>
           )}
         </TabsContent>
       </Tabs>

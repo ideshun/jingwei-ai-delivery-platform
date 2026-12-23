@@ -5,7 +5,6 @@ import { ComboboxContent } from "../components/motion/combobox/content";
 import {
   ComboboxInput,
   ComboboxTrigger,
-  ComboboxValue,
 } from "../components/motion/combobox/trigger";
 import {
   ComboboxEmpty,
@@ -40,6 +39,10 @@ export default function SearchSelect({
   leftIcon,
   className,
   style,
+  id,
+  "aria-label": ariaLabel,
+  "aria-describedby": ariaDescribedBy,
+  "aria-invalid": ariaInvalid,
 }: {
   value: string | number | null | undefined;
   onChange: (value: string | number | null) => void;
@@ -54,6 +57,11 @@ export default function SearchSelect({
   leftIcon?: ReactNode;
   className?: string;
   style?: CSSProperties;
+  /** 供 Field 的 label/错误关联透传到内部 combobox 输入框。 */
+  id?: string;
+  "aria-label"?: string;
+  "aria-describedby"?: string;
+  "aria-invalid"?: boolean | "true" | "false";
 }) {
   const { t } = useTranslation();
   const [query, setQuery] = useState("");
@@ -97,35 +105,29 @@ export default function SearchSelect({
             className,
           )}
         >
-          <span className="flex min-w-0 items-center gap-1.5">
+          <span className="flex h-full min-w-0 flex-1 items-center gap-1.5">
             {leftIcon ? (
               <span className="shrink-0 text-muted-foreground [&_svg]:size-4">
                 {leftIcon}
               </span>
             ) : null}
-            <ComboboxValue>
-              {(current, label) =>
-                label != null ? (
-                  label
-                ) : current ? (
-                  <span className="font-mono text-[12px]">{current}</span>
-                ) : (
-                  <span className="text-muted-foreground">{placeholder}</span>
-                )
+            <ComboboxInput
+              id={id}
+              aria-label={
+                ariaLabel ?? (id ? undefined : searchPlaceholder)
               }
-            </ComboboxValue>
+              aria-describedby={ariaDescribedBy}
+              aria-invalid={ariaInvalid}
+              placeholder={placeholder ?? "Select an option"}
+              openPlaceholder={searchPlaceholder}
+              rawValueFallback
+              showIcon={false}
+              wrapperClassName="min-w-0"
+              className="min-w-0"
+            />
           </span>
         </ComboboxTrigger>
         <ComboboxContent>
-          <div className="border-b border-border p-1.5">
-            <ComboboxInput
-              placeholder={
-                searchPlaceholder ?? placeholder ?? t("common.search")
-              }
-              wrapperClassName="rounded-lg bg-muted/50 px-2"
-              className="h-8 text-sm outline-none placeholder:text-muted-foreground"
-            />
-          </div>
           <ComboboxList>
             {clearable ? (
               <ComboboxItem value={CLEAR} textValue={t("common.clear")}>

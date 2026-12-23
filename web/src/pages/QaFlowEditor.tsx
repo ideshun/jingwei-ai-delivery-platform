@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { useNavigate, useParams } from "react-router-dom";
 import { useTranslation } from "react-i18next";
 import {
@@ -14,7 +14,7 @@ import {
   Workflow,
 } from "lucide-react";
 import Page from "../Page";
-import { QaNav } from "./qa/kit";
+import { ChangeSourceBadge, QaNav, envLabel } from "./qa/kit";
 import { useGroup } from "../group";
 import {
   createQaFlow,
@@ -29,6 +29,7 @@ import {
   type QaFlowConditionOp,
   type QaFlowEdge,
   type QaFlowInput,
+  type QaFlowRunResult,
   type QaFlowSummary,
   type QaFlowVersion,
 } from "../qa";
@@ -59,6 +60,7 @@ import {
 import { cn } from "@/lib/utils";
 import { isDeepEqual } from "../lib/dirty";
 import { useUnsavedGuard } from "../hooks/useUnsavedGuard";
+import { fmtTime, timeTitle } from "../lib/time";
 
 const OPS: { value: QaFlowConditionOp; label: string }[] = [
   { value: "eq", label: "=" },
@@ -67,9 +69,6 @@ const OPS: { value: QaFlowConditionOp; label: string }[] = [
   { value: "gt", label: ">" },
   { value: "lt", label: "<" },
 ];
-
-const when = (v: string | null | undefined) =>
-  v ? v.slice(0, 19).replace("T", " ") : "—";
 
 export default function QaFlowEditor() {
   const { t } = useTranslation();
@@ -90,6 +89,8 @@ export default function QaFlowEditor() {
   const [loading, setLoading] = useState(!isNew);
   const [saving, setSaving] = useState(false);
   const [running, setRunning] = useState(false);
+  const runRef = useRef(false);
+  const [runResult, setRunResult] = useState<QaFlowRunResult | null>(null);
   const [view, setView] = useState<"graph" | "table">("graph");
 
   const [pickerOpen, setPickerOpen] = useState(false);
@@ -100,6 +101,7 @@ export default function QaFlowEditor() {
   const [variable, setVariable] = useState("");
   const [op, setOp] = useState<QaFlowConditionOp>("eq");
   const [value, setValue] = useState("");
+  const [origValue, setOrigValue] = useState<string | number | boolean | null>(null);
   const [repeat, setRepeat] = useState("1");
   const [deps, setDeps] = useState<string[]>([]);
 
@@ -245,24 +247,50 @@ export default function QaFlowEditor() {
   };
 
   const run = async () => {
-    const summary = await save();
-    if (!summary) return;
-    setRunning(true);
+    if (runRef.current) return;
+    runRef.current = true;
     try {
-      const result = await runQaFlow(summary.id);
-      const batchId = result.batches[0]?.batch_id;
-      if (batchId) {
-        toast.success(t("qa.flows.started"));
-        allowNext();
-        navigate(`/qa/executions/${batchId}`);
-      } else {
-        toast.info(t("qa.flows.startedNoBatch"));
+      const ok = await confirm({
+        title: t("qa.flows.runConfirmTitle"),
+        description: t("qa.flows.runConfirmDesc", {
+          name: name.trim(),
+          envs: envLabel(t, null),
+        }),
+        confirmText: t("qa.flows.run"),
+      });
+      if (!ok) return;
+      const summary = await save();
+      if (!summary) return;
+      setRunning(true);
+      try {
+        const result = await runQaFlow(summary.id);
+        if (result.batches.length > 1) {
+          toast.success(t("qa.flows.started"));
+          setRunResult(result);
+        } else {
+          const batchId = result.batches[0]?.batch_id;
+          if (batchId) {
+            toast.success(t("qa.flows.started"));
+            allowNext();
+            navigate(`/qa/executions/${batchId}`);
+          } else {
+            toast.info(t("qa.flows.startedNoBatch"));
+          }
+        }
+      } finally {
+        setRunning(false);
       }
     } catch (error: any) {
       toast.error(error.message);
     } finally {
-      setRunning(false);
+      runRef.current = false;
     }
+  };
+
+  const openRunBatch = (batchId: string) => {
+    setRunResult(null);
+    allowNext();
+    navigate(`/qa/executions/${batchId}`);
   };
 
   const loadVersions = async () => {
@@ -358,6 +386,7 @@ export default function QaFlowEditor() {
     setVariable(node.condition?.variable ?? "");
     setOp(node.condition?.op ?? "eq");
     setValue(node.condition ? String(node.condition.value) : "");
+    setOrigValue(node.condition?.value ?? null);
     setRepeat(String(node.repeat_count ?? 1));
     setDeps(
       edges
@@ -368,8 +397,22 @@ export default function QaFlowEditor() {
 
   const saveSettings = () => {
     if (!editing) return;
+    let nextValue: string | number | boolean = value;
+    if (origValue != null && String(origValue) === value) {
+      nextValue = origValue;
+    } else if (op === "gt" || op === "lt") {
+      const n = Number(value);
+      if (value.trim() !== "" && Number.isFinite(n)) nextValue = n;
+    } else if (typeof origValue === "number") {
+      const n = Number(value);
+      if (value.trim() !== "" && Number.isFinite(n)) nextValue = n;
+    } else if (typeof origValue === "boolean") {
+      if (value === "true" || value === "false") nextValue = value === "true";
+    } else if (value === "true" || value === "false") {
+      nextValue = value === "true";
+    }
     const condition = variable.trim()
-      ? { variable: variable.trim(), op, value }
+      ? { variable: variable.trim(), op, value: nextValue }
       : null;
     const count = Math.max(1, Number(repeat) || 1);
     setNodes(
@@ -788,6 +831,52 @@ export default function QaFlowEditor() {
         </CenterMorphModalContent>
       </CenterMorphModal>
 
+      <CenterMorphModal
+        open={runResult !== null}
+        onOpenChange={(open) => {
+          if (!open) setRunResult(null);
+        }}
+      >
+        <CenterMorphModalContent
+          ariaLabel={t("qa.flows.multiBatchesTitle")}
+          className="max-w-[560px]"
+        >
+          <div className="p-6" data-testid="qa-flow-multi-batches">
+            <h2 className="m-0 text-lg font-semibold text-foreground">
+              {t("qa.flows.multiBatchesTitle")}
+            </h2>
+            <p className="mt-1 text-[13px] text-muted-foreground">
+              {t("qa.flows.multiBatchesDesc", { n: runResult?.batches.length ?? 0 })}
+            </p>
+            <ul className="m-0 mt-4 flex list-none flex-col gap-2 p-0">
+              {runResult?.batches.map((batch) => (
+                <li
+                  key={batch.batch_id}
+                  className="flex items-center justify-between gap-3 rounded-lg border border-border bg-card px-3 py-2"
+                >
+                  <span className="flex min-w-0 items-center gap-2">
+                    <span className="truncate text-[13px] font-medium">
+                      {envLabel(t, batch.environment_name)}
+                    </span>
+                    <span className="font-mono text-[11px] text-muted-foreground">
+                      {batch.batch_id.slice(0, 8)}
+                    </span>
+                  </span>
+                  <Button size="sm" className="rounded-lg" onClick={() => openRunBatch(batch.batch_id)}>
+                    {t("qa.flows.viewBatch")}
+                  </Button>
+                </li>
+              ))}
+            </ul>
+            <div className="mt-5 flex justify-end">
+              <Button variant="outline" size="sm" className="rounded-lg" onClick={() => setRunResult(null)}>
+                {t("qa.common.close")}
+              </Button>
+            </div>
+          </div>
+        </CenterMorphModalContent>
+      </CenterMorphModal>
+
       <Drawer
         open={versionsOpen}
         onOpenChange={setVersionsOpen}
@@ -836,12 +925,14 @@ export default function QaFlowEditor() {
                       </Button>
                     </div>
                     <div className="mt-1 flex flex-wrap gap-2 text-[11px] text-muted-foreground">
-                      <span>{t(`qa.flows.source.${item.change_source}` as any)}</span>
+                      <ChangeSourceBadge source={item.change_source} />
                       <span>
                         {item.node_count} {t("qa.flows.nodes")} / {item.edge_count}{" "}
                         {t("qa.flows.edges")}
                       </span>
-                      <span className="font-mono">{when(item.created_at)}</span>
+                      <span className="font-mono" title={timeTitle(item.created_at)}>
+                        {fmtTime(item.created_at)}
+                      </span>
                     </div>
                   </li>
                 ))}

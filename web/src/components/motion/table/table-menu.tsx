@@ -9,8 +9,9 @@ import { cn } from "@/lib/utils";
 export type TableMenuItem = {
   label: string;
   icon?: ReactNode;
-  onSelect: () => void;
+  onSelect?: () => void;
   destructive?: boolean;
+  disabled?: boolean;
 };
 
 const MENU_WIDTH = 188;
@@ -104,12 +105,15 @@ export function TableMenu({
                     key={item.label}
                     type="button"
                     role="menuitem"
+                    disabled={item.disabled}
                     onClick={() => {
+                      if (item.disabled) return;
                       setCoords(null);
-                      item.onSelect();
+                      item.onSelect?.();
                     }}
                     className={cn(
                       "flex w-full items-center gap-2.5 rounded-lg px-2.5 py-1.5 text-left text-sm transition-colors [&_svg]:h-4 [&_svg]:w-4",
+                      item.disabled && "cursor-not-allowed opacity-50",
                       item.destructive
                         ? "text-rose-500 hover:bg-rose-500/10"
                         : "text-foreground hover:bg-muted",
