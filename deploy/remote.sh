@@ -504,6 +504,8 @@ deploy() {
       --exclude .venv/ --exclude .pytest_cache/ --exclude .ruff_cache/ \
       --exclude .serena/ --exclude .claude/ --exclude .code-review-graph/ \
       --exclude .mimocode/ --exclude .DS_Store --exclude vega.db \
+      --exclude .playwright-cli/ --exclude ui-verify/ --exclude login.yml \
+      --exclude UI-OPTIMIZATION.md \
       --exclude 'qa/runner/.runs/' \
       -e "ssh -o BatchMode=yes" "$ROOT/" "$SSH_TARGET:$REMOTE_DIR/"
   else
